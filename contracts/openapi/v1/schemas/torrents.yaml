@@ -617,6 +617,12 @@ MyTorrentSubmissionPage:
       format: int64
       minimum: 0
       maximum: 9007199254740991
+    published_count:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 9007199254740991
+      description: 本人当前已发布的种子总数，包含匿名发布，统计范围为全部提交记录。
     limit:
       type: integer
       minimum: 1

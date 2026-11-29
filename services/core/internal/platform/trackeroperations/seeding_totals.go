@@ -18,6 +18,22 @@ func (client *Client) SeedingTotals(ctx context.Context, userIDs []string) (trac
 		return nil, errors.New("Tracker seeding totals query is invalid")
 	}
 	query := url.Values{"user_id": userIDs}
+	totals, err := client.readSeedingTotals(ctx, query, responseLimit)
+	if err == nil && !totals.Valid(userIDs) {
+		return nil, errors.New("Tracker returned invalid seeding totals")
+	}
+	return totals, err
+}
+
+func (client *Client) SeedingRanking(ctx context.Context) (trackeroperationsv1.UserSeedingTotals, error) {
+	totals, err := client.readSeedingTotals(ctx, url.Values{"rank": {"1"}}, trackeroperationsv1.MaxSeedingRankingBytes)
+	if err == nil && !totals.ValidRanking() {
+		return nil, errors.New("Tracker returned an invalid seeding ranking")
+	}
+	return totals, err
+}
+
+func (client *Client) readSeedingTotals(ctx context.Context, query url.Values, limit int64) (trackeroperationsv1.UserSeedingTotals, error) {
 	endpoint := client.origin + trackeroperationsv1.SeedingTotalsPath + "?" + query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -34,14 +50,14 @@ func (client *Client) SeedingTotals(ctx context.Context, userIDs []string) (trac
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, responseLimit))
 		return nil, fmt.Errorf("Tracker seeding totals returned status %d", response.StatusCode)
 	}
-	payload, err := io.ReadAll(io.LimitReader(response.Body, responseLimit+1))
-	if err != nil || len(payload) > responseLimit {
+	payload, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || int64(len(payload)) > limit {
 		return nil, errors.New("Tracker returned an invalid seeding totals response")
 	}
 	var totals trackeroperationsv1.UserSeedingTotals
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&totals); err != nil || !totals.Valid(userIDs) {
+	if err := decoder.Decode(&totals); err != nil {
 		return nil, errors.New("Tracker returned an invalid seeding totals response")
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {

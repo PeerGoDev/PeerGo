@@ -64,6 +64,55 @@ func TestEngineExpiresPeersAndEnforcesCapacity(t *testing.T) {
 	}
 }
 
+func TestWebRTCPreservesOnlyRealDialableEndpoints(t *testing.T) {
+	engine := testEngine(t, 10, 10)
+	now := time.Now()
+	peer := testRequest("user-a", "192.0.2.1:0", 100, now)
+	peer.WebRTC = true
+	if _, err := engine.Announce(peer); err != nil {
+		t.Fatal(err)
+	}
+	observer := testRequest("user-b", "192.0.2.2:6200", 0, now)
+	observer.PeerID[0] = 2
+	inspect := func(want int) {
+		t.Helper()
+		result, err := engine.Announce(observer)
+		if err != nil || len(result.Peers) != want {
+			t.Fatal(result, err)
+		}
+		for _, p := range result.Peers {
+			if p.Endpoint.Port() != 6881 {
+				t.Fatal("published a non-listening endpoint", p.Endpoint)
+			}
+		}
+	}
+	inspect(0)
+	httpPeer := peer
+	httpPeer.WebRTC = false
+	for _, addr := range []string{"192.0.2.1:6881", "[2001:db8::10]:6881"} {
+		httpPeer.Endpoint = netip.MustParseAddrPort(addr)
+		if _, err := engine.Announce(httpPeer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inspect(2)
+	engine.DisconnectWebRTC(peer.InfoHash, peer.UserID, peer.PeerID, peer.Key, now)
+	inspect(2)
+	httpPeer.Event = protocol.EventStopped
+	if _, err := engine.Announce(httpPeer); err != nil {
+		t.Fatal(err)
+	}
+	inspect(1)
+	httpPeer.Endpoint = netip.MustParseAddrPort("192.0.2.1:6881")
+	if _, err := engine.Announce(httpPeer); err != nil {
+		t.Fatal(err)
+	}
+	inspect(0)
+	if _, count := engine.Counts(); count != 1 {
+		t.Fatal("expected only the observer to remain", count)
+	}
+}
+
 func TestEngineBackgroundSweepReleasesDormantSwarms(t *testing.T) {
 	t.Parallel()
 	engine := testEngine(t, 10, 10)

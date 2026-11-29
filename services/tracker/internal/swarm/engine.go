@@ -44,6 +44,7 @@ type Config struct {
 }
 
 type Request struct {
+	WebRTC       bool
 	InfoHash     [20]byte
 	UserID       string
 	PeerID       [20]byte
@@ -60,10 +61,17 @@ type Request struct {
 }
 
 type Result struct {
+	Accounting      *AccountingReport
 	Complete        int
 	Incomplete      int
 	Peers           []protocol.Peer
 	CompletionToken [32]byte
+}
+
+// AccountingReport reconciles cumulative reports from simultaneous transports.
+type AccountingReport struct {
+	Uploaded, Downloaded, Left int64
+	Event                      protocol.Event
 }
 
 type Engine struct {
@@ -92,6 +100,9 @@ type swarmState struct {
 }
 
 type peerState struct {
+	tcp                      [2]dialablePeer
+	webRTCUntil              time.Time
+	mixedTransports          bool
 	key                      [32]byte
 	id                       [20]byte
 	endpoint                 netip.AddrPort
@@ -107,6 +118,30 @@ type peerState struct {
 	expiresAt                time.Time
 	lastCompletionDownloaded int64
 	lastCompletionToken      [32]byte
+}
+
+type dialablePeer struct {
+	endpoint netip.AddrPort
+	until    time.Time
+}
+
+// A WebSocket's source port is never a BitTorrent listening endpoint.
+func (peer *peerState) trackTransport(request Request, ttl time.Duration) {
+	until := request.Now.Add(ttl)
+	if request.Event == protocol.EventStopped {
+		until = time.Time{}
+	}
+	if request.WebRTC {
+		peer.webRTCUntil = until
+	} else {
+		family := 0
+		if request.Endpoint.Addr().Is6() {
+			family = 1
+		}
+		peer.tcp[family] = dialablePeer{request.Endpoint, until}
+	}
+	peer.mixedTransports = peer.mixedTransports || (peer.webRTCUntil.After(request.Now) &&
+		(peer.tcp[0].until.After(request.Now) || peer.tcp[1].until.After(request.Now)))
 }
 
 type SnapshotEntry struct {
@@ -162,7 +197,7 @@ func NewEngine(config Config) (*Engine, error) {
 func (engine *Engine) Announce(request Request) (Result, error) {
 	if request.UserID == "" || len(request.UserID) > 64 || len(request.Key) > protocol.MaxKeyBytes ||
 		request.ClientFamily == "" || len(request.ClientFamily) > 32 || !request.Endpoint.IsValid() ||
-		request.Endpoint.Port() == 0 || request.Left < 0 || request.Uploaded < 0 || request.Downloaded < 0 || request.NumWant < 0 ||
+		(request.Endpoint.Port() == 0) != request.WebRTC || request.Left < 0 || request.Uploaded < 0 || request.Downloaded < 0 || request.NumWant < 0 ||
 		request.NumWant > 500 || request.Now.IsZero() || request.Event > protocol.EventCompleted {
 		return Result{}, ErrRequest
 	}
@@ -189,13 +224,38 @@ func (engine *Engine) Announce(request Request) (Result, error) {
 	}
 	state.sweepExpired(request.Now, engine.config.SweepBudget, &engine.totalPeers)
 	result := Result{}
+	index, found := state.index[key]
+	if found {
+		peer := &state.peers[index]
+		originalEvent := request.Event
+		peer.trackTransport(request, engine.config.PeerTTL)
+		if peer.mixedTransports {
+			// A slower transport can deliver an older sample after a newer one.
+			// Preserve the high-water marks until this logical client stops.
+			if request.Uploaded < peer.uploaded || request.Downloaded < peer.downloaded {
+				request.Left = peer.left
+				if request.Event == protocol.EventCompleted && request.Left != 0 {
+					request.Event = protocol.EventNone
+				}
+			}
+			request.Uploaded = max(peer.uploaded, request.Uploaded)
+			request.Downloaded = max(peer.downloaded, request.Downloaded)
+		}
+		if request.Event == protocol.EventStopped && (peer.webRTCUntil.After(request.Now) ||
+			peer.tcp[0].until.After(request.Now) || peer.tcp[1].until.After(request.Now)) {
+			request.Event = protocol.EventNone
+		}
+		if peer.mixedTransports || request.Event != originalEvent {
+			result.Accounting = &AccountingReport{request.Uploaded, request.Downloaded, request.Left, request.Event}
+		}
+	}
 
 	if request.Event == protocol.EventStopped {
-		if index, found := state.index[key]; found {
+		if found {
 			state.removeAt(index)
 			engine.totalPeers.Add(-1)
 		}
-	} else if index, found := state.index[key]; found {
+	} else if found {
 		result.CompletionToken = state.updateAt(index, request, engine.config.PeerTTL)
 	} else {
 		if len(state.peers) >= engine.config.MaxPeersPerSwarm ||
@@ -217,6 +277,38 @@ func (engine *Engine) Announce(request Request) (Result, error) {
 		engine.totalSwarms.Add(-1)
 	}
 	return result, nil
+}
+
+// DisconnectWebRTC removes only this signalling transport. HTTP endpoints of
+// the same client remain reachable until their own stop or expiry.
+func (engine *Engine) DisconnectWebRTC(hash [20]byte, user string, peerID [20]byte, clientKey string, now time.Time) {
+	key := derivePeerKey(Request{UserID: user, PeerID: peerID, Key: clientKey})
+	shard := &engine.shards[shardIndex(hash, len(engine.shards))]
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+	state := shard.swarms[hash]
+	if state == nil {
+		return
+	}
+	index, ok := state.index[key]
+	if !ok {
+		return
+	}
+	peer := &state.peers[index]
+	peer.webRTCUntil = time.Time{}
+	peer.expiresAt = peer.tcp[0].until
+	if peer.tcp[1].until.After(peer.expiresAt) {
+		peer.expiresAt = peer.tcp[1].until
+	}
+	if peer.expiresAt.After(now) {
+		return
+	}
+	state.removeAt(index)
+	engine.totalPeers.Add(-1)
+	if len(state.peers) == 0 {
+		shard.removeSwarm(hash)
+		engine.totalSwarms.Add(-1)
+	}
 }
 
 // ActivePeers returns at most limit unexpired connections from one swarm. It
@@ -432,6 +524,7 @@ func (state *swarmState) insert(key [32]byte, request Request, ttl time.Duration
 		lastAnnounce: request.Now, expiresAt: request.Now.Add(ttl), lastCompletionDownloaded: -1,
 	})
 	state.incrementClass(request.Left)
+	state.peers[len(state.peers)-1].trackTransport(request, ttl)
 }
 
 func (state *swarmState) updateAt(index int, request Request, ttl time.Duration) [32]byte {
@@ -521,7 +614,11 @@ func (state *swarmState) sample(self [32]byte, now time.Time, numWant int) []pro
 		if peer.key == self || !peer.expiresAt.After(now) {
 			continue
 		}
-		peers = append(peers, protocol.Peer{ID: peer.id, Endpoint: peer.endpoint})
+		for _, tcp := range peer.tcp {
+			if tcp.until.After(now) && len(peers) < numWant {
+				peers = append(peers, protocol.Peer{ID: peer.id, Endpoint: tcp.endpoint})
+			}
+		}
 	}
 	return peers
 }
@@ -553,11 +650,6 @@ func derivePeerKey(request Request) [32]byte {
 	binary.BigEndian.PutUint16(size[:], uint16(len(request.Key)))
 	_, _ = hasher.Write(size[:])
 	_, _ = hasher.Write([]byte(request.Key))
-	if request.Endpoint.Addr().Is4() {
-		_, _ = hasher.Write([]byte{4})
-	} else {
-		_, _ = hasher.Write([]byte{6})
-	}
 	var key [32]byte
 	copy(key[:], hasher.Sum(nil))
 	return key

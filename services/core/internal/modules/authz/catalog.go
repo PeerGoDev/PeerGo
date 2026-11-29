@@ -44,6 +44,7 @@ const (
 	ActionEconomyMagicShopReadSelf                Action = "economy.magicshop.read.self"
 	ActionEconomyMagicStoreManageRead             Action = "economy.magicstore.manage.read"
 	ActionEconomyMagicStoreUpdate                 Action = "economy.magicstore.update"
+	ActionEconomyMedalArtworkRead                 Action = "economy.medal.artwork.read"
 	ActionEconomyMedalCreate                      Action = "economy.medal.create"
 	ActionEconomyMedalManageRead                  Action = "economy.medal.manage.read"
 	ActionEconomyMedalPurchaseSelf                Action = "economy.medal.purchase.self"
@@ -400,6 +401,10 @@ var permissionCatalog = []PermissionDefinition{
 		Action: ActionEconomyMagicStoreUpdate, Description: "修改魔力商店价格、限购和游戏赔率", Risk: RiskHigh,
 		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
 		Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionEconomyMedalArtworkRead, Description: "读取公开勋章图片", Risk: RiskLow,
+		Relationship: RelationshipNone, CredentialAudience: AudienceAnonymous,
 	},
 	{
 		Action: ActionEconomyMedalCreate, Description: "创建勋章定义", Risk: RiskHigh,
@@ -1135,7 +1140,7 @@ var permissionCatalog = []PermissionDefinition{
 		Grantable: true, Discoverable: true,
 	},
 	{
-		Action: ActionWorkgroupPayrollIssue, Description: "确认工作组月结工资并发放魔力值", Risk: RiskHigh,
+		Action: ActionWorkgroupPayrollIssue, Description: "配置工作组统一月薪与自动发放规则，或确认旧月份工资", Risk: RiskHigh,
 		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
 		Grantable: true, Discoverable: true,
 	},

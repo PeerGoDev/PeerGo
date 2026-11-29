@@ -25,7 +25,7 @@ func (repository *PostgresPostRepository) ListNotifications(ctx context.Context,
 
 	category := string(query.Category)
 	categoryPredicate := `($2='all'
-        OR ($2='replies' AND notification.kind IN ('post_comment','comment_reply'))
+        OR ($2='replies' AND notification.kind IN ('post_comment','comment_reply','mention'))
         OR ($2='likes' AND notification.kind IN ('post_like','post_repost'))
         OR ($2='follows' AND notification.kind='follow'))`
 	var page SocialNotificationPage
@@ -40,7 +40,8 @@ func (repository *PostgresPostRepository) ListNotifications(ctx context.Context,
 SELECT notification.id,notification.kind,
        actor.id,actor.username,actor.display_name,
        post.public_id,comment.public_id,
-       left(post.body,160),left(comment.body,160),
+       left(CASE WHEN notification.kind <> 'mention' THEN post.body END,160),
+       left(CASE WHEN notification.kind <> 'mention' THEN comment.body END,160),
        notification.created_at,notification.read_at
 FROM social.interaction_notifications AS notification
 JOIN identity.users AS actor ON actor.id=notification.actor_user_id
@@ -264,6 +265,10 @@ func validateSocialNotification(item SocialNotification) error {
 		}
 	case SocialNotificationPostComment, SocialNotificationCommentReply:
 		if item.PostID == nil || item.CommentID == nil {
+			return ErrSocialNotificationInvariant
+		}
+	case SocialNotificationMention:
+		if item.PostID == nil {
 			return ErrSocialNotificationInvariant
 		}
 	default:

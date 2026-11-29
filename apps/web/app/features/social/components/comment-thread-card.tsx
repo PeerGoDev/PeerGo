@@ -79,6 +79,9 @@ import { UserAvatar } from "~/shared/components/user-avatar"
 import { CommentReportDialog } from "~/features/social/components/comment-report-dialog"
 import { ContentTipDialog } from "~/features/economy/components/content-tip-dialog"
 import { MedalArtwork } from "~/features/economy/components/medal-artwork"
+import { MentionTextarea } from "~/features/social/components/mention-textarea"
+import { SocialMedal } from "~/features/social/components/social-medal"
+import { SocialCommentText } from "~/features/social/components/social-mention-text"
 import { useNameStyle } from "~/features/economy/components/name-style"
 import { formatRelativeTime } from "~/features/torrent/model/format"
 import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
@@ -498,6 +501,7 @@ export function CommentThreadCard({
           )}
         >
           <CommentComposer
+            currentUserId={session.data?.user.id}
             fieldId={composerFieldId}
             placeholder={composerPlaceholder}
             sessionState={
@@ -773,6 +777,7 @@ export function CommentThreadCard({
 }
 
 function CommentComposer({
+  currentUserId,
   fieldId,
   placeholder,
   sessionState,
@@ -788,6 +793,7 @@ function CommentComposer({
   onCancelReply,
   onSubmit,
 }: {
+  currentUserId?: string
   fieldId: string
   placeholder: string
   sessionState: "loading" | "error" | "anonymous" | "denied" | "ready"
@@ -871,9 +877,10 @@ function CommentComposer({
               <FieldLabel htmlFor={fieldId} className="sr-only">
                 {replyTarget ? "写回复" : "发表评论"}
               </FieldLabel>
-              <Textarea
+              <MentionTextarea
                 id={fieldId}
                 value={draft}
+                currentUserId={currentUserId}
                 rows={2}
                 maxLength={maxCommentCharacters + 1}
                 aria-invalid={invalid || undefined}
@@ -884,7 +891,7 @@ function CommentComposer({
                 }
                 disabled={pending}
                 className="min-h-[60px] resize-none"
-                onChange={(event) => onDraftChange(event.target.value)}
+                onValueChange={onDraftChange}
               />
               {invalid ? (
                 <FieldError>评论不能超过 2000 个字符。</FieldError>
@@ -1198,19 +1205,23 @@ function CommentRow({
                 VIP
               </Badge>
             ) : null}
-            {(comment.author.medals ?? []).map((medal) => (
-              <span
-                key={medal.id}
-                className="flex size-4 shrink-0 items-center justify-center"
-                title={medal.name}
-              >
-                <MedalArtwork
-                  name={medal.name}
-                  image={medal.image_path}
-                  className="size-4"
-                />
-              </span>
-            ))}
+            {(comment.author.medals ?? []).map((medal) =>
+              socialAppearance ? (
+                <SocialMedal key={medal.id} medal={medal} />
+              ) : (
+                <span
+                  key={medal.id}
+                  className="flex size-4 shrink-0 items-center justify-center"
+                  title={medal.name}
+                >
+                  <MedalArtwork
+                    name={medal.name}
+                    image={medal.image_path}
+                    className="size-4"
+                  />
+                </span>
+              )
+            )}
           </span>
           {isReply ? (
             <span className="text-xs text-faint">
@@ -1238,6 +1249,8 @@ function CommentRow({
         {editing && visible && csrfToken ? (
           <CommentEditForm
             fieldId={`edit-comment-${comment.id}`}
+            currentUserId={currentUserId}
+            socialAppearance={socialAppearance}
             initialBody={comment.body}
             pending={updatePending}
             error={updateError}
@@ -1251,6 +1264,7 @@ function CommentRow({
         {socialAppearance && replying && visible && !editing ? (
           <InlineReplyComposer
             comment={comment}
+            currentUserId={currentUserId}
             draft={replyDraft}
             pending={replyPending}
             error={replyError}
@@ -1266,6 +1280,7 @@ function CommentRow({
 
 function InlineReplyComposer({
   comment,
+  currentUserId,
   draft,
   pending,
   error,
@@ -1274,6 +1289,7 @@ function InlineReplyComposer({
   onSubmit,
 }: {
   comment: Comment
+  currentUserId?: string
   draft: string
   pending: boolean
   error: Error | null
@@ -1311,9 +1327,10 @@ function InlineReplyComposer({
             <XIcon />
           </Button>
         </div>
-        <Textarea
+        <MentionTextarea
           id={fieldId}
           value={draft}
+          currentUserId={currentUserId}
           rows={3}
           maxLength={maxCommentCharacters + 1}
           aria-invalid={invalid || undefined}
@@ -1321,7 +1338,7 @@ function InlineReplyComposer({
           disabled={pending}
           autoFocus
           className="min-h-[76px] resize-y bg-card"
-          onChange={(event) => onDraftChange(event.target.value)}
+          onValueChange={onDraftChange}
         />
         <div className="flex items-center justify-between gap-3">
           <FieldDescription className="text-xs">
@@ -1358,6 +1375,8 @@ function InlineReplyComposer({
 
 function CommentEditForm({
   fieldId,
+  currentUserId,
+  socialAppearance,
   initialBody,
   pending,
   error,
@@ -1365,6 +1384,8 @@ function CommentEditForm({
   onSubmit,
 }: {
   fieldId: string
+  currentUserId?: string
+  socialAppearance: boolean
   initialBody: string
   pending: boolean
   error: Error | null
@@ -1374,6 +1395,14 @@ function CommentEditForm({
   const [body, setBody] = React.useState(initialBody)
   const count = characterCount(body)
   const invalid = count > maxCommentCharacters
+  const editorProps = {
+    id: fieldId,
+    value: body,
+    rows: 3,
+    maxLength: maxCommentCharacters + 1,
+    "aria-invalid": invalid || undefined,
+    disabled: pending,
+  }
   return (
     <form
       className="mt-2"
@@ -1386,15 +1415,18 @@ function CommentEditForm({
         <FieldLabel className="sr-only" htmlFor={fieldId}>
           编辑评论
         </FieldLabel>
-        <Textarea
-          id={fieldId}
-          value={body}
-          rows={3}
-          maxLength={maxCommentCharacters + 1}
-          aria-invalid={invalid || undefined}
-          disabled={pending}
-          onChange={(event) => setBody(event.target.value)}
-        />
+        {socialAppearance ? (
+          <MentionTextarea
+            {...editorProps}
+            currentUserId={currentUserId}
+            onValueChange={setBody}
+          />
+        ) : (
+          <Textarea
+            {...editorProps}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <FieldDescription>
             {count.toLocaleString("zh-CN")}/
@@ -1468,7 +1500,11 @@ function CommentBody({
   return (
     <div className="mt-1 flex flex-col gap-1">
       <p className="text-sm leading-[1.8] break-words whitespace-pre-wrap">
-        {visibleBody}
+        {collapsible && comment.body_format !== "legacy_bbcode" ? (
+          <SocialCommentText content={visibleBody} />
+        ) : (
+          visibleBody
+        )}
         {shouldCollapse && !expanded ? (
           <span className="text-muted-foreground">...</span>
         ) : null}

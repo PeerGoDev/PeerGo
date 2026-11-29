@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 
 import { sessionKeys } from "~/features/auth/api/session.mutations"
 import { capabilityKeys } from "~/features/authz/api/capabilities.queries"
+import { economyKeys } from "~/features/economy/api/economy.queries"
 import { socialPostKeys } from "~/features/social/api/posts.queries"
 import { staffSessionKeys } from "~/features/staff/api/staff-session.mutations"
 import { userAdministrationKeys } from "~/features/staff/api/user-administration.queries"
@@ -37,7 +38,12 @@ describe("UserProfilePage", () => {
     expect(screen.getByText("2 KB")).toBeVisible()
     expect(screen.getAllByText("1 KB")).toHaveLength(2)
     expect(screen.getByText("2.00")).toBeVisible()
-    expect(screen.getAllByText("3 个")).toHaveLength(2)
+    expect(screen.getByText("发布总数").parentElement).toHaveTextContent(
+      "25 个"
+    )
+    expect(screen.getByText("3 个")).toBeVisible()
+    expect(screen.getByText("经验奖励").parentElement).toHaveTextContent("1.64")
+    expect(screen.queryByText("1.64000000000000000000")).not.toBeInTheDocument()
     expect(screen.getByText("注册时间")).toBeVisible()
     expect(screen.getByText(/2024\/03\/18 \d{2}:\d{2}/)).toBeVisible()
     expect(screen.getByText(/\(.*前, .*周\)/)).toBeVisible()
@@ -67,7 +73,7 @@ describe("UserProfilePage", () => {
 
     renderProfile(queryClient, "/user/legacy-user")
 
-    expect(screen.getByRole("button", { name: "发布1" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "发布25" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
@@ -82,7 +88,7 @@ describe("UserProfilePage", () => {
       screen.queryByRole("button", { name: /做种中|下载中|已完成|未完成/ })
     ).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "审核中1" }))
+    await user.click(screen.getByRole("button", { name: "审核中1+" }))
 
     expect(screen.getByText("等待审核的电影")).toBeVisible()
     expect(screen.getByText("审核中", { selector: "span" })).toBeVisible()
@@ -97,12 +103,15 @@ describe("UserProfilePage", () => {
     expect(screen.getByRole("heading", { name: "另一位成员" })).toBeVisible()
     expect(screen.getByText("@someone-else")).toBeVisible()
     expect(screen.getByText("7 个")).toBeVisible()
+    expect(screen.queryByText("发布总数")).not.toBeInTheDocument()
     expect(screen.getAllByText("未公开")).toHaveLength(6)
     expect(
       screen.queryByRole("button", { name: "设置" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("邮箱状态")).not.toBeInTheDocument()
-    expect(screen.queryByText("发布1")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "发布25" })
+    ).not.toBeInTheDocument()
   })
 
   it("adds private account and live client fields only for an authorized admin view", () => {
@@ -153,6 +162,8 @@ describe("UserProfilePage", () => {
       active_restriction_count: 0,
       uploaded_bytes: "4096",
       downloaded_bytes: "2048",
+      credited_uploaded_bytes: "8192",
+      charged_downloaded_bytes: "1024",
       magic_balance: "1234",
       level: 8,
       role_names: ["member", "reviewer"],
@@ -210,6 +221,9 @@ describe("UserProfilePage", () => {
     renderProfile(queryClient, "/user/someone-else")
 
     expect(screen.getByText("管理员视图")).toBeVisible()
+    expect(screen.getByText("实际下载")).toBeVisible()
+    expect(screen.getByText("有效下载")).toBeVisible()
+    expect(screen.getByText("8.00")).toBeVisible()
     expect(screen.getByText("member@example.test")).toBeVisible()
     expect(screen.getByText("member、reviewer")).toBeVisible()
     expect(screen.getByText("双栈")).toBeVisible()
@@ -272,6 +286,7 @@ function profileTestClient() {
     policy_version: "2026-08-12",
     items: [
       capability("traffic.read.self"),
+      capability("economy.read.self"),
       capability("torrent.submission.read.self"),
       capability("torrent.bookmark.read.self"),
     ],
@@ -311,8 +326,18 @@ function profileTestClient() {
     truncated: false,
     generated_at: "2026-08-13T06:00:00Z",
   })
+  queryClient.setQueryData(economyKeys.current(userId), {
+    latest_seeding_reward: {
+      eligible_torrent_count: 33,
+      reward: "82",
+      experience_amount: "1.64000000000000000000",
+      window_start: "2026-08-13T05:00:00Z",
+      window_end: "2026-08-13T06:00:00Z",
+    },
+  })
   queryClient.setQueryData(torrentKeys.mySubmissions(userId, 20), {
-    total: 3,
+    total: 28,
+    published_count: 25,
     limit: 20,
     items: [
       submission({

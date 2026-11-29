@@ -4,6 +4,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "react-router"
 import {
   type LucideIcon,
@@ -92,6 +93,7 @@ import {
 import { useCapabilities } from "~/features/authz/api/capabilities.queries"
 import { useNameStyles } from "~/features/economy/api/magic-store.queries"
 import { useMyNotificationSummary } from "~/features/notification/api/notifications.queries"
+import { myTorrentReviewAssignmentsQueryOptions } from "~/features/review/api/torrent-review-voting.queries"
 import { useSiteInfo } from "~/features/site/api/site.queries"
 import { HeaderAttendanceButton } from "~/features/economy/components/header-attendance-button"
 import { SidebarCollapseControl } from "~/features/shell/components/sidebar-collapse-control"
@@ -109,6 +111,7 @@ import {
   readDesktopSidebarOpen,
   writeDesktopSidebarOpen,
 } from "~/features/shell/model/sidebar-preference"
+import { useMyWorkgroups } from "~/features/workgroups/api/workgroups.queries"
 import { cn } from "~/lib/utils"
 import { UserAvatar } from "~/shared/components/user-avatar"
 
@@ -117,6 +120,7 @@ type NavigationItem = {
   to: string
   icon: LucideIcon
   badge?: string
+  badgeVariant?: ComponentProps<typeof Badge>["variant"]
   external?: boolean
   openInNewTab?: boolean
 }
@@ -203,6 +207,29 @@ export function AppShell({ children }: { children: ReactNode }) {
   const canReadWorkgroups = capabilities.data?.items.some(
     (capability) => capability.action === "workgroup.read.self"
   )
+  const canVoteOnTorrents = capabilities.data?.items.some(
+    (capability) => capability.action === "torrent.review.vote"
+  )
+  const workgroups = useMyWorkgroups(
+    canReadWorkgroups && canVoteOnTorrents ? activeSession?.user.id : undefined
+  )
+  const isActiveReviewer =
+    workgroups.isSuccess &&
+    workgroups.data.items.some(
+      (item) =>
+        item.definition.kind === "review" &&
+        item.membership?.status === "active"
+    )
+  const pendingReviews = useQuery({
+    ...myTorrentReviewAssignmentsQueryOptions(
+      activeSession?.user.id ?? "anonymous",
+      1
+    ),
+    enabled: isActiveReviewer,
+    refetchInterval: 60_000,
+  })
+  const pendingReviewCount =
+    isActiveReviewer && pendingReviews.isSuccess ? pendingReviews.data.total : 0
   const canReadWiki = capabilities.data?.items.some(
     (capability) => capability.action === "wiki.page.read.member"
   )
@@ -502,6 +529,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               label: "种子审核",
               to: "/review",
               icon: FileCheckIcon,
+              badge:
+                pendingReviewCount > 0
+                  ? pendingReviewCount.toLocaleString("zh-CN")
+                  : undefined,
+              badgeVariant: "destructive",
             },
           ],
         },
@@ -848,7 +880,10 @@ function AccountMenuItems({
             <item.icon />
             {item.label}
             {item.badge ? (
-              <Badge className={navigationCountBadgeClass}>{item.badge}</Badge>
+              <NavigationCountBadge
+                value={item.badge}
+                variant={item.badgeVariant}
+              />
             ) : null}
           </DropdownMenuItem>
         ))}
@@ -944,7 +979,10 @@ function AppNavigationGroup({
                           <item.icon />
                           <span>{item.label}</span>
                           {item.badge ? (
-                            <NavigationCountBadge value={item.badge} />
+                            <NavigationCountBadge
+                              value={item.badge}
+                              variant={item.badgeVariant}
+                            />
                           ) : null}
                         </SidebarMenuSubButton>
                       </SidebarMenuSubItem>
@@ -990,6 +1028,7 @@ function AppNavigationGroup({
                   {item.badge ? (
                     <NavigationCountBadge
                       value={item.badge}
+                      variant={item.badgeVariant}
                       className="group-data-[collapsible=icon]:hidden"
                     />
                   ) : null}
@@ -1005,13 +1044,20 @@ function AppNavigationGroup({
 
 function NavigationCountBadge({
   value,
+  variant,
   className,
 }: {
   value: string
+  variant?: ComponentProps<typeof Badge>["variant"]
   className?: string
 }) {
   return (
-    <Badge className={cn(navigationCountBadgeClass, className)}>{value}</Badge>
+    <Badge
+      variant={variant}
+      className={cn(navigationCountBadgeClass, className)}
+    >
+      {value}
+    </Badge>
   )
 }
 

@@ -641,13 +641,14 @@ func (repository *PostgresTorrentReadRepository) UserSubmissions(ctx context.Con
 		if conversionErr != nil {
 			return MySubmissionPage{}, conversionErr
 		}
-		if page.Total != 0 && page.Total != row.TotalCount {
+		if len(page.Items) > 0 && (page.Total != row.TotalCount || page.PublishedCount != row.PublishedCount) {
 			return MySubmissionPage{}, ErrTorrentReadInvariant
 		}
 		page.Items = append(page.Items, item)
 		page.Total = row.TotalCount
+		page.PublishedCount = row.PublishedCount
 	}
-	if page.Total < int64(len(page.Items)) {
+	if page.Total < int64(len(page.Items)) || page.PublishedCount < 0 || page.PublishedCount > page.Total {
 		return MySubmissionPage{}, ErrTorrentReadInvariant
 	}
 	return page, nil

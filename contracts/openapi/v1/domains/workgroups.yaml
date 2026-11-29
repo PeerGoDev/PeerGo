@@ -176,6 +176,55 @@ StaffReseedPublicationsPath:
       "409": { $ref: "../responses.yaml#/ProblemResponse" }
       default: { $ref: "../responses.yaml#/ProblemResponse" }
 
+StaffPayrollPolicyPath:
+  get:
+    operationId: getStaffWorkgroupPayrollPolicy
+    summary: 读取工作组指定月份的统一月薪规则
+    tags: [workgroups]
+    x-audience: [staff]
+    x-owner: core-workgroups
+    x-permission: workgroup.manage.read
+    x-credential-audience: staff-session
+    parameters:
+      - $ref: "#/GroupKindPathParameter"
+      - name: month
+        in: query
+        schema: { $ref: "../schemas/workgroups.yaml#/WorkgroupMonth" }
+    responses:
+      "200":
+        description: 当月适用规则，金额为零时暂停自动发放。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/workgroups.yaml#/WorkgroupPayrollPolicy" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+  put:
+    operationId: saveStaffWorkgroupPayrollPolicy
+    summary: 配置工作组从本月起的统一月薪规则
+    tags: [workgroups]
+    x-audience: [staff]
+    x-owner: core-workgroups
+    x-permission: workgroup.payroll.issue
+    x-credential-audience: staff-session
+    parameters:
+      - $ref: "#/GroupKindPathParameter"
+      - $ref: "../domains/authz.yaml#/StaffCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/workgroups.yaml#/SaveWorkgroupPayrollPolicyRequest" }
+    responses:
+      "200":
+        description: 已保存的月薪规则。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/workgroups.yaml#/WorkgroupPayrollPolicy" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 StaffPayrollPreviewPath:
   post:
     operationId: previewStaffWorkgroupPayroll

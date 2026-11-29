@@ -1216,12 +1216,16 @@ paths:
               - uploaded_bytes
               - downloaded_bytes
               - magic_balance
+              - seeding_count
+              - seeding_bytes
               - level
               - created_at
             x-enum-varnames:
               - ManagedUserSortUploadedBytes
               - ManagedUserSortDownloadedBytes
               - ManagedUserSortMagicBalance
+              - ManagedUserSortSeedingCount
+              - ManagedUserSortSeedingBytes
               - ManagedUserSortLevel
               - ManagedUserSortCreatedAt
             default: created_at
@@ -2395,6 +2399,8 @@ paths:
       x-audience:
         - web
       x-owner: core-economy
+      x-permission: economy.medal.artwork.read
+      x-credential-audience: anonymous
       security: []
       responses:
         '200':
@@ -3477,6 +3483,68 @@ paths:
         '403':
           $ref: '#/components/responses/ProblemResponse'
         '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/workgroups/{group_kind}/payroll/policy:
+    get:
+      operationId: getStaffWorkgroupPayrollPolicy
+      summary: 读取工作组指定月份的统一月薪规则
+      tags:
+        - workgroups
+      x-audience:
+        - staff
+      x-owner: core-workgroups
+      x-permission: workgroup.manage.read
+      x-credential-audience: staff-session
+      parameters:
+        - $ref: '#/components/parameters/GroupKindPathParameter'
+        - name: month
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkgroupMonth'
+      responses:
+        '200':
+          description: 当月适用规则，金额为零时暂停自动发放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkgroupPayrollPolicy'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    put:
+      operationId: saveStaffWorkgroupPayrollPolicy
+      summary: 配置工作组从本月起的统一月薪规则
+      tags:
+        - workgroups
+      x-audience:
+        - staff
+      x-owner: core-workgroups
+      x-permission: workgroup.payroll.issue
+      x-credential-audience: staff-session
+      parameters:
+        - $ref: '#/components/parameters/GroupKindPathParameter'
+        - $ref: '#/components/parameters/StaffCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveWorkgroupPayrollPolicyRequest'
+      responses:
+        '200':
+          description: 已保存的月薪规则。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkgroupPayrollPolicy'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
@@ -8368,6 +8436,40 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/social/mention-users:
+    get:
+      operationId: searchSocialMentionUsers
+      summary: 按用户名或昵称前缀查找可提及的站内成员
+      tags:
+        - social
+      x-audience:
+        - web
+      x-owner: core-social
+      x-permission: social.post.read
+      x-credential-audience: web-session
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 最多八名可提及的成员。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SocialMentionUsers'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/social/posts/{post_id}:
     parameters:
       - $ref: '#/components/parameters/SocialPostIDPathParameter'
@@ -12883,6 +12985,14 @@ components:
           type: string
           pattern: ^[0-9]+$
           description: 实际累计下载字节数；使用十进制字符串避免前端整数精度损失。
+        credited_uploaded_bytes:
+          type: string
+          pattern: ^[0-9]+$
+          description: 结算后计入分享率的有效上传字节数。
+        charged_downloaded_bytes:
+          type: string
+          pattern: ^[0-9]+$
+          description: 结算后计入分享率的有效下载字节数。
         magic_balance:
           type: string
           pattern: ^-?[0-9]+$
@@ -16843,6 +16953,12 @@ components:
           format: int64
           minimum: 0
           maximum: 9007199254740991
+        published_count:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9007199254740991
+          description: 本人当前已发布的种子总数，包含匿名发布，统计范围为全部提交记录。
         limit:
           type: integer
           minimum: 1
@@ -19986,6 +20102,10 @@ components:
           $ref: '#/components/schemas/EconomyRuleOverview'
         latest_seeding_reward:
           $ref: '#/components/schemas/LatestSeedingRewardCalculation'
+        online_seeding_count:
+          type: integer
+          minimum: 0
+          description: 本人当前在 Tracker 上完整做种的去重种子数。
     AttendanceMode:
       type: string
       enum:
@@ -21625,6 +21745,14 @@ components:
         current_seeding_count:
           type: integer
           minimum: 0
+          description: 最近一次做种结算中的有效种子数。
+        online_seeding_count:
+          type: integer
+          minimum: 0
+          description: 直属成员当前在 Tracker 上完整做种的去重种子数。
+        seeding_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+          description: 直属成员当前完整做种的去重种子总体积，单位为字节。
         current_seeding_reward:
           $ref: '#/components/schemas/UnsignedIntegerText'
         current_contribution_milli:
@@ -25083,6 +25211,49 @@ components:
         total:
           type: integer
           minimum: 0
+    WorkgroupPayrollPolicy:
+      type: object
+      additionalProperties: false
+      required:
+        - group_kind
+        - amount
+        - minimum_count
+        - minimum_bytes
+      properties:
+        group_kind:
+          $ref: '#/components/schemas/WorkgroupKind'
+        effective_month:
+          $ref: '#/components/schemas/WorkgroupMonth'
+        amount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        minimum_count:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        minimum_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+    SaveWorkgroupPayrollPolicyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - amount
+        - minimum_count
+        - minimum_bytes
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        minimum_count:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        minimum_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
     WorkgroupPayrollRequest:
       type: object
       additionalProperties: false
@@ -27276,6 +27447,28 @@ components:
           minimum: 0
         cover_available:
           type: boolean
+    SocialMentionUser:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - display_name
+      properties:
+        username:
+          type: string
+        display_name:
+          type: string
+    SocialMentionUsers:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/SocialMentionUser'
     SocialNotificationCategory:
       type: string
       enum:
@@ -27291,6 +27484,7 @@ components:
         - post_repost
         - post_comment
         - comment_reply
+        - mention
     SocialNotification:
       type: object
       additionalProperties: false
@@ -29734,6 +29928,7 @@ components:
             - deluge
             - libtorrent
             - utorrent
+            - webtorrent
         min_version:
           type: string
           pattern: ^$|^([0-9]|[0-2][0-9]|3[0-5])(\.([0-9]|[0-2][0-9]|3[0-5])){1,3}$

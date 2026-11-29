@@ -31,14 +31,14 @@ func TestSeedingSwarmsByUserCountsDistinctCompleteOnlineTorrents(t *testing.T) {
 	secondClient.PeerID[0] = 2
 	announce(secondClient)
 	announce(testRequest("user-b", "192.0.2.2:6881", 0, now))
-	announce(testRequest("unrequested-user", "192.0.2.3:6881", 0, now))
+	announce(testRequest("user-c", "192.0.2.3:6881", 0, now))
 
-	totals, err := engine.SeedingSwarmsByUser(t.Context(), []string{"user-a", "user-b", "offline"}, now)
+	totals, err := engine.SeedingSwarmsByUser(t.Context(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(totals) != 3 || len(totals["user-a"]) != 205 || len(totals["user-b"]) != 1 || len(totals["offline"]) != 0 {
-		t.Fatalf("unexpected totals: users=%d a=%d b=%d offline=%d", len(totals), len(totals["user-a"]), len(totals["user-b"]), len(totals["offline"]))
+	if len(totals) != 3 || len(totals["user-a"]) != 205 || len(totals["user-b"]) != 1 || len(totals["user-c"]) != 1 {
+		t.Fatalf("unexpected totals: users=%d a=%d b=%d c=%d", len(totals), len(totals["user-a"]), len(totals["user-b"]), len(totals["user-c"]))
 	}
 	for _, hash := range totals["user-a"] {
 		if hash[0] > 205 {

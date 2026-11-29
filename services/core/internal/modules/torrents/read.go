@@ -236,9 +236,10 @@ type MySubmission struct {
 }
 
 type MySubmissionPage struct {
-	Items []MySubmission
-	Total int64
-	Limit int
+	Items          []MySubmission
+	Total          int64
+	PublishedCount int64
+	Limit          int
 }
 
 type TorrentReadRepository interface {

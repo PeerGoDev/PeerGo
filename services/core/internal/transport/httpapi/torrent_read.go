@@ -489,5 +489,7 @@ func myTorrentSubmissionPageDTO(page torrents.MySubmissionPage) generated.MyTorr
 			ResubmissionAllowed: resubmissionAllowed,
 		})
 	}
-	return generated.MyTorrentSubmissionPage{Items: items, Total: page.Total, Limit: page.Limit}
+	return generated.MyTorrentSubmissionPage{
+		Items: items, Total: page.Total, PublishedCount: &page.PublishedCount, Limit: page.Limit,
+	}
 }

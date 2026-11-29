@@ -1306,6 +1306,10 @@ https://tracker-eu.example.com/tracker/{passkey}/announce    # 可选稳定区�
 
 ### 13.3 announce 参数
 
+通过 HTTPS 站点下载的种子同时包含私有 HTTPS 和 WSS Tracker，两个地址使用相同的 passkey 和路径。要给已下载的种子启用 WebRTC，可重新下载同一种子，或在客户端新增一个 Tracker 层级，将原地址开头的 `https://` 改为 `wss://`。支持 WebTorrent 的客户端通过 WSS 交换连接邀请和应答，再通过 WebRTC 直接传输文件。按层级只使用首个可用 Tracker 的客户端，需要启用向所有层级上报才能同时使用两种传输方式。
+
+WSS 沿用后台的客户端准入规则。使用白名单的站点可勾选 WebTorrent，其 peer ID 只包含主、次版本号。qBittorrent 继续使用自己的白名单项。反向代理需要转发 WebSocket Upgrade，单实例部署示例见 `deploy/openresty/rousi.pro.conf`。连接匹配保存在 Tracker 进程内，通信双方需要连接到同一 Tracker 实例。
+
 | 参数 | 规则 |
 |---|---|
 | `info_hash` | 从原始 query 解析，v1 必须恰好 20 bytes；不能让普通表单解码破坏 `+`/`%XX` |

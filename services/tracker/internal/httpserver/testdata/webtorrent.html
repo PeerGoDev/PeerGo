@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="module">
+import WebTorrent from '/webtorrent.js';
+
+const report = result => fetch('/result', { method: 'POST', body: result });
+addEventListener('error', event => report(event.message));
+addEventListener('unhandledrejection', event => report(String(event.reason)));
+const tracker = 'wss://' + location.host + '/tracker/00112233445566778899aabbccddeeff/announce';
+const client = new WebTorrent({dht: false, lsd: false, webSeeds: false, tracker: {rtcConfig: {iceServers: []}}});
+client.on('error', error => report(String(error)));
+const payload = Uint8Array.from({length: 65536}, (_, i) => i % 251);
+
+if (location.search === '?download') {
+    addEventListener('message', ({origin, data}) => {
+        if (origin !== location.origin) return;
+        const torrent = client.add(new Uint8Array(data), {announce: [tracker]});
+        torrent.on('error', error => report(String(error)));
+        torrent.once('done', async () => {
+            const file = new Uint8Array(await torrent.files[0].arrayBuffer());
+            const ok = file.length === payload.length && file.every((x, i) => x === payload[i]);
+            await report(ok ? 'verified 65536 bytes' : 'payload mismatch');
+        });
+    });
+    parent.postMessage('ready', location.origin);
+} else {
+    const file = new File([payload], 'peergo-webrtc.bin');
+    client.seed(file, {private: true, announceList: [[tracker]]}, torrent => {
+        // The seeder must be in the tracker's swarm before the downloader offers a connection.
+        torrent.once('trackerAnnounce', () => {
+            addEventListener('message', ({origin, source, data}) => {
+                if (origin === location.origin && data === 'ready') source.postMessage(torrent.torrentFile, origin);
+            });
+            const frame = document.createElement('iframe');
+            frame.src = '/?download';
+            document.body.append(frame);
+        });
+    });
+}
+</script>
+<body></body>

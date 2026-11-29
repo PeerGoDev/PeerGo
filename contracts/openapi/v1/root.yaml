@@ -166,6 +166,8 @@ paths:
     $ref: "./domains/workgroups.yaml#/StaffRetentionProgressPath"
   /api/v1/admin/workgroups/reseed/memberships/{membership_id}/publications:
     $ref: "./domains/workgroups.yaml#/StaffReseedPublicationsPath"
+  /api/v1/admin/workgroups/{group_kind}/payroll/policy:
+    $ref: "./domains/workgroups.yaml#/StaffPayrollPolicyPath"
   /api/v1/admin/workgroups/{group_kind}/memberships/{membership_id}/payroll/preview:
     $ref: "./domains/workgroups.yaml#/StaffPayrollPreviewPath"
   /api/v1/admin/workgroups/{group_kind}/memberships/{membership_id}/payroll/issue:
@@ -358,6 +360,8 @@ paths:
     $ref: "./domains/comments.yaml#/CommentReportsPath"
   /api/v1/social/posts:
     $ref: "./domains/social.yaml#/SocialPostsPath"
+  /api/v1/social/mention-users:
+    $ref: "./domains/social.yaml#/SocialMentionUsersPath"
   /api/v1/social/posts/{post_id}:
     $ref: "./domains/social.yaml#/SocialPostPath"
   /api/v1/social/posts/{post_id}/comments:

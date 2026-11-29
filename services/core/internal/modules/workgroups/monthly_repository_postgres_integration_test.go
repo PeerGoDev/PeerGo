@@ -36,7 +36,7 @@ func TestWorkgroupMonthlyEvidenceAndConfirmedPayroll(t *testing.T) {
 	month := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	sharesAt := month.Add(time.Hour)
 	afterClose := month.AddDate(0, 1, 0).Add(time.Hour)
-	userID, retentionID, reseedID, reseedTransition := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	userID, retentionID, reseedID, reseedTransition, reviewID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	exec(`INSERT INTO identity.users (id,credential_ref,username,display_name,status)
           VALUES ($1,$2,$3,'Monthly worker','active')`, userID, uuid.New(), "monthly-"+userID.String()[:8])
 	exec(`INSERT INTO economy.magic_accounts (id,user_id,account_kind,account_code,balance,updated_at)
@@ -45,7 +45,7 @@ func TestWorkgroupMonthlyEvidenceAndConfirmedPayroll(t *testing.T) {
 		id, transition uuid.UUID
 		kind           GroupKind
 	}{
-		{retentionID, uuid.New(), GroupRetention}, {reseedID, reseedTransition, GroupReseed},
+		{retentionID, uuid.New(), GroupRetention}, {reseedID, reseedTransition, GroupReseed}, {reviewID, uuid.New(), GroupReview},
 	} {
 		exec(`INSERT INTO workgroups.memberships (id,group_kind,user_id,status,source,started_at,updated_at)
               VALUES ($1,$2,$3,'active','staff',$4,$4)`, member.id, member.kind, userID, sharesAt)
@@ -87,7 +87,7 @@ RETURNING id`, userID, category, objectID, digest[:20], submittedAt, approvedAt)
 	}
 	target := insertTorrent(sharesAt, &sharesAt, "trusted_workgroup")
 	insertTorrent(sharesAt, &afterClose, "staff")
-	insertTorrent(sharesAt, nil, "")
+	pendingTorrent := insertTorrent(sharesAt, nil, "")
 	insertTorrent(month, &sharesAt, "staff")
 	publications, err := repository.ReseedPublications(ctx, reseedID, month, afterClose, 2, 0)
 	if err != nil || publications.Counted != 2 || publications.Pending != 1 || publications.Total != 3 || len(publications.Items) != 2 {
@@ -172,5 +172,120 @@ VALUES ($1,$2,$3,1800,$4)`, hour, userID, target, digest[:]); err != nil {
 	var balance int64
 	if err := pool.QueryRow(ctx, "SELECT balance FROM economy.magic_accounts WHERE id=$1", userID).Scan(&balance); err != nil || balance != input.Amount {
 		t.Fatalf("paid balance = %d, error = %v", balance, err)
+	}
+
+	retentionUser, autoRetention := uuid.New(), uuid.New()
+	claimStart := month.AddDate(0, 1, 0).Add(-2 * time.Hour)
+	exec(`INSERT INTO identity.users (id,credential_ref,username,display_name,status)
+	      VALUES ($1,$2,$3,'Automatic retention','active')`, retentionUser, uuid.New(), "monthly-"+retentionUser.String()[:8])
+	exec(`INSERT INTO economy.magic_accounts (id,user_id,account_kind,account_code,balance,updated_at)
+	      VALUES ($1::uuid,$1::uuid,'member','member:' || ($1::uuid)::text,0,$2)`, retentionUser, month)
+	exec(`INSERT INTO workgroups.memberships (id,group_kind,user_id,status,source,started_at,updated_at)
+	      VALUES ($1,'retention',$2,'active','staff',$3,$3)`, autoRetention, retentionUser, claimStart)
+	exec(`INSERT INTO workgroups.membership_transitions (id,membership_id,group_kind,user_id,transition,to_status,actor_id,source,reason,authorization_decision_id,state_version,occurred_at)
+	      VALUES ($1,$2,'retention',$3,'joined','active',$4,'staff','automatic retention fixture',$5,1,$6)`,
+		uuid.New(), autoRetention, retentionUser, userID, uuid.New(), claimStart)
+	if err := repository.ClaimRetentionTarget(ctx, target, retentionUser, uuid.New(), claimStart); err != nil {
+		t.Fatal(err)
+	}
+	recordHour := func(window time.Time, seeding bool) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		itemCount := 0
+		if seeding {
+			itemCount = 1
+		}
+		digest := sha256.Sum256([]byte(window.String()))
+		if _, err := tx.Exec(ctx, `
+INSERT INTO workgroups.retention_reconciled_windows (
+    window_start,window_end,source_schema,source_evidence_sha256,source_item_count,artifact_sha256,operator_reference,reconciled_at
+) VALUES ($1,$2,'seeding.evidence.v3',$3,$4,$3,'integration:automatic-payroll',$5)`,
+			window, window.Add(time.Hour), digest[:], itemCount, afterClose); err != nil {
+			t.Fatal(err)
+		}
+		if seeding {
+			if _, err := tx.Exec(ctx, `
+INSERT INTO workgroups.retention_reconciled_items (window_start,user_id,torrent_id,active_seconds,source_evidence_sha256)
+VALUES ($1,$2,$3,3600,$4)`, window, retentionUser, target, digest[:]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recordHour(claimStart, true)
+
+	contributionPolicy, err := repository.contributionPolicy(ctx, GroupReseed, month)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for counted := int64(publications.Counted); counted < contributionPolicy.TargetValue; counted++ {
+		insertTorrent(sharesAt, &sharesAt, "trusted_workgroup")
+	}
+	const retainedWage, reseedWage = 25000, 30000
+	exec(`INSERT INTO workgroups.payroll_policies (group_kind,effective_month,amount,minimum_count,minimum_bytes,configured_by,authorization_decision_id,configured_at)
+	      VALUES ('retention',$1,$2,1,4096,$3,$4,$1), ('reseed',$1,$5,0,0,$3,$6,$1), ('review',$1,$5,0,0,$3,$7,$1)`,
+		month, retainedWage, userID, uuid.New(), reseedWage, uuid.New(), uuid.New())
+
+	if batch, err := repository.SettlePayrollBatch(ctx, claimStart, 10); err != nil || batch != (PayrollBatch{}) {
+		t.Fatalf("open month payroll = %+v, %v", batch, err)
+	}
+	batch, err := repository.SettlePayrollBatch(ctx, afterClose, 10)
+	if err != nil || batch.Queued != 3 || batch.Paid != 0 || batch.Pending != 2 || batch.BelowTarget != 1 {
+		t.Fatalf("original automatic payroll = %+v, %v", batch, err)
+	}
+	autoInput := PayrollInput{MembershipID: autoRetention, Group: GroupRetention, Month: month}
+	if status, err := repository.PreviewPayroll(ctx, autoInput, afterClose); err != nil ||
+		status.State != "pending_evidence" || status.MissingHours != 1 || status.Contribution != 1 {
+		t.Fatalf("claim-scoped pending evidence = %+v, %v", status, err)
+	}
+	if _, err := repository.PayPayroll(ctx, autoInput, expected, userID, uuid.New(), afterClose); !errors.Is(err, ErrPayrollAutomatic) {
+		t.Fatalf("manual issue of automatic month = %v", err)
+	}
+
+	// A later cycle policy must not change the wage of a pending job.
+	current := time.Now().UTC()
+	if calendarMonthStart(current).After(month) {
+		saved, err := repository.SavePayrollPolicy(ctx, GroupRetention, PayrollTerms{
+			Amount: retainedWage + 1000, MinimumCount: 2,
+		}, userID, uuid.New(), current)
+		if err != nil || saved.ID == 0 || !saved.EffectiveMonth.Equal(calendarMonthStart(current)) {
+			t.Fatalf("configure current wage = %+v, %v", saved, err)
+		}
+	}
+	recordHour(claimStart.Add(time.Hour), false)
+	exec(`UPDATE torrents.torrents SET state='published', version=2, published_at=$2, state_changed_at=$2, updated_at=$2 WHERE id=$1`,
+		pendingTorrent, afterClose)
+	exec(`INSERT INTO review.torrent_decisions (id,torrent_id,reviewer_id,decision,reason_code,reason,
+	          expected_torrent_version,resulting_torrent_version,resulting_state,authorization_decision_id,occurred_at,resolution_source)
+	      VALUES ($1,$2,$3,'approve','meets_requirements','automatic payroll late approval',1,2,'published',$4,$5,'staff')`,
+		uuid.New(), pendingTorrent, userID, uuid.New(), afterClose)
+	retryAt := afterClose.Add(payrollEvidenceRetry)
+	if batch, err := repository.SettlePayrollBatch(ctx, retryAt, 10); err != nil || batch.Paid != 2 || batch.Pending != 0 {
+		t.Fatalf("automatic wage after evidence = %+v, %v", batch, err)
+	}
+	if batch, err := repository.SettlePayrollBatch(ctx, retryAt.Add(time.Hour), 10); err != nil || batch != (PayrollBatch{}) {
+		t.Fatalf("automatic wage replay = %+v, %v", batch, err)
+	}
+	for _, receipt := range []struct {
+		group GroupKind
+		user  uuid.UUID
+		wage  int64
+	}{
+		{GroupRetention, retentionUser, retainedWage},
+		{GroupReseed, userID, reseedWage},
+	} {
+		var paid, policyID int64
+		if err := pool.QueryRow(ctx, `
+SELECT amount,payroll_policy_id FROM workgroups.payroll_payments
+WHERE group_kind=$1 AND user_id=$2 AND period_starts_at=$3`, receipt.group, receipt.user, month).Scan(&paid, &policyID); err != nil ||
+			paid != receipt.wage || policyID < 1 {
+			t.Fatalf("automatic receipt %s = %d under policy %d, %v", receipt.group, paid, policyID, err)
+		}
 	}
 }

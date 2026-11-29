@@ -2,6 +2,7 @@ import * as React from "react"
 import { Link, useNavigate } from "react-router"
 import {
   ArrowLeftIcon,
+  AtSignIcon,
   BellRingIcon,
   CheckCheckIcon,
   CircleAlertIcon,
@@ -27,7 +28,6 @@ import { Skeleton } from "~/components/ui/skeleton"
 import { Spinner } from "~/components/ui/spinner"
 import { useWebSession } from "~/features/auth/api/session.mutations"
 import { useCapabilities } from "~/features/authz/api/capabilities.queries"
-import { MedalArtwork } from "~/features/economy/components/medal-artwork"
 import {
   type SocialNotification,
   type SocialNotificationCategory,
@@ -35,6 +35,7 @@ import {
   useMarkSocialNotificationRead,
   useSocialNotifications,
 } from "~/features/social/api/social-notifications.queries"
+import { SocialMedal } from "~/features/social/components/social-medal"
 import { formatRelativeTime } from "~/features/torrent/model/format"
 import { cn } from "~/lib/utils"
 import { requestErrorDescription } from "~/shared/api/problem"
@@ -50,7 +51,7 @@ const categories: Array<{
   label: string
 }> = [
   { value: "all", label: "全部" },
-  { value: "replies", label: "评论与回复" },
+  { value: "replies", label: "回复与提及" },
   { value: "likes", label: "赞与转发" },
   { value: "follows", label: "新关注" },
 ]
@@ -189,7 +190,7 @@ export function SocialNotificationsPage() {
             </EmptyMedia>
             <EmptyTitle>登录后查看互动通知</EmptyTitle>
             <EmptyDescription>
-              这里集中显示关注、点赞、转发、评论和回复。
+              这里集中显示关注、点赞、转发、评论、回复和提及。
             </EmptyDescription>
           </EmptyHeader>
           <Link to="/login" className={buttonVariants()}>
@@ -276,98 +277,90 @@ function SocialNotificationRow({
   const presentation = socialNotificationPresentation(notification)
   const unread = notification.read_at === null
   return (
-    <li>
+    <li
+      className={cn(
+        "relative flex gap-3 px-3 py-4 text-left transition-colors focus-within:bg-accent hover:bg-accent sm:px-4",
+        unread && "bg-primary/5"
+      )}
+    >
       <button
         type="button"
-        className={cn(
-          "group relative flex w-full gap-3 px-3 py-4 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent sm:px-4",
-          unread && "bg-primary/5"
-        )}
+        aria-label={`${notification.actor.display_name}${presentation.action}`}
+        className="absolute inset-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
         onClick={onOpen}
+      />
+      <span
+        className={cn(
+          "pointer-events-none relative mt-1 flex size-8 shrink-0 items-center justify-center rounded-full",
+          presentation.iconClass
+        )}
+        aria-hidden="true"
       >
-        <span
-          className={cn(
-            "mt-1 flex size-8 shrink-0 items-center justify-center rounded-full",
-            presentation.iconClass
-          )}
-          aria-hidden="true"
-        >
-          {presentation.icon}
-        </span>
-        <UserAvatar
-          username={notification.actor.username}
-          displayName={notification.actor.display_name}
-          online={notification.actor.online}
-          className="size-10 shrink-0"
-        />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span
-              className={cn(
-                "font-semibold",
-                notification.actor.administrator
-                  ? "bg-gradient-to-r from-fuchsia-500 via-primary to-amber-500 bg-clip-text text-transparent"
-                  : notification.actor.vip
-                    ? "text-warning-foreground"
-                    : "text-foreground"
-              )}
-            >
-              {notification.actor.display_name}
-            </span>
-            {notification.actor.administrator ? (
-              <Badge variant="primary" className="h-4 px-1.5">
-                管理员
-              </Badge>
-            ) : null}
-            {notification.actor.vip ? (
-              <Badge variant="warning" className="h-4 px-1.5 font-semibold">
-                VIP
-              </Badge>
-            ) : null}
-            {(notification.actor.medals ?? []).map((medal) => (
-              <span
-                key={medal.id}
-                className="flex size-4 items-center justify-center"
-                title={medal.name}
-              >
-                <MedalArtwork
-                  name={medal.name}
-                  image={medal.image_path}
-                  className="size-4"
-                />
-              </span>
-            ))}
-            <span className="text-sm text-muted-foreground">
-              {presentation.action}
-            </span>
-          </span>
-          {presentation.primaryPreview ? (
-            <span className="mt-1.5 line-clamp-2 block text-sm leading-5 text-foreground/90">
-              “{presentation.primaryPreview}”
-            </span>
-          ) : null}
-          {presentation.secondaryPreview ? (
-            <span className="mt-1 line-clamp-1 block text-xs text-muted-foreground">
-              原动态：{presentation.secondaryPreview}
-            </span>
-          ) : null}
-          <time
-            dateTime={notification.created_at}
-            title={formatDateTime(notification.created_at)}
-            className="mt-1.5 block text-xs text-muted-foreground"
-          >
-            {formatRelativeTime(notification.created_at)}
-          </time>
-        </span>
-        {pending ? (
-          <Spinner className="mt-2 shrink-0" />
-        ) : unread ? (
+        {presentation.icon}
+      </span>
+      <UserAvatar
+        username={notification.actor.username}
+        displayName={notification.actor.display_name}
+        online={notification.actor.online}
+        className="pointer-events-none relative size-10 shrink-0"
+      />
+      <span className="pointer-events-none relative min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <span
-            className="mt-3 size-2 shrink-0 rounded-full bg-primary"
-            aria-label="未读"
-          />
+            className={cn(
+              "font-semibold",
+              notification.actor.administrator
+                ? "bg-gradient-to-r from-fuchsia-500 via-primary to-amber-500 bg-clip-text text-transparent"
+                : notification.actor.vip
+                  ? "text-warning-foreground"
+                  : "text-foreground"
+            )}
+          >
+            {notification.actor.display_name}
+          </span>
+          {notification.actor.administrator ? (
+            <Badge variant="primary" className="h-4 px-1.5">
+              管理员
+            </Badge>
+          ) : null}
+          {notification.actor.vip ? (
+            <Badge variant="warning" className="h-4 px-1.5 font-semibold">
+              VIP
+            </Badge>
+          ) : null}
+          {(notification.actor.medals ?? []).map((medal) => (
+            <SocialMedal key={medal.id} medal={medal} />
+          ))}
+          <span className="text-sm text-muted-foreground">
+            {presentation.action}
+          </span>
+        </span>
+        {presentation.primaryPreview ? (
+          <span className="mt-1.5 line-clamp-2 block text-sm leading-5 text-foreground/90">
+            “{presentation.primaryPreview}”
+          </span>
         ) : null}
-      </button>
+        {presentation.secondaryPreview ? (
+          <span className="mt-1 line-clamp-1 block text-xs text-muted-foreground">
+            原动态：{presentation.secondaryPreview}
+          </span>
+        ) : null}
+        <time
+          dateTime={notification.created_at}
+          title={formatDateTime(notification.created_at)}
+          className="mt-1.5 block text-xs text-muted-foreground"
+        >
+          {formatRelativeTime(notification.created_at)}
+        </time>
+      </span>
+      {pending ? (
+        <Spinner className="pointer-events-none relative mt-2 shrink-0" />
+      ) : unread ? (
+        <span
+          className="pointer-events-none relative mt-3 size-2 shrink-0 rounded-full bg-primary"
+          aria-label="未读"
+        />
+      ) : null}
     </li>
   )
 }
@@ -413,6 +406,16 @@ function socialNotificationPresentation(notification: SocialNotification) {
         iconClass: "bg-warning/12 text-warning-foreground",
         primaryPreview: notification.comment_preview,
         secondaryPreview: notification.post_preview,
+      }
+    case "mention":
+      return {
+        action: notification.comment_id
+          ? "在评论中提及了你"
+          : "在动态中提及了你",
+        icon: <AtSignIcon className="size-4" />,
+        iconClass: "bg-primary/12 text-link",
+        primaryPreview: undefined,
+        secondaryPreview: undefined,
       }
   }
 }

@@ -49,6 +49,16 @@ func Identify(peerID [20]byte) (Identity, bool) {
 		family = trackerruntimepolicyv1.ClientFamilyLibtorrent
 	case "UT":
 		family = trackerruntimepolicyv1.ClientFamilyUTorrent
+	case "WW":
+		// WebTorrent encodes only major and minor as two decimal digits each.
+		for _, digit := range peerID[3:7] {
+			if digit < '0' || digit > '9' {
+				return Identity{}, false
+			}
+		}
+		major, _ := strconv.Atoi(string(peerID[3:5]))
+		minor, _ := strconv.Atoi(string(peerID[5:7]))
+		return Identity{Family: trackerruntimepolicyv1.ClientFamilyWebTorrent, Version: [4]int{major, minor}}, true
 	default:
 		return Identity{}, false
 	}

@@ -240,17 +240,29 @@ func (repository *PostgresRepository) PreviewPayroll(ctx context.Context, input 
 		return PayrollPreview{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	preview, _, err := repository.payrollPreview(ctx, tx, input, now)
+	policy, err := readPayrollPolicy(ctx, tx, input.Group, input.Month)
+	if err != nil {
+		return PayrollPreview{}, err
+	}
+	if policy.ID > 0 && policy.Amount == 0 {
+		return PayrollPreview{}, ErrPayrollPolicyPaused
+	}
+	preview, _, err := repository.payrollPreview(ctx, tx, input, policy, now)
 	return preview, err
 }
 
 type payrollEvidence struct {
-	Preview      PayrollPreview
-	Retention    []RetentionItem
-	Publications []int64
+	Preview       PayrollPreview
+	Retention     []RetentionItem
+	Publications  []int64
+	PayrollPolicy int64 `json:"payroll_policy_id,omitempty"`
 }
 
-func (repository *PostgresRepository) payrollPreview(ctx context.Context, tx pgx.Tx, input PayrollInput, now time.Time) (PayrollPreview, []byte, error) {
+func (repository *PostgresRepository) payrollPreview(ctx context.Context, tx pgx.Tx, input PayrollInput, policy PayrollPolicy, now time.Time) (PayrollPreview, []byte, error) {
+	automatic := policy.Amount > 0
+	if automatic {
+		input.Amount, input.MinimumCount, input.MinimumBytes = policy.Amount, policy.MinimumCount, policy.MinimumBytes
+	}
 	preview := PayrollPreview{Input: input, State: "below_target"}
 	if err := tx.QueryRow(ctx, `
 SELECT member.user_id, account.username FROM workgroups.memberships member
@@ -293,6 +305,12 @@ WHERE group_kind=$1 AND user_id=$2 AND period_starts_at=$3`, input.Group, previe
 		preview.Contribution, preview.Target = int64(progress.QualifiedCount), input.MinimumCount
 		preview.QualifiedBytes = progress.QualifiedBytes
 		preview.MissingHours = progress.ExpectedHours - progress.CompleteHours
+		if automatic && preview.MissingHours > 0 {
+			preview.MissingHours, err = retentionPayrollMissingHours(ctx, tx, input, minTime(end, now))
+			if err != nil {
+				return preview, nil, err
+			}
+		}
 	case GroupReseed, GroupReview:
 		policy, err := repository.contributionPolicyWith(ctx, tx, input.Group, input.Month)
 		if err != nil {
@@ -323,15 +341,12 @@ WHERE contribution_status='counted' ORDER BY torrent_id`, input.MembershipID, in
 			preview.Contribution = values[input.MembershipID]
 		}
 	}
-	switch {
-	case now.Before(end):
-		preview.State = "in_progress"
-	case preview.Contribution >= preview.Target && preview.QualifiedBytes >= input.MinimumBytes:
-		preview.State = "eligible"
-	case preview.PendingCount > 0 || preview.MissingHours > 0:
-		preview.State = "pending_evidence"
+	preview.State = payrollPreviewState(preview, end, now, automatic)
+	evidence := payrollEvidence{Preview: preview, Retention: items, Publications: countedIDs}
+	if automatic {
+		evidence.PayrollPolicy = policy.ID
 	}
-	payload, err := json.Marshal(payrollEvidence{Preview: preview, Retention: items, Publications: countedIDs})
+	payload, err := json.Marshal(evidence)
 	if err != nil {
 		return preview, nil, err
 	}
@@ -340,21 +355,76 @@ WHERE contribution_status='counted' ORDER BY torrent_id`, input.MembershipID, in
 	return preview, payload, nil
 }
 
-func (repository *PostgresRepository) PayPayroll(ctx context.Context, input PayrollInput, expected []byte, actorID, decisionID uuid.UUID, now time.Time) (PayrollPreview, error) {
-	ledger, err := economy.NewPostgresRepository(repository.pool)
-	if err != nil {
-		return PayrollPreview{}, err
+func payrollPreviewState(preview PayrollPreview, end, now time.Time, automatic bool) string {
+	pending := preview.PendingCount > 0 || preview.MissingHours > 0
+	switch {
+	case now.Before(end):
+		return "in_progress"
+	case automatic && pending:
+		return "pending_evidence"
+	case preview.Contribution >= preview.Target && preview.QualifiedBytes >= preview.Input.MinimumBytes:
+		return "eligible"
+	case pending:
+		return "pending_evidence"
+	default:
+		return "below_target"
 	}
+}
+
+// Only gaps intersecting a claim and an active membership can affect a wage.
+func retentionPayrollMissingHours(ctx context.Context, tx pgx.Tx, input PayrollInput, end time.Time) (int, error) {
+	var missing int
+	err := tx.QueryRow(ctx, `
+WITH tenure AS (
+    SELECT occurred_at, to_status,
+           lead(occurred_at) OVER (ORDER BY occurred_at, state_version, id) AS ends_at
+    FROM workgroups.membership_transitions WHERE membership_id = $1
+)
+SELECT count(*)
+FROM generate_series($2::timestamptz, $3::timestamptz - interval '1 hour', interval '1 hour') AS hour(window_start)
+WHERE NOT EXISTS (
+    SELECT 1 FROM workgroups.retention_evidence_windows AS evidence
+    WHERE evidence.window_start = hour.window_start AND evidence.status = 'complete'
+)
+AND EXISTS (
+    SELECT 1
+    FROM workgroups.retention_claims AS claim
+    JOIN workgroups.retention_targets AS target USING (torrent_id)
+    CROSS JOIN tenure
+    WHERE claim.membership_id = $1 AND tenure.to_status = 'active'
+      AND greatest(hour.window_start, claim.claimed_at, tenure.occurred_at) <
+          least(hour.window_start + interval '1 hour', target.retired_at, tenure.ends_at)
+)`, input.MembershipID, input.Month, end.Truncate(time.Hour)).Scan(&missing)
+	return missing, err
+}
+
+func lockPayrollPayment(ctx context.Context, tx pgx.Tx, input PayrollInput) (string, error) {
+	key := fmt.Sprintf("workgroup_payroll:%s:%s:%s", input.Group, input.MembershipID, input.Month.Format("2006-01"))
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", key)
+	return key, err
+}
+
+func (repository *PostgresRepository) PayPayroll(ctx context.Context, input PayrollInput, expected []byte, actorID, decisionID uuid.UUID, now time.Time) (PayrollPreview, error) {
 	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return PayrollPreview{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	key := fmt.Sprintf("workgroup_payroll:%s:%s:%s", input.Group, input.MembershipID, input.Month.Format("2006-01"))
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", key); err != nil {
+	key, err := lockPayrollPayment(ctx, tx, input)
+	if err != nil {
 		return PayrollPreview{}, err
 	}
-	preview, payload, err := repository.payrollPreview(ctx, tx, input, now)
+	policy, err := readPayrollPolicy(ctx, tx, input.Group, input.Month)
+	if err != nil {
+		return PayrollPreview{}, err
+	}
+	if policy.Amount > 0 {
+		return PayrollPreview{}, ErrPayrollAutomatic
+	}
+	if policy.ID > 0 {
+		return PayrollPreview{}, ErrPayrollPolicyPaused
+	}
+	preview, payload, err := repository.payrollPreview(ctx, tx, input, policy, now)
 	if err != nil {
 		return preview, err
 	}
@@ -371,6 +441,20 @@ func (repository *PostgresRepository) PayPayroll(ctx context.Context, input Payr
 	if preview.State != "eligible" {
 		return preview, ErrPayrollNotEligible
 	}
+	paid, err := repository.recordPayroll(ctx, tx, key, preview, payload, actorID, decisionID, nil, now)
+	if err != nil {
+		return preview, err
+	}
+	return paid, tx.Commit(ctx)
+}
+
+func (repository *PostgresRepository) recordPayroll(ctx context.Context, tx pgx.Tx, key string, preview PayrollPreview, payload []byte, actorID, decisionID uuid.UUID, policyID *int64, now time.Time) (PayrollPreview, error) {
+	ledger, err := economy.NewPostgresRepository(repository.pool)
+	if err != nil {
+		return preview, err
+	}
+	input := preview.Input
+	digest := sha256.Sum256(payload)
 	transactionID := uuid.New()
 	if _, err := ledger.RecordInTransaction(ctx, tx, economy.RecordCommand{
 		TransactionID: transactionID, TransactionType: economy.TransactionWorkgroupPayroll,
@@ -385,13 +469,10 @@ func (repository *PostgresRepository) PayPayroll(ctx context.Context, input Payr
 	if _, err := tx.Exec(ctx, `
 INSERT INTO workgroups.payroll_payments (
     group_kind,user_id,membership_id,period_starts_at,amount,preview_digest,preview_snapshot,
-    issued_by,authorization_decision_id,paid_at,magic_transaction_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    issued_by,authorization_decision_id,paid_at,magic_transaction_id,payroll_policy_id
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 		input.Group, preview.UserID, input.MembershipID, input.Month, input.Amount, digest[:], payload,
-		actorID, decisionID, now, transactionID); err != nil {
-		return preview, err
-	}
-	if err := tx.Commit(ctx); err != nil {
+		actorID, decisionID, now, transactionID, policyID); err != nil {
 		return preview, err
 	}
 	preview.State, preview.PaidAt, preview.TransactionID = "paid", &now, &transactionID

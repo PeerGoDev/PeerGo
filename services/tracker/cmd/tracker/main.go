@@ -194,6 +194,7 @@ func run(logger *slog.Logger) error {
 		WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 8 << 10,
 	}
+	trackerServer.RegisterOnShutdown(handler.CloseWebSockets)
 	metricsMux := http.NewServeMux()
 	metricsMux.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{
 		EnableOpenMetrics: true, MaxRequestsInFlight: 2, Timeout: 5 * time.Second,

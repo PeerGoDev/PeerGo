@@ -75,8 +75,26 @@ describe("SocialNotificationsPage", () => {
             created_at: "2026-08-24T00:00:00Z",
             read_at: null,
           },
+          {
+            id: "0198f20a-6da8-7e51-9c64-666666666666",
+            kind: "mention",
+            actor: {
+              id: "0198f20a-6da8-7e51-9c64-777777777777",
+              username: "sky-blue",
+              display_name: "青空",
+              followed_by_me: false,
+              online: false,
+              vip: false,
+              administrator: false,
+              medals: [],
+            },
+            post_id: "0198f20a-6da8-7e51-9c64-444444444444",
+            comment_id: null,
+            created_at: "2026-08-24T00:00:00Z",
+            read_at: "2026-08-24T00:00:00Z",
+          },
         ],
-        total: 1,
+        total: 2,
         unread_count: 1,
         limit: 20,
         offset: 0,
@@ -95,11 +113,16 @@ describe("SocialNotificationsPage", () => {
       screen.getByRole("heading", { level: 1, name: "动态圈通知" })
     ).toBeVisible()
     expect(screen.getByText("互动提醒，与站内信分开")).toBeVisible()
-    expect(screen.getByRole("button", { name: "评论与回复" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "回复与提及" })).toBeVisible()
     expect(screen.getByText("炫彩管理员")).toHaveClass("bg-gradient-to-r")
     expect(screen.getByText("管理员")).toBeVisible()
     expect(screen.getByText("VIP")).toBeVisible()
-    expect(screen.getByTitle("社区守护者")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "查看勋章 社区守护者" })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "青空在动态中提及了你" })
+    ).toBeVisible()
     expect(screen.getByLabelText("炫彩管理员在线")).toBeVisible()
     expect(screen.getByText("回复了你的评论")).toBeVisible()
     expect(screen.getByText("“这是楼层内回复”")).toBeVisible()

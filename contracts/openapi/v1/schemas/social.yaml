@@ -117,9 +117,28 @@ SocialRedPacket:
     claimed_by_me: { type: boolean }
     my_claim_amount: { type: integer, format: int64, minimum: 1, nullable: true }
 
+SocialMentionUsers:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      maxItems: 8
+      items:
+        $ref: "#/SocialMentionUser"
+
+SocialMentionUser:
+  type: object
+  additionalProperties: false
+  required: [username, display_name]
+  properties:
+    username: { type: string }
+    display_name: { type: string }
+
 SocialNotificationKind:
   type: string
-  enum: [follow, post_like, post_repost, post_comment, comment_reply]
+  enum: [follow, post_like, post_repost, post_comment, comment_reply, mention]
 
 SocialNotificationCategory:
   type: string

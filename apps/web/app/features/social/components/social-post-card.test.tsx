@@ -134,6 +134,12 @@ describe("SocialPostCard", () => {
       "/uploads/medals/founding.webp"
     )
     expect(screen.getByRole("img", { name: "转种组" })).toBeVisible()
+    await user.hover(screen.getByRole("button", { name: "查看勋章 首批成员" }))
+    const medalPreview = await screen.findByRole("dialog", { name: "首批成员" })
+    expect(
+      within(medalPreview).getByRole("img", { name: "首批成员" })
+    ).toHaveClass("size-20")
+    await user.keyboard("{Escape}")
     expect(screen.getByLabelText("演示用户在线")).toBeVisible()
     expect(metadata?.querySelector("[title]")).toBeInTheDocument()
     const paragraph = screen
@@ -146,6 +152,66 @@ describe("SocialPostCard", () => {
 
     expect(paragraph).toHaveTextContent(`${"中".repeat(299)}😀结尾收起`)
     expect(screen.getByRole("button", { name: "收起" })).toBeVisible()
+  })
+
+  it("opens post media in a gallery and navigates without leaving the post", async () => {
+    const user = userEvent.setup()
+    const post = reportablePost()
+    renderSignedInCard(
+      {
+        ...post,
+        content: '欢迎 @Sky-Blue 和 @["旧站 用户"]，邮件 test@another.test。',
+        media: [
+          {
+            id: post.id,
+            url: "/media/1.webp",
+            content_type: "image/webp",
+            width: 800,
+            height: 600,
+          },
+          {
+            id: post.author.id,
+            url: "/media/2.webp",
+            content_type: "image/webp",
+            width: 900,
+            height: 600,
+          },
+        ],
+      },
+      post.author.id
+    )
+    expect(screen.getByRole("link", { name: "@Sky-Blue" })).toHaveAttribute(
+      "href",
+      "/user/Sky-Blue"
+    )
+    expect(screen.getByRole("link", { name: "@旧站 用户" })).toHaveAttribute(
+      "href",
+      `/user/${encodeURIComponent("旧站 用户")}`
+    )
+    expect(
+      screen.queryByRole("link", { name: "@another" })
+    ).not.toBeInTheDocument()
+    const thumbnail = screen.getByRole("button", { name: "查看动态图片 1" })
+    await user.click(thumbnail)
+    const gallery = await screen.findByRole("dialog", { name: "动态图片预览" })
+    expect(within(gallery).getByAltText("动态图片 1 大图")).toHaveAttribute(
+      "src",
+      "/media/1.webp"
+    )
+    await user.click(
+      within(gallery).getByRole("button", { name: "下一张图片" })
+    )
+    expect(within(gallery).getByAltText("动态图片 2 大图")).toHaveAttribute(
+      "src",
+      "/media/2.webp"
+    )
+    await user.keyboard("{ArrowLeft}")
+    expect(within(gallery).getByText("1 / 2")).toBeVisible()
+    await user.keyboard("{Escape}")
+    expect(
+      screen.queryByRole("dialog", { name: "动态图片预览" })
+    ).not.toBeInTheDocument()
+    expect(thumbnail).toHaveFocus()
   })
 
   it("renders a PtYes-style card for a real shared torrent association", () => {

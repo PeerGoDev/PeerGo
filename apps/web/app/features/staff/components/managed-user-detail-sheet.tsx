@@ -46,6 +46,7 @@ import { ManagedUserStateBadges } from "~/features/staff/components/managed-user
 import { ManualDownloadRestrictionControls } from "~/features/staff/components/manual-download-restriction-controls"
 import { VIPControls } from "~/features/staff/components/vip-controls"
 import { accountRestrictionReasonLabel } from "~/features/staff/model/account-restriction-form"
+import { formatShareRatio } from "~/features/traffic/model/format"
 import { managedTrackerActivityQueryOptions } from "~/features/user/api/tracker-activity.queries"
 import { UserTrackerActivityCard } from "~/features/user/components/user-tracker-activity-card"
 import { UserAvatar } from "~/shared/components/user-avatar"
@@ -409,9 +410,14 @@ function DataTab({
   const metrics = [
     ["实际上传", formatBytes(detail.uploaded_bytes)],
     ["实际下载", formatBytes(detail.downloaded_bytes)],
+    ["有效上传", formatBytes(detail.credited_uploaded_bytes ?? "")],
+    ["有效下载", formatBytes(detail.charged_downloaded_bytes ?? "")],
     [
       "分享率",
-      formatShareRatio(detail.uploaded_bytes, detail.downloaded_bytes),
+      formatShareRatio(
+        detail.credited_uploaded_bytes ?? "",
+        detail.charged_downloaded_bytes ?? ""
+      ),
     ],
     ["魔力值", formatInteger(detail.magic_balance)],
     [
@@ -427,7 +433,7 @@ function DataTab({
         <CardHeader className="border-b px-4 py-3">
           <CardTitle>当前账户数据</CardTitle>
           <CardDescription>
-            展示实时投影；人工调整会走对应账本并留下审计记录。
+            实际下载包含免费种的传输量。分享率按有效上传 ÷ 有效下载计算。
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-x-6 gap-y-4 p-4 md:grid-cols-3">
@@ -539,16 +545,6 @@ function formatDonation(value: string) {
         maximumFractionDigits: 2,
       })
     : value
-}
-
-function formatShareRatio(uploaded: string, downloaded: string) {
-  const uploadedBytes = BigInt(uploaded)
-  const downloadedBytes = BigInt(downloaded)
-  if (downloadedBytes === 0n) return uploadedBytes > 0n ? "∞" : "—"
-  const hundredths = (uploadedBytes * 100n) / downloadedBytes
-  return `${hundredths / 100n}.${(hundredths % 100n)
-    .toString()
-    .padStart(2, "0")}`
 }
 
 function registrationStateLabel(

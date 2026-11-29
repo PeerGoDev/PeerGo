@@ -33,6 +33,7 @@ describe("EconomyPage", () => {
     expect(screen.getByText("下一级 5,000")).toBeVisible()
     expect(screen.getByText("魔力值 +2%")).toBeVisible()
     expect(screen.getByText("数量奖励计数 60 个")).toBeVisible()
+    expect(screen.getByText("在线做种总数 61")).toBeVisible()
     expect(screen.getByText("连续 2 天")).toBeVisible()
     expect(screen.getByText("做种奖励公式")).toBeVisible()
 
@@ -208,6 +209,7 @@ const economyOverview: EconomyOverview = {
       },
     ],
   },
+  online_seeding_count: 61,
   latest_seeding_reward: {
     window_start: "2026-08-25T07:00:00Z",
     window_end: "2026-08-25T08:00:00Z",

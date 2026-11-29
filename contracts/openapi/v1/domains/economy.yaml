@@ -1054,6 +1054,8 @@ MedalArtworkPath:
     tags: [economy]
     x-audience: [web]
     x-owner: core-economy
+    x-permission: economy.medal.artwork.read
+    x-credential-audience: anonymous
     security: []
     responses:
       "200":

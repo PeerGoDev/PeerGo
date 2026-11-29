@@ -240,8 +240,8 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger.Info("Core policy worker started", "controls", []string{"promotion", "hnr_policy", "workgroup_benefit", "vip_benefit", "ratio_watch", "newcomer_assessment", "hnr_enforcement", "workgroup_contribution_enforcement", "harem_reward", "magic_games"})
-	errors := make(chan error, 10)
+	logger.Info("Core policy worker started", "controls", []string{"promotion", "hnr_policy", "workgroup_benefit", "vip_benefit", "ratio_watch", "newcomer_assessment", "hnr_enforcement", "workgroup_contribution_enforcement", "workgroup_payroll", "harem_reward", "magic_games"})
+	errors := make(chan error, 11)
 	go func() { errors <- dispatcher.Run(ctx) }()
 	go func() { errors <- hnrDispatcher.Run(ctx) }()
 	go func() { errors <- benefitDispatcher.Run(ctx) }()
@@ -250,6 +250,9 @@ func main() {
 	go func() { errors <- newcomerRunner.Run(ctx) }()
 	go func() { errors <- hnrEnforcementRunner.Run(ctx) }()
 	go func() { errors <- workgroupEnforcementRunner.Run(ctx) }()
+	go func() {
+		errors <- workgroups.RunPayrollSettlement(ctx, workgroupRepository, settings.WorkgroupEnforcementBatch, logger)
+	}()
 	go func() { errors <- haremRewardRunner.Run(ctx) }()
 	go func() { errors <- magicGameRunner.Run(ctx) }()
 	if err := <-errors; err != nil {

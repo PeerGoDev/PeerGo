@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash/maphash"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/peergo/peergo/contracts/go/trackerannouncev1"
@@ -57,6 +59,7 @@ type SubjectAdmission interface {
 
 type SwarmEngine interface {
 	Announce(swarm.Request) (swarm.Result, error)
+	DisconnectWebRTC([20]byte, string, [20]byte, string, time.Time)
 	ActivePeers([20]byte, time.Time, int) ([]swarm.ActivePeer, bool)
 }
 
@@ -118,17 +121,21 @@ type OperationsConfig struct {
 }
 
 type Handler struct {
-	torrents     TorrentAdmission
-	subjects     SubjectAdmission
-	swarms       SwarmEngine
-	events       EventAppender
-	eventFactory *announceevent.Factory
-	parser       protocol.AnnounceParser
-	policy       RuntimePolicy
-	limiter      *ratelimit.Limiter
-	observer     RequestObserver
-	config       Config
-	now          func() time.Time
+	signals       *signalHub
+	seedingTotals seedingTotalsSnapshot
+	accountLocks  [256]sync.Mutex
+	lockSeed      maphash.Seed
+	torrents      TorrentAdmission
+	subjects      SubjectAdmission
+	swarms        SwarmEngine
+	events        EventAppender
+	eventFactory  *announceevent.Factory
+	parser        protocol.AnnounceParser
+	policy        RuntimePolicy
+	limiter       *ratelimit.Limiter
+	observer      RequestObserver
+	config        Config
+	now           func() time.Time
 }
 
 func NewHandler(torrents TorrentAdmission, subjects SubjectAdmission, swarms SwarmEngine, events EventAppender, eventFactory *announceevent.Factory, parser protocol.AnnounceParser, config Config, now func() time.Time) (*Handler, error) {
@@ -164,6 +171,7 @@ func NewHandler(torrents TorrentAdmission, subjects SubjectAdmission, swarms Swa
 		}
 	}
 	return &Handler{
+		signals: newSignalHub(swarms, now), lockSeed: maphash.MakeSeed(),
 		torrents: torrents, subjects: subjects, swarms: swarms, parser: parser, policy: policy, limiter: limiter,
 		events: events, eventFactory: eventFactory, observer: config.Observer, config: config, now: now,
 	}, nil
@@ -197,6 +205,10 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	}
 	if strings.HasPrefix(request.URL.Path, "/internal/v1/operations/swarms/") {
 		handler.serveOperationsActivePeers(response, request)
+		return
+	}
+	if strings.EqualFold(request.Header.Get("Upgrade"), "websocket") {
+		handler.serveWebSocket(response, request)
 		return
 	}
 	startedAt := time.Now()
@@ -368,45 +380,14 @@ func (handler *Handler) serveTracker(response http.ResponseWriter, request *http
 		return
 	}
 	observation.Action = action
-	now := handler.now().UTC()
-	if handler.torrents.Ready(now, handler.config.TorrentSnapshotMaxAge) != nil ||
-		handler.subjects.Ready(now, handler.config.SubjectSnapshotMaxAge) != nil ||
-		handler.policy.Ready(now, handler.config.RuntimePolicyMaxAge) != nil || handler.events.Ready() != nil {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
+	access, failure := handler.authorizeTracker(request, passkey, observation)
+	if failure != "" {
+		handler.writeTracker(response, protocol.EncodeFailure(failure))
 		return
 	}
-	policy, ok := handler.policy.CurrentPolicy()
-	if !ok {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-		return
-	}
-	address, ok := clientAddress(request, handler.config.TrustedProxyCIDRs)
-	if !ok {
-		handler.writeTracker(response, protocol.EncodeFailure("invalid request"))
-		return
-	}
-	if address.Is4() {
-		observation.AddressFamily = "ipv4"
-	} else {
-		observation.AddressFamily = "ipv6"
-	}
-	if !handler.limiter.AllowAddress(address.String(), policy.AddressRequestsPerMinute, policy.AddressBurst, now) {
-		observation.RateLimitScope = "address"
-		handler.writeTracker(response, protocol.EncodeFailure("request rate exceeded"))
-		return
-	}
-	subjectAdmission, found := handler.subjects.LookupAdmission(passkey)
-	if !found {
-		handler.writeTracker(response, protocol.EncodeFailure("access denied"))
-		return
-	}
-	if !handler.limiter.AllowUser(subjectAdmission.Subject.UserID, policy.UserRequestsPerMinute, policy.UserBurst, now) {
-		observation.RateLimitScope = "user"
-		handler.writeTracker(response, protocol.EncodeFailure("request rate exceeded"))
-		return
-	}
+	policy := access.policy
 	if action == "scrape" {
-		handler.serveScrape(response, request, policy, now)
+		handler.serveScrape(response, request, policy, access.now)
 		return
 	}
 	parser, err := protocol.NewAnnounceParser(policy.DefaultNumWant, policy.MaxNumWant)
@@ -419,6 +400,66 @@ func (handler *Handler) serveTracker(response http.ResponseWriter, request *http
 		handler.writeTracker(response, protocol.EncodeFailure("invalid request"))
 		return
 	}
+	result, failure := handler.recordAnnounce(access, announce, false, observation)
+	if failure != "" {
+		handler.writeTracker(response, protocol.EncodeFailure(failure))
+		return
+	}
+	encoded, err := protocol.EncodeAnnounce(protocol.AnnounceResponse{
+		Interval: policy.AnnounceIntervalSeconds, MinInterval: policy.MinAnnounceIntervalSeconds,
+		Complete: result.Complete, Incomplete: result.Incomplete, Peers: result.Peers,
+	}, announce.Compact)
+	if err != nil {
+		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
+		return
+	}
+	handler.writeTracker(response, encoded)
+}
+
+type trackerAccess struct {
+	subject subjectcontrol.Admission
+	policy  trackerruntimepolicyv1.Policy
+	address netip.Addr
+	now     time.Time
+}
+
+func (handler *Handler) authorizeTracker(request *http.Request, passkey string, observation *RequestObservation) (trackerAccess, string) {
+	now := handler.now().UTC()
+	if handler.torrents.Ready(now, handler.config.TorrentSnapshotMaxAge) != nil ||
+		handler.subjects.Ready(now, handler.config.SubjectSnapshotMaxAge) != nil ||
+		handler.policy.Ready(now, handler.config.RuntimePolicyMaxAge) != nil || handler.events.Ready() != nil {
+		return trackerAccess{}, "tracker temporarily unavailable"
+	}
+	policy, ok := handler.policy.CurrentPolicy()
+	if !ok {
+		return trackerAccess{}, "tracker temporarily unavailable"
+	}
+	address, ok := clientAddress(request, handler.config.TrustedProxyCIDRs)
+	if !ok {
+		return trackerAccess{}, "invalid request"
+	}
+	if address.Is4() {
+		observation.AddressFamily = "ipv4"
+	} else {
+		observation.AddressFamily = "ipv6"
+	}
+	if !handler.limiter.AllowAddress(address.String(), policy.AddressRequestsPerMinute, policy.AddressBurst, now) {
+		observation.RateLimitScope = "address"
+		return trackerAccess{}, "request rate exceeded"
+	}
+	subjectAdmission, found := handler.subjects.LookupAdmission(passkey)
+	if !found {
+		return trackerAccess{}, "access denied"
+	}
+	if !handler.limiter.AllowUser(subjectAdmission.Subject.UserID, policy.UserRequestsPerMinute, policy.UserBurst, now) {
+		observation.RateLimitScope = "user"
+		return trackerAccess{}, "request rate exceeded"
+	}
+	return trackerAccess{subject: subjectAdmission, policy: policy, address: address, now: now}, ""
+}
+
+func (handler *Handler) recordAnnounce(access trackerAccess, announce protocol.AnnounceRequest, webRTC bool, observation *RequestObservation) (swarm.Result, string) {
+	subjectAdmission, policy, address := access.subject, access.policy, access.address
 	observation.Event = announceEventLabel(announce.Event)
 	clientFamily := "unknown"
 	if identity, identified := clientpolicy.Identify(announce.PeerID); identified {
@@ -426,25 +467,21 @@ func (handler *Handler) serveTracker(response http.ResponseWriter, request *http
 		clientFamily = string(identity.Family)
 	}
 	if !clientpolicy.Allowed(policy, announce.PeerID) {
-		handler.writeTracker(response, protocol.EncodeFailure("client not allowed"))
-		return
+		return swarm.Result{}, "client not allowed"
 	}
 	// A ratio-restricted user must be able to keep seeding and recover. Block
 	// only announces that still have bytes left; stopped is accepted so stale
 	// swarm state can be removed even if the client reports an old left value.
 	if subjectAdmission.Subject.DownloadRestricted && announce.Left > 0 && announce.Event != protocol.EventStopped {
-		handler.writeTracker(response, protocol.EncodeFailure("download restricted"))
-		return
+		return swarm.Result{}, "download restricted"
 	}
 	torrentAdmission, found := handler.torrents.LookupAdmission(announce.InfoHash)
 	if !found {
-		handler.writeTracker(response, protocol.EncodeFailure("torrent not registered"))
-		return
+		return swarm.Result{}, "torrent not registered"
 	}
 	if torrentAdmission.Torrent.TorrentID < 1 || torrentAdmission.ControlSequence < 1 ||
 		subjectAdmission.Subject.CredentialVersion < 1 || subjectAdmission.ControlSequence < 1 {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-		return
+		return swarm.Result{}, "tracker temporarily unavailable"
 	}
 	addressFamily := 6
 	if address.Is4() {
@@ -453,8 +490,7 @@ func (handler *Handler) serveTracker(response http.ResponseWriter, request *http
 	classification, err := policy.ClassifyAddressForUser(address, subjectAdmission.Subject.NumericUserID)
 	status := handler.policy.CurrentStatus()
 	if err != nil || status.ControlSequence < 1 || status.Revision != policy.Revision {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-		return
+		return swarm.Result{}, "tracker temporarily unavailable"
 	}
 	networkClass := trackerannouncev1.NetworkClassStandard
 	if classification.Seedbox {
@@ -468,27 +504,26 @@ func (handler *Handler) serveTracker(response http.ResponseWriter, request *http
 		DownloadFactorBasisPoints: &downloadFactor,
 		SpeedLimitBytesPerSecond:  classification.SpeedLimitBytesPerSecond,
 	}
+	// Keep the engine transition and durable append in the same order for concurrent transports.
+	lock := &handler.accountLocks[byte(maphash.Comparable(handler.lockSeed, announce.PeerID))]
+	lock.Lock()
+	defer lock.Unlock()
+	now := handler.now().UTC()
 	result, err := handler.swarms.Announce(swarm.Request{
 		InfoHash: announce.InfoHash, UserID: subjectAdmission.Subject.UserID, PeerID: announce.PeerID,
-		Key: announce.Key, Endpoint: netip.AddrPortFrom(address, announce.Port),
+		WebRTC: webRTC, Key: announce.Key, Endpoint: netip.AddrPortFrom(address, announce.Port),
 		ClientFamily: clientFamily, Seedbox: classification.Seedbox, Left: announce.Left, Uploaded: announce.Uploaded,
 		Downloaded: announce.Downloaded, Event: announce.Event, NumWant: announce.NumWant, Now: now,
 	})
 	if errors.Is(err, swarm.ErrCapacity) {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker busy"))
-		return
+		return swarm.Result{}, "tracker busy"
 	}
 	if err != nil {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-		return
+		return swarm.Result{}, "tracker temporarily unavailable"
 	}
-	encoded, err := protocol.EncodeAnnounce(protocol.AnnounceResponse{
-		Interval: policy.AnnounceIntervalSeconds, MinInterval: policy.MinAnnounceIntervalSeconds,
-		Complete: result.Complete, Incomplete: result.Incomplete, Peers: result.Peers,
-	}, announce.Compact)
-	if err != nil {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-		return
+	if result.Accounting != nil {
+		announce.Uploaded, announce.Downloaded = result.Accounting.Uploaded, result.Accounting.Downloaded
+		announce.Event, announce.Left = result.Accounting.Event, result.Accounting.Left
 	}
 	event, err := handler.eventFactory.New(announceevent.Input{
 		ReceivedAt: now, UserID: subjectAdmission.Subject.UserID,
@@ -502,10 +537,9 @@ func (handler *Handler) serveTracker(response http.ResponseWriter, request *http
 		NetworkEvidence:        networkEvidence,
 	})
 	if err != nil || handler.events.Append(event) != nil {
-		handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-		return
+		return swarm.Result{}, "tracker temporarily unavailable"
 	}
-	handler.writeTracker(response, encoded)
+	return result, ""
 }
 
 type trackerResponseCapture struct {
@@ -564,23 +598,10 @@ func (handler *Handler) serveScrape(response http.ResponseWriter, request *http.
 		handler.writeTracker(response, protocol.EncodeFailure("invalid request"))
 		return
 	}
-	stats := make([]protocol.ScrapeStat, 0, len(hashes))
-	for _, hash := range hashes {
-		admission, found := handler.torrents.LookupAdmission(hash)
-		if !found {
-			handler.writeTracker(response, protocol.EncodeFailure("torrent not registered"))
-			return
-		}
-		scraper, ok := handler.swarms.(SwarmScraper)
-		if !ok {
-			handler.writeTracker(response, protocol.EncodeFailure("tracker temporarily unavailable"))
-			return
-		}
-		active := scraper.Scrape(hash, now)
-		stats = append(stats, protocol.ScrapeStat{
-			InfoHash: hash, Complete: active.Complete, Incomplete: active.Incomplete,
-			Downloaded: admission.Torrent.CompletedDownloads,
-		})
+	stats, failure := handler.scrapeStats(hashes, now)
+	if failure != "" {
+		handler.writeTracker(response, protocol.EncodeFailure(failure))
+		return
 	}
 	encoded, err := protocol.EncodeScrape(stats)
 	if err != nil {
@@ -588,6 +609,26 @@ func (handler *Handler) serveScrape(response http.ResponseWriter, request *http.
 		return
 	}
 	handler.writeTracker(response, encoded)
+}
+
+func (handler *Handler) scrapeStats(hashes [][20]byte, now time.Time) ([]protocol.ScrapeStat, string) {
+	stats := make([]protocol.ScrapeStat, 0, len(hashes))
+	for _, hash := range hashes {
+		admission, found := handler.torrents.LookupAdmission(hash)
+		if !found {
+			return nil, "torrent not registered"
+		}
+		scraper, ok := handler.swarms.(SwarmScraper)
+		if !ok {
+			return nil, "tracker temporarily unavailable"
+		}
+		active := scraper.Scrape(hash, now)
+		stats = append(stats, protocol.ScrapeStat{
+			InfoHash: hash, Complete: active.Complete, Incomplete: active.Incomplete,
+			Downloaded: admission.Torrent.CompletedDownloads,
+		})
+	}
+	return stats, ""
 }
 
 func trackerRoute(request *http.Request) (string, string, bool) {

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -572,10 +573,14 @@ func (r *PostgresRepository) ListManagedUsers(ctx context.Context, query Managed
 	if err != nil {
 		return ManagedUserPage{}, fmt.Errorf("summarize managed users: %w", err)
 	}
+	seedingRanking, err := json.Marshal(query.SeedingRanking)
+	if err != nil {
+		return ManagedUserPage{}, fmt.Errorf("encode managed user seeding ranking: %w", err)
+	}
 	rows, err := r.queries.ListManagedUsers(ctx, identitydb.ListManagedUsersParams{
 		AsOf: timestamp(query.AsOf), SearchQuery: query.Query,
 		DirectoryFilter: string(query.Filter), PageOffset: int32(query.Offset), PageSize: int32(query.PageSize),
-		SortField: query.Sort, SortDirection: query.Direction,
+		SortField: query.Sort, SortDirection: query.Direction, SeedingRanking: seedingRanking,
 	})
 	if err != nil {
 		return ManagedUserPage{}, fmt.Errorf("list managed users: %w", err)
@@ -587,7 +592,8 @@ func (r *PostgresRepository) ListManagedUsers(ctx context.Context, query Managed
 			row.EmailVerified, row.Banned, row.DownloadRestricted,
 			row.VipEnabled, row.VipActive, row.VipUntil,
 			row.AdministrationVersion, row.ActiveRestrictionCount,
-			row.UploadedBytes, row.DownloadedBytes, row.MagicBalance, row.Level,
+			row.UploadedBytes, row.DownloadedBytes, row.CreditedUploadedBytes, row.ChargedDownloadedBytes,
+			row.MagicBalance, row.Level,
 			row.RoleNames, row.LastActiveAt, row.CreatedAt, row.UpdatedAt,
 		)
 		if err != nil {
@@ -628,7 +634,8 @@ func managedUserDetailWithQueries(ctx context.Context, queries *identitydb.Queri
 		row.EmailVerified, row.Banned, row.DownloadRestricted,
 		row.VipEnabled, row.VipActive, row.VipUntil,
 		row.AdministrationVersion, row.ActiveRestrictionCount,
-		row.UploadedBytes, row.DownloadedBytes, row.MagicBalance, row.Level,
+		row.UploadedBytes, row.DownloadedBytes, row.CreditedUploadedBytes, row.ChargedDownloadedBytes,
+		row.MagicBalance, row.Level,
 		row.RoleNames, row.LastActiveAt, row.CreatedAt, row.UpdatedAt,
 	)
 	if err != nil {
@@ -751,6 +758,8 @@ func managedUserSummaryFromValues(
 	activeRestrictionCount int64,
 	uploadedBytes int64,
 	downloadedBytes int64,
+	creditedUploadedBytes int64,
+	chargedDownloadedBytes int64,
 	magicBalance int64,
 	level int32,
 	roleNames []string,
@@ -763,6 +772,7 @@ func managedUserSummaryFromValues(
 		(accountStatus != AccountStatusActive && accountStatus != AccountStatusDisabled && accountStatus != AccountStatusPending) ||
 		banned != (accountStatus == AccountStatusDisabled) || (vipActive && !vipEnabled) ||
 		version < 1 || activeRestrictionCount < 0 || uploadedBytes < 0 || downloadedBytes < 0 ||
+		creditedUploadedBytes < 0 || chargedDownloadedBytes < 0 ||
 		level < 1 || !createdAt.Valid || !updatedAt.Valid {
 		return ManagedUserSummary{}, errors.New("managed user contains invalid required fields")
 	}
@@ -783,6 +793,7 @@ func managedUserSummaryFromValues(
 		Version:                version,
 		ActiveRestrictionCount: activeRestrictionCount,
 		UploadedBytes:          uploadedBytes, DownloadedBytes: downloadedBytes,
+		CreditedUploadedBytes: creditedUploadedBytes, ChargedDownloadedBytes: chargedDownloadedBytes,
 		MagicBalance: magicBalance, Level: level, RoleNames: append([]string(nil), roleNames...),
 		LastActiveAt: lastActive,
 		CreatedAt:    createdAt.Time.UTC(), UpdatedAt: updatedAt.Time.UTC(),

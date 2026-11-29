@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/peergo/peergo/contracts/go/trackeroperationsv1"
 
 	"github.com/peergo/peergo/services/core/internal/contracts/auditevent"
 	"github.com/peergo/peergo/services/core/internal/modules/audit"
@@ -61,8 +62,15 @@ INSERT INTO identity.account_restrictions (
 		defer cleanupCancel()
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM identity.account_restrictions WHERE user_id = $1`, userID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM identity.sessions WHERE user_id = $1`, userID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM traffic.user_totals WHERE user_id = $1`, userID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM identity.users WHERE id = $1`, userID)
 	})
+
+	if _, err := pool.Exec(ctx, `
+INSERT INTO traffic.user_totals (user_id, raw_uploaded, raw_downloaded, credited_uploaded, charged_downloaded, updated_at)
+VALUES ($1, 500, 400, 800, 0, $2)`, userID, now); err != nil {
+		t.Fatalf("insert managed user traffic totals: %v", err)
+	}
 
 	repository := identity.NewPostgresRepository(pool)
 	page, err := repository.ListManagedUsers(ctx, identity.ManagedUserListQuery{
@@ -74,6 +82,10 @@ INSERT INTO identity.account_restrictions (
 	}
 	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != userID || page.Items[0].NumericID <= 0 || page.Items[0].Version != 1 || page.Items[0].ActiveRestrictionCount != 1 {
 		t.Fatalf("ListManagedUsers() = %+v", page)
+	}
+	if item := page.Items[0]; item.UploadedBytes != 500 || item.DownloadedBytes != 400 ||
+		item.CreditedUploadedBytes != 800 || item.ChargedDownloadedBytes != 0 {
+		t.Fatalf("managed user list traffic = %+v", item)
 	}
 
 	otherUserID := uuid.New()
@@ -110,6 +122,34 @@ VALUES ($1::uuid, $1::uuid, 'member', 'member:' || ($1::uuid)::text, 90071992547
 	if err != nil || len(sorted.Items) != 1 || sorted.Items[0].ID != userID {
 		t.Fatalf("second ascending page=%+v error=%v", sorted, err)
 	}
+	for _, tc := range []struct {
+		sort, direction string
+		page, offset    int
+		want            uuid.UUID
+	}{
+		{"seeding_count", "desc", 1, 0, userID},
+		{"seeding_count", "desc", 2, 1, otherUserID},
+		{"seeding_count", "asc", 1, 0, otherUserID},
+		{"seeding_bytes", "desc", 1, 0, otherUserID},
+		{"seeding_bytes", "asc", 1, 0, userID},
+	} {
+		sortedQuery.Sort, sortedQuery.Direction = tc.sort, tc.direction
+		sortedQuery.Page, sortedQuery.Offset = tc.page, tc.offset
+		sortedQuery.SeedingRanking = trackeroperationsv1.UserSeedingTotals{
+			userID.String():      {Count: 30, Bytes: 1000},
+			otherUserID.String(): {Count: 1, Bytes: 9_007_199_254_740_993},
+			uuid.NewString():     {Count: 999, Bytes: 9_007_199_254_741_000},
+		}
+		sorted, err = repository.ListManagedUsers(ctx, sortedQuery)
+		if err != nil || sorted.Total != 2 || len(sorted.Items) != 1 || sorted.Items[0].ID != tc.want {
+			t.Fatalf("%s %s page %d = %+v, want %s, error=%v", tc.sort, tc.direction, tc.page, sorted, tc.want, err)
+		}
+	}
+	delete(sortedQuery.SeedingRanking, otherUserID.String())
+	sorted, err = repository.ListManagedUsers(ctx, sortedQuery)
+	if err != nil || len(sorted.Items) != 1 || sorted.Items[0].ID != otherUserID {
+		t.Fatalf("offline account should sort as zero: results=%+v error=%v", sorted, err)
+	}
 
 	detail, err := repository.GetManagedUser(ctx, userID, now)
 	if err != nil {
@@ -118,6 +158,10 @@ VALUES ($1::uuid, $1::uuid, 'member', 'member:' || ($1::uuid)::text, 90071992547
 	if len(detail.ActiveRestrictions) != 1 || detail.ActiveRestrictions[0].ID != restrictionID ||
 		detail.ActiveRestrictions[0].Version != 3 || detail.ActiveRestrictions[0].ReasonCode != "integration_check" {
 		t.Fatalf("GetManagedUser() = %+v", detail)
+	}
+	if detail.UploadedBytes != 500 || detail.DownloadedBytes != 400 ||
+		detail.CreditedUploadedBytes != 800 || detail.ChargedDownloadedBytes != 0 {
+		t.Fatalf("managed user detail traffic = %+v", detail.ManagedUserSummary)
 	}
 
 	if _, err := repository.UserByCredentialRef(ctx, credentialRef, now); !errors.Is(err, identity.ErrInvalidCredentials) {

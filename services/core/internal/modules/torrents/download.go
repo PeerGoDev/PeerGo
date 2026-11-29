@@ -241,11 +241,17 @@ func (service *TorrentDownloadService) downloadForAuthorizedUser(ctx context.Con
 	}
 	announceURL := service.trackerOrigin
 	announceURL.Path = "/tracker/" + credential.Passkey + "/announce"
+	websocketURL := announceURL
+	if websocketURL.Scheme == "https" {
+		websocketURL.Scheme = "wss"
+	} else {
+		websocketURL.Scheme = "ws"
+	}
 	copyBytes, err := RewriteTrackerAnnounce(
 		original,
 		source.InfoOffset,
 		source.InfoLength,
-		[][]string{{announceURL.String()}},
+		[][]string{{announceURL.String()}, {websocketURL.String()}},
 	)
 	if err != nil {
 		return TorrentDownloadResult{}, fmt.Errorf("%w: rewrite Tracker announce fields: %v", ErrTorrentDownloadObjectConflict, err)

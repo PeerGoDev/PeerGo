@@ -488,6 +488,8 @@ function clientLabel(client: string) {
       return "libtorrent"
     case "utorrent":
       return "µTorrent"
+    case "webtorrent":
+      return "WebTorrent"
     default:
       return "未知客户端"
   }

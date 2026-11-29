@@ -26,8 +26,8 @@ export type TorrentReviewVoteResult =
 
 export const torrentReviewVotingKeys = {
   all: ["torrent-review-voting"] as const,
-  assignments: (limit: number) =>
-    [...torrentReviewVotingKeys.all, "assignments", { limit }] as const,
+  assignments: (userId: string, limit: number) =>
+    [...torrentReviewVotingKeys.all, "assignments", userId, { limit }] as const,
   detail: (torrentId: number) =>
     [...torrentReviewVotingKeys.all, "detail", torrentId] as const,
   files: (torrentId: number, limit: number, offset: number) =>
@@ -40,13 +40,16 @@ export const torrentReviewVotingKeys = {
     [...torrentReviewVotingKeys.all, "history", { limit }] as const,
 }
 
-export function myTorrentReviewAssignmentsQueryOptions(limit: number) {
+export function myTorrentReviewAssignmentsQueryOptions(
+  userId: string,
+  limit: number
+) {
   return queryOptions({
-    queryKey: torrentReviewVotingKeys.assignments(limit),
-    queryFn: async (): Promise<MyTorrentReviewAssignmentPage> => {
+    queryKey: torrentReviewVotingKeys.assignments(userId, limit),
+    queryFn: async ({ signal }): Promise<MyTorrentReviewAssignmentPage> => {
       const { data, error, response } = await apiClient.GET(
         "/api/v1/me/torrent-reviews",
-        { params: { query: { limit } } }
+        { params: { query: { limit } }, signal }
       )
       if (!response.ok || !data) {
         throw new ApiProblemError(response.status, error)

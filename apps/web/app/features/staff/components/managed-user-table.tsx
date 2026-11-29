@@ -84,15 +84,17 @@ export function ManagedUserTable({
             <TableHead className="w-[230px]">用户</TableHead>
             <TableHead className="w-[120px]">角色</TableHead>
             <SortableUserHeader
-              className="w-[90px] text-right"
+              className="w-[124px] text-right"
               field="uploaded_bytes"
+              sortLabel="按实际上传排序"
               {...sortControls}
             >
               上传
             </SortableUserHeader>
             <SortableUserHeader
-              className="w-[90px] text-right"
+              className="w-[124px] text-right"
               field="downloaded_bytes"
+              sortLabel="按实际下载排序"
               {...sortControls}
             >
               下载
@@ -104,8 +106,20 @@ export function ManagedUserTable({
             >
               魔力值
             </SortableUserHeader>
-            <TableHead className="w-20 text-right">做种数</TableHead>
-            <TableHead className="w-[100px] text-right">保种体积</TableHead>
+            <SortableUserHeader
+              className="w-20 text-right"
+              field="seeding_count"
+              {...sortControls}
+            >
+              做种数
+            </SortableUserHeader>
+            <SortableUserHeader
+              className="w-[100px] text-right"
+              field="seeding_bytes"
+              {...sortControls}
+            >
+              保种体积
+            </SortableUserHeader>
             <SortableUserHeader
               className="w-16 text-center"
               field="level"
@@ -142,11 +156,19 @@ export function ManagedUserTable({
               <TableCell className="px-2 py-2.5">
                 <RoleBadges roles={user.role_names} />
               </TableCell>
-              <TableCell className="px-2 py-2.5 text-right text-sm font-medium whitespace-nowrap text-success-foreground tabular-nums">
-                {formatBytes(user.uploaded_bytes)}
+              <TableCell className="px-2 py-2.5">
+                <TrafficValues
+                  actual={user.uploaded_bytes}
+                  effective={user.credited_uploaded_bytes}
+                  effectiveClassName="text-success-foreground"
+                />
               </TableCell>
-              <TableCell className="px-2 py-2.5 text-right text-sm font-medium whitespace-nowrap text-info tabular-nums">
-                {formatBytes(user.downloaded_bytes)}
+              <TableCell className="px-2 py-2.5">
+                <TrafficValues
+                  actual={user.downloaded_bytes}
+                  effective={user.charged_downloaded_bytes}
+                  effectiveClassName="text-info"
+                />
               </TableCell>
               <TableCell className="px-2 py-2.5 text-sm font-medium text-warning-foreground tabular-nums">
                 {formatInteger(user.magic_balance)}
@@ -206,11 +228,33 @@ export function ManagedUserTable({
   )
 }
 
+function TrafficValues({
+  actual,
+  effective,
+  effectiveClassName,
+}: {
+  actual: string
+  effective?: string
+  effectiveClassName: string
+}) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-2 whitespace-nowrap tabular-nums">
+      <dt className="text-xs text-muted-foreground">实际</dt>
+      <dd className="text-right text-sm font-medium">{formatBytes(actual)}</dd>
+      <dt className="text-xs text-muted-foreground">有效</dt>
+      <dd className={"text-right text-sm font-medium " + effectiveClassName}>
+        {effective === undefined ? "—" : formatBytes(effective)}
+      </dd>
+    </dl>
+  )
+}
+
 function SortableUserHeader({
   children,
   className,
   field,
   sort,
+  sortLabel,
   direction,
   onSort,
 }: {
@@ -218,6 +262,7 @@ function SortableUserHeader({
   className: string
   field: ManagedUserSortField
   sort: ManagedUserSortField
+  sortLabel?: string
   direction: ManagedUserSortDirection
   onSort: (field: ManagedUserSortField) => void
 }) {
@@ -244,6 +289,7 @@ function SortableUserHeader({
         variant="ghost"
         size="sm"
         className="-mx-2"
+        title={sortLabel}
         onClick={() => onSort(field)}
       >
         {children}

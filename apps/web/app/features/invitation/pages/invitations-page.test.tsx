@@ -107,6 +107,8 @@ describe("InvitationsPage", () => {
             last_active_at: "2026-09-04T05:30:00Z",
             latest_reward_window: "2026-09-04T05:00:00Z",
             current_seeding_count: 3,
+            online_seeding_count: 61,
+            seeding_bytes: "2199023255552",
             current_seeding_reward: "125",
             current_contribution_milli: "12500",
             harem_eligible: true,
@@ -152,6 +154,11 @@ describe("InvitationsPage", () => {
       within(screen.getByRole("table")).getByText("12.5", { exact: true })
     ).toBeVisible()
     expect(screen.getByText("正在贡献")).toBeVisible()
+    expect(screen.getByRole("cell", { name: "61" })).toBeVisible()
+    expect(screen.getByRole("cell", { name: "2 TB" })).toBeVisible()
+    expect(
+      screen.getByRole("columnheader", { name: "有效种子数" })
+    ).toBeVisible()
     expect(screen.getByText("12,345 魔力值")).toBeVisible()
     expect(screen.getByText("旧站成员")).toBeVisible()
     expect(screen.getByText("Rousi 继承")).toBeVisible()

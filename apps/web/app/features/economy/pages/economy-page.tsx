@@ -75,6 +75,7 @@ import { MetricCard } from "~/shared/components/metric-card"
 import { PageLayout } from "~/shared/components/page-layout"
 import { formatCompactDateTime } from "~/shared/formatters/date-time"
 import { formatInteger } from "~/shared/formatters/integer"
+import { formatExperience } from "~/features/economy/model/format-experience"
 
 const economySections = [
   { value: "overview", label: "总览", icon: TrendingUpIcon },
@@ -340,9 +341,19 @@ function EconomyDashboard({
               : "—"
           }
           description={
-            overview.latest_seeding_reward
-              ? `${overview.latest_seeding_reward.eligible_torrent_count} 个有效种子 · ${formatCompactDateTime(overview.latest_seeding_reward.calculated_at)}`
-              : "暂无已经完成的整点结算"
+            <>
+              <span className="block">
+                在线做种总数{" "}
+                {overview.online_seeding_count == null
+                  ? "—"
+                  : formatInteger(overview.online_seeding_count)}
+              </span>
+              <span className="block">
+                {overview.latest_seeding_reward
+                  ? `${overview.latest_seeding_reward.eligible_torrent_count} 个有效种子 · ${formatCompactDateTime(overview.latest_seeding_reward.calculated_at)}`
+                  : "暂无已经完成的整点结算"}
+              </span>
+            </>
           }
           icon={<SproutIcon />}
           tone="positive"
@@ -634,14 +645,6 @@ function parseExact(value: string) {
   const [integer = "0", fraction = ""] = value.split(".")
   const scaledFraction = `${fraction}000000`.slice(0, 6)
   return BigInt(integer) * 1_000_000n + BigInt(scaledFraction)
-}
-
-function formatExperience(value: string) {
-  const [integer, fraction = ""] = value.split(".")
-  const visibleFraction = fraction.slice(0, 2).replace(/0+$/, "")
-  return visibleFraction
-    ? `${formatInteger(integer)}.${visibleFraction}`
-    : formatInteger(integer)
 }
 
 function magicSourceLabel(value: string) {

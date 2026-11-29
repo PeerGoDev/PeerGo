@@ -35,6 +35,8 @@ const managedUserSortFields = new Set<ManagedUserSortField>([
   "uploaded_bytes",
   "downloaded_bytes",
   "magic_balance",
+  "seeding_count",
+  "seeding_bytes",
   "level",
   "created_at",
 ])

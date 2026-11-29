@@ -25,6 +25,18 @@ describe("StaffUsersPage", () => {
       managedUserListQueryOptions({ ...filters, page: 26 }).queryKey,
       { ...firstPage, page: 26 }
     )
+    for (const sort of ["seeding_count", "seeding_bytes"] as const) {
+      for (const direction of [undefined, "asc"] as const) {
+        queryClient.setQueryData(
+          managedUserListQueryOptions({
+            ...filters,
+            sort,
+            ...(direction && { direction }),
+          }).queryKey,
+          firstPage
+        )
+      }
+    }
 
     render(
       <MemoryRouter initialEntries={["/staff/users"]}>
@@ -72,6 +84,23 @@ describe("StaffUsersPage", () => {
     expect(
       await screen.findByRole("button", { name: "第 26 页" })
     ).toHaveAttribute("aria-current", "page")
+
+    for (const name of ["做种数", "保种体积"]) {
+      await user.click(screen.getByRole("button", { name }))
+      expect(screen.getByRole("columnheader", { name })).toHaveAttribute(
+        "aria-sort",
+        "descending"
+      )
+      expect(screen.getByRole("button", { name: "第 1 页" })).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+      await user.click(screen.getByRole("button", { name }))
+      expect(screen.getByRole("columnheader", { name })).toHaveAttribute(
+        "aria-sort",
+        "ascending"
+      )
+    }
   })
 })
 

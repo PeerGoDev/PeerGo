@@ -394,6 +394,7 @@ func main() {
 		logger.Error("compose Tracker operations client", "error", err)
 		os.Exit(1)
 	}
+	economyOverviewService.SetSeedingTotalsReader(trackerOperationsClient)
 	trackerRuntimePolicyRepository, err := trackercontrol.NewPostgresRuntimePolicyRepository(pool)
 	if err != nil {
 		logger.Error("compose Tracker runtime policy repository", "error", err)
@@ -860,6 +861,7 @@ func main() {
 		logger.Error("compose invitation service", "error", err)
 		os.Exit(1)
 	}
+	invitationService.SetSeedingTotalsReader(trackerOperationsClient)
 	emailVerifiedEventBuilder, err := audit.NewEmailVerifiedEventBuilder(auditConfig)
 	if err != nil {
 		logger.Error("compose email verified audit builder", "error", err)

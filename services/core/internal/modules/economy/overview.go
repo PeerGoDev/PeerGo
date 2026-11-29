@@ -136,6 +136,7 @@ type Overview struct {
 	ExperienceEntries   []ExperienceStatementEntry
 	Rules               RuleOverview
 	LatestSeedingReward *LatestSeedingRewardCalculation
+	OnlineSeedingCount  *int
 }
 
 type OverviewRepository interface {
@@ -150,10 +151,11 @@ type SessionAuthenticator interface {
 // user ID from that session. The repository therefore cannot be used through
 // this surface to inspect another member's private statement.
 type OverviewService struct {
-	authenticator SessionAuthenticator
-	authorizer    authz.Authorizer
-	repository    OverviewRepository
-	now           func() time.Time
+	authenticator       SessionAuthenticator
+	authorizer          authz.Authorizer
+	repository          OverviewRepository
+	seedingTotalsReader identity.SeedingTotalsReader
+	now                 func() time.Time
 }
 
 func NewOverviewService(authenticator SessionAuthenticator, authorizer authz.Authorizer, repository OverviewRepository, now func() time.Time) (*OverviewService, error) {
@@ -164,6 +166,10 @@ func NewOverviewService(authenticator SessionAuthenticator, authorizer authz.Aut
 		now = time.Now
 	}
 	return &OverviewService{authenticator: authenticator, authorizer: authorizer, repository: repository, now: now}, nil
+}
+
+func (service *OverviewService) SetSeedingTotalsReader(reader identity.SeedingTotalsReader) {
+	service.seedingTotalsReader = reader
 }
 
 func (service *OverviewService) MyOverview(ctx context.Context, cookieToken string, limit int) (Overview, error) {
@@ -177,5 +183,17 @@ func (service *OverviewService) MyOverview(ctx context.Context, cookieToken stri
 	if _, err := authz.AuthorizeWebSelfAction(ctx, service.authorizer, session.User.ID, authz.ActionEconomyReadSelf, service.now().UTC()); err != nil {
 		return Overview{}, err
 	}
-	return service.repository.Overview(ctx, session.User.ID, limit)
+	result, err := service.repository.Overview(ctx, session.User.ID, limit)
+	if err != nil {
+		return Overview{}, err
+	}
+	if service.seedingTotalsReader != nil {
+		userID := session.User.ID.String()
+		if totals, err := service.seedingTotalsReader.SeedingTotals(ctx, []string{userID}); err == nil {
+			if total, ok := totals[userID]; ok {
+				result.OnlineSeedingCount = &total.Count
+			}
+		}
+	}
+	return result, nil
 }

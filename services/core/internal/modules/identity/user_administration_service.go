@@ -52,8 +52,13 @@ type ManagedUserContactDirectory interface {
 	Emails(context.Context, []uuid.UUID) (map[uuid.UUID]string, error)
 }
 
-type ManagedUserSeedingTotalsReader interface {
+type SeedingTotalsReader interface {
 	SeedingTotals(context.Context, []string) (trackeroperationsv1.UserSeedingTotals, error)
+}
+
+type ManagedUserSeedingTotalsReader interface {
+	SeedingTotalsReader
+	SeedingRanking(context.Context) (trackeroperationsv1.UserSeedingTotals, error)
 }
 
 type ManagedUserDataAdministrationRepository interface {
@@ -198,11 +203,21 @@ func (service *UserAdministrationService) List(ctx context.Context, actor authz.
 	if _, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionUserAccountRead, authz.SiteScope(), now, "identity-user-administration"); err != nil {
 		return ManagedUserPage{}, err
 	}
+	var ranking trackeroperationsv1.UserSeedingTotals
+	if normalized.Sort == "seeding_count" || normalized.Sort == "seeding_bytes" {
+		if service.seedingTotalsReader == nil {
+			return ManagedUserPage{}, ErrManagedUserSeedingUnavailable
+		}
+		ranking, err = service.seedingTotalsReader.SeedingRanking(ctx)
+		if err != nil {
+			return ManagedUserPage{}, fmt.Errorf("%w: %w", ErrManagedUserSeedingUnavailable, err)
+		}
+	}
 	result, err := service.repository.ListManagedUsers(ctx, ManagedUserListQuery{
 		Query: normalized.Query, Filter: normalized.Filter,
 		Page: normalized.Page, PageSize: normalized.PageSize,
 		Offset: (normalized.Page - 1) * normalized.PageSize, AsOf: now,
-		Sort: normalized.Sort, Direction: normalized.Direction,
+		Sort: normalized.Sort, Direction: normalized.Direction, SeedingRanking: ranking,
 	})
 	if err != nil {
 		return ManagedUserPage{}, fmt.Errorf("list managed users: %w", err)
@@ -210,7 +225,14 @@ func (service *UserAdministrationService) List(ctx context.Context, actor authz.
 	if err := service.enrichManagedUsers(ctx, result.Items); err != nil {
 		return ManagedUserPage{}, err
 	}
-	if service.seedingTotalsReader != nil && len(result.Items) > 0 {
+	if ranking != nil {
+		for i := range result.Items {
+			item := &result.Items[i]
+			total := ranking[item.ID.String()]
+			item.SeedingCount = &total.Count
+			item.SeedingBytes = &total.Bytes
+		}
+	} else if service.seedingTotalsReader != nil && len(result.Items) > 0 {
 		userIDs := make([]string, 0, len(result.Items))
 		for _, item := range result.Items {
 			userIDs = append(userIDs, item.ID.String())
@@ -507,7 +529,8 @@ func normalizeManagedUserListInput(input ListManagedUsersInput) (ListManagedUser
 		input.Filter == ManagedUserFilterVIP || input.Filter == ManagedUserFilterDownloadRestricted ||
 		input.Filter == ManagedUserFilterUnverified
 	validSort := input.Sort == "" || input.Sort == "created_at" || input.Sort == "uploaded_bytes" ||
-		input.Sort == "downloaded_bytes" || input.Sort == "magic_balance" || input.Sort == "level"
+		input.Sort == "downloaded_bytes" || input.Sort == "magic_balance" || input.Sort == "level" ||
+		input.Sort == "seeding_count" || input.Sort == "seeding_bytes"
 	validDirection := input.Direction == "" || input.Direction == "asc" || input.Direction == "desc"
 	if !utf8.ValidString(input.Query) || utf8.RuneCountInString(input.Query) > maxManagedUserQueryRunes ||
 		!validFilter || !validSort || !validDirection || input.Page < 1 || input.Page > maxManagedUserPage ||

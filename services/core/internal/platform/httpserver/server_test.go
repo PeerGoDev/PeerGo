@@ -515,6 +515,14 @@ func (unavailableWorkgroupService) MonthlyPayroll(context.Context, authz.StaffAc
 	return workgroups.PayrollPreview{}, identity.ErrStaffSessionNotFound
 }
 
+func (unavailableWorkgroupService) StaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, string) (workgroups.PayrollPolicy, error) {
+	return workgroups.PayrollPolicy{}, identity.ErrStaffSessionNotFound
+}
+
+func (unavailableWorkgroupService) SaveStaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, workgroups.PayrollTerms) (workgroups.PayrollPolicy, error) {
+	return workgroups.PayrollPolicy{}, identity.ErrStaffSessionNotFound
+}
+
 func (unavailableWorkgroupService) MyOverview(context.Context, string) (workgroups.MyOverview, error) {
 	return workgroups.MyOverview{}, identity.ErrSessionNotFound
 }
@@ -839,6 +847,10 @@ func (unavailableCommentService) CreatePostComment(context.Context, string, stri
 }
 
 type unavailableSocialPostService struct{}
+
+func (unavailableSocialPostService) SearchMentionUsers(context.Context, string, string) ([]social.MentionUser, error) {
+	return nil, identity.ErrSessionNotFound
+}
 
 func (unavailableSocialPostService) List(context.Context, string, social.PostListQuery) (social.PostPage, error) {
 	return social.PostPage{}, identity.ErrSessionNotFound
@@ -3043,7 +3055,7 @@ func TestTorrentReadEndpointsKeepMemberAndUploaderProjectionsSeparate(t *testing
 			Items: []torrents.PublicFile{{Index: 1, DisplayPath: "release/movie.mkv", SizeBytes: 4000}},
 		},
 		submissions: torrents.MySubmissionPage{
-			Total: 1, Limit: 10,
+			Total: 14, PublishedCount: 12, Limit: 10,
 			Items: []torrents.MySubmission{{
 				ID: torrentID, Category: catalog.Category{ID: "movies", Name: "电影"},
 				Title: "Release 2026", ContentName: "release", InfoHashV1: infoHash,
@@ -3151,6 +3163,7 @@ func TestTorrentReadEndpointsKeepMemberAndUploaderProjectionsSeparate(t *testing
 	var submissions generated.MyTorrentSubmissionPage
 	if err := json.NewDecoder(submissionResponse.Body).Decode(&submissions); err != nil || submissionResponse.Code != http.StatusOK ||
 		submissionResponse.Header().Get("Cache-Control") != "no-store" || submissionResponse.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		submissions.PublishedCount == nil || *submissions.PublishedCount != 12 || submissions.Total != 14 ||
 		len(submissions.Items) != 1 || submissions.Items[0].LatestReview == nil || submissions.Items[0].LatestReview.ReasonCode != generated.TorrentReviewReasonCodeMeetsRequirements {
 		t.Fatalf("submissions status=%d cache=%q body=%+v error=%v", submissionResponse.Code, submissionResponse.Header().Get("Cache-Control"), submissions, err)
 	}
@@ -4271,6 +4284,7 @@ func TestUserAdministrationMapsAuthorizedOperationalListAndCurrentRestrictions(t
 				ID: managedUserID, NumericID: 12327, Username: "demo-target", DisplayName: "演示目标",
 				Email: "demo-target@example.com", RoleNames: []string{"member"},
 				Status: identity.AccountStatusActive, Version: 3, ActiveRestrictionCount: 1,
+				UploadedBytes: 500, DownloadedBytes: 400, CreditedUploadedBytes: 800, ChargedDownloadedBytes: 0,
 				CreatedAt: now.Add(-24 * time.Hour), UpdatedAt: now,
 			}},
 			Total: 1, Page: 2, PageSize: 10,
@@ -4280,6 +4294,7 @@ func TestUserAdministrationMapsAuthorizedOperationalListAndCurrentRestrictions(t
 				ID: managedUserID, NumericID: 12327, Username: "demo-target", DisplayName: "演示目标",
 				Email: "demo-target@example.com", RoleNames: []string{"member"},
 				Status: identity.AccountStatusActive, Version: 3, ActiveRestrictionCount: 1,
+				UploadedBytes: 500, DownloadedBytes: 400, CreditedUploadedBytes: 800, ChargedDownloadedBytes: 0,
 				CreatedAt: now.Add(-24 * time.Hour), UpdatedAt: now,
 			},
 			ActiveRestrictions: []identity.CurrentAccountRestriction{{
@@ -4324,6 +4339,16 @@ func TestUserAdministrationMapsAuthorizedOperationalListAndCurrentRestrictions(t
 		t.Fatalf("detail actor=%+v user_id=%s body=%s", userService.getActor, userService.getUserID, detailResponse.Body.String())
 	}
 	assertSafeUserAdministrationJSON(t, detailResponse.Body.String())
+	for _, response := range []*httptest.ResponseRecorder{listResponse, detailResponse} {
+		for _, field := range []string{
+			`"uploaded_bytes":"500"`, `"downloaded_bytes":"400"`,
+			`"credited_uploaded_bytes":"800"`, `"charged_downloaded_bytes":"0"`,
+		} {
+			if !strings.Contains(response.Body.String(), field) {
+				t.Fatalf("managed user traffic field %s is missing: %s", field, response.Body)
+			}
+		}
+	}
 }
 
 func TestManagedUserDataAdjustmentAndNetworkHistoryUseSeparateStaffBoundaries(t *testing.T) {

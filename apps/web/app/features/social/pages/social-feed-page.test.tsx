@@ -1,17 +1,76 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { sessionKeys } from "~/features/auth/api/session.mutations"
 import { capabilityKeys } from "~/features/authz/api/capabilities.queries"
 import { socialPostKeys } from "~/features/social/api/posts.queries"
+import { PostComposer } from "~/features/social/components/post-composer"
 import { SocialFeedPage } from "~/features/social/pages/social-feed-page"
 
 const userId = "0198f20a-6da8-7e51-9c64-111111111111"
 
 describe("SocialFeedPage", () => {
+  it("looks up a member from the @ toolbar and publishes the selected username", async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (request: Request) => {
+      if (new URL(request.url).pathname.endsWith("/social/mention-users")) {
+        expect(new URL(request.url).searchParams.get("q")).toBe("青")
+        return Response.json({
+          items: [{ username: "sky-blue", display_name: "青空" }],
+        })
+      }
+      return Response.json({ id: userId }, { status: 201 })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PostComposer
+            csrfToken={"a".repeat(43)}
+            currentUserId={userId}
+            canPost
+            canPostRestrictedBoards={false}
+            boards={[
+              {
+                id: "general",
+                name: "生活茶馆",
+                description: "",
+                icon: "coffee",
+                tone: "coral",
+                display_order: 10,
+                enabled: true,
+                allow_member_posts: true,
+                post_count: 0,
+                version: 1,
+              },
+            ]}
+          />
+        </QueryClientProvider>
+      )
+
+      const input = screen.getByRole("textbox", { name: "动态正文" })
+      await user.click(screen.getByRole("button", { name: "@提及" }))
+      expect(screen.getByText("输入用户名或昵称")).toBeVisible()
+      await waitFor(() => expect(input).toHaveFocus())
+      await user.keyboard("青")
+      expect(
+        await screen.findByRole("option", { name: /青空.*@sky-blue/ })
+      ).toBeVisible()
+      await user.keyboard("{Enter}")
+      expect(input).toHaveValue("@sky-blue ")
+      await user.click(screen.getByRole("button", { name: "发布" }))
+      const submission = fetchMock.mock.calls.find(
+        ([request]) => request.method === "POST"
+      )?.[0]
+      expect(await submission?.json()).toMatchObject({ content: "@sky-blue" })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("waits for a valid session instead of caching a premature 401", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },

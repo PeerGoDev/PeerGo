@@ -917,3 +917,27 @@ SocialPostModerationCaseIDPathParameter:
   schema:
     type: string
     format: uuid
+SocialMentionUsersPath:
+  get:
+    operationId: searchSocialMentionUsers
+    summary: 按用户名或昵称前缀查找可提及的站内成员
+    tags: [social]
+    x-audience: [web]
+    x-owner: core-social
+    x-permission: social.post.read
+    x-credential-audience: web-session
+    parameters:
+      - name: q
+        in: query
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+    responses:
+      "200":
+        description: 最多八名可提及的成员。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/social.yaml#/SocialMentionUsers" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }

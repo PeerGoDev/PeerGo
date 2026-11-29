@@ -178,6 +178,9 @@ func (repository *PostgresPostRepository) Create(ctx context.Context, command cr
 		if err := repository.attachPostFeatures(ctx, tx, row.PostInternalID, command); err != nil {
 			return Post{}, err
 		}
+		if err := projectSocialMentions(ctx, tx, command.AuthorID, row.PostInternalID, nil, "", command.Body, command.CreatedAt); err != nil {
+			return Post{}, err
+		}
 	} else if strings.TrimSpace(command.BoardID) != "" {
 		var existingBoard string
 		if err := tx.QueryRow(ctx, `SELECT board_id FROM social.posts WHERE id = $1`, row.PostInternalID).Scan(&existingBoard); err != nil {
@@ -261,6 +264,9 @@ func (repository *PostgresPostRepository) Update(ctx context.Context, command up
 	}
 	updated, err := postFromVisibleRow(updatedRow)
 	if err != nil {
+		return Post{}, err
+	}
+	if err := projectSocialMentions(ctx, tx, command.AuthorID, currentRow.PostInternalID, nil, current.Body, command.Body, command.UpdatedAt); err != nil {
 		return Post{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

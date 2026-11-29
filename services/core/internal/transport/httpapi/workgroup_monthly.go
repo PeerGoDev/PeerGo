@@ -139,6 +139,63 @@ func (h *Handler) ListStaffReseedPublications(ctx context.Context, request gener
 	return generated.ListStaffReseedPublications200JSONResponse(reseedPublicationPageDTO(page)), nil
 }
 
+func (h *Handler) GetStaffWorkgroupPayrollPolicy(ctx context.Context, request generated.GetStaffWorkgroupPayrollPolicyRequestObject) (generated.GetStaffWorkgroupPayrollPolicyResponseObject, error) {
+	session, problem, err := h.authenticateStaffRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if problem == nil {
+		policy, err := h.workgroups.StaffPayrollPolicy(ctx, staffActor(session), workgroups.GroupKind(request.GroupKind), workgroupMonthText(request.Params.Month))
+		if err == nil {
+			return generated.GetStaffWorkgroupPayrollPolicy200JSONResponse(workgroupPayrollPolicyDTO(policy)), nil
+		}
+		problem = workgroupMonthlyProblem(ctx, err)
+		if problem == nil {
+			return nil, err
+		}
+	}
+	return generated.GetStaffWorkgroupPayrollPolicydefaultApplicationProblemPlusJSONResponse{Body: *problem, StatusCode: problem.Status}, nil
+}
+
+func (h *Handler) SaveStaffWorkgroupPayrollPolicy(ctx context.Context, request generated.SaveStaffWorkgroupPayrollPolicyRequestObject) (generated.SaveStaffWorkgroupPayrollPolicyResponseObject, error) {
+	session, problem, err := h.authenticateStaffWrite(ctx, string(request.Params.XCSRFToken))
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		return generated.SaveStaffWorkgroupPayrollPolicydefaultApplicationProblemPlusJSONResponse{Body: *problem, StatusCode: problem.Status}, nil
+	}
+	if request.Body == nil {
+		return generated.SaveStaffWorkgroupPayrollPolicydefaultApplicationProblemPlusJSONResponse{Body: invalidWorkgroupMonthlyInput(ctx), StatusCode: http.StatusBadRequest}, nil
+	}
+	size, err := strconv.ParseInt(request.Body.MinimumBytes, 10, 64)
+	if err != nil {
+		return generated.SaveStaffWorkgroupPayrollPolicydefaultApplicationProblemPlusJSONResponse{Body: invalidWorkgroupMonthlyInput(ctx), StatusCode: http.StatusBadRequest}, nil
+	}
+	policy, err := h.workgroups.SaveStaffPayrollPolicy(ctx, staffActor(session), workgroups.GroupKind(request.GroupKind), workgroups.PayrollTerms{
+		Amount: request.Body.Amount, MinimumCount: int64(request.Body.MinimumCount), MinimumBytes: size,
+	})
+	if err != nil {
+		problem := workgroupMonthlyProblem(ctx, err)
+		if problem == nil {
+			return nil, err
+		}
+		return generated.SaveStaffWorkgroupPayrollPolicydefaultApplicationProblemPlusJSONResponse{Body: *problem, StatusCode: problem.Status}, nil
+	}
+	return generated.SaveStaffWorkgroupPayrollPolicy200JSONResponse(workgroupPayrollPolicyDTO(policy)), nil
+}
+
+func workgroupPayrollPolicyDTO(policy workgroups.PayrollPolicy) generated.WorkgroupPayrollPolicy {
+	result := generated.WorkgroupPayrollPolicy{
+		GroupKind: generated.WorkgroupKind(policy.Group), Amount: policy.Amount, MinimumCount: int(policy.MinimumCount),
+		MinimumBytes: strconv.FormatInt(policy.MinimumBytes, 10),
+	}
+	if !policy.EffectiveMonth.IsZero() {
+		result.EffectiveMonth = valuePointer(policy.EffectiveMonth.Format("2006-01"))
+	}
+	return result
+}
+
 func (h *Handler) PreviewStaffWorkgroupPayroll(ctx context.Context, request generated.PreviewStaffWorkgroupPayrollRequestObject) (generated.PreviewStaffWorkgroupPayrollResponseObject, error) {
 	session, problem, err := h.authenticateStaffWrite(ctx, string(request.Params.XCSRFToken))
 	if err != nil {
@@ -220,6 +277,10 @@ func workgroupMonthlyProblem(ctx context.Context, err error) *generated.Problem 
 		return valuePointer(newProblemFromContext(ctx, http.StatusNotFound, "workgroup_monthly_not_found", "未找到成员或种子", "请检查工作组成员与种子状态。"))
 	case errors.Is(err, workgroups.ErrRetentionTargetClosed):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_target_closed", "当前无法认领或添加", "目标已移出、已经使用不同的时长门槛，或种子已下架。"))
+	case errors.Is(err, workgroups.ErrPayrollAutomatic):
+		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_automatic", "该月使用自动发放", "后台会在贡献和证据满足统一月薪规则后发放。"))
+	case errors.Is(err, workgroups.ErrPayrollPolicyPaused):
+		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_paused", "该月工资已暂停", "请查看工作组对应月份的统一月薪规则。"))
 	case errors.Is(err, workgroups.ErrPayrollNotEligible), errors.Is(err, workgroups.ErrPayrollPreviewChanged):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_preview_changed", "当前无法发放工资", "请重新预览，核对贡献、应发金额和证据状态。"))
 	default:

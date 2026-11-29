@@ -48,4 +48,20 @@ func TestOperationsSeedingTotalsUseTorrentSizeAndReturnOfflineZero(t *testing.T)
 		totals[offline].Count != 0 || totals[offline].Bytes != 0 {
 		t.Fatalf("totals=%+v status=%d response=%s error=%v", totals, response.Code, response.Body.String(), err)
 	}
+
+	endpoint = trackeroperationsv1.SeedingTotalsPath + "?rank=1"
+	denied = httptest.NewRecorder()
+	handler.ServeHTTP(denied, httptest.NewRequest(http.MethodGet, endpoint, nil))
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("unauthenticated ranking status=%d", denied.Code)
+	}
+	request = httptest.NewRequest(http.MethodGet, endpoint, nil)
+	request.Header.Set("Authorization", "Bearer "+serviceToken)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	var ranking trackeroperationsv1.UserSeedingTotals
+	if err := json.Unmarshal(response.Body.Bytes(), &ranking); err != nil || response.Code != http.StatusOK ||
+		!ranking.ValidRanking() || len(ranking) != 1 || ranking[userID] != totals[userID] {
+		t.Fatalf("ranking=%+v status=%d response=%s error=%v", ranking, response.Code, response.Body.String(), err)
+	}
 }

@@ -28,6 +28,8 @@ describe("ManagedUserTable", () => {
             active_restriction_count: 1,
             uploaded_bytes: "18742348800",
             downloaded_bytes: "1073741824",
+            credited_uploaded_bytes: "21474836480",
+            charged_downloaded_bytes: "0",
             magic_balance: "31328711552",
             level: 7,
             role_names: ["普通成员"],
@@ -51,15 +53,17 @@ describe("ManagedUserTable", () => {
       screen.getAllByText("0198f20a-6da8-7e51-9c64-666666666666").length
     ).toBeGreaterThan(0)
     expect(screen.getAllByText("17.5 GB").length).toBeGreaterThan(0)
+    expect(screen.getByText("20 GB")).toBeVisible()
     expect(screen.getAllByText("1 GB").length).toBeGreaterThan(0)
+    expect(screen.getByText("0 B")).toBeVisible()
     expect(screen.getAllByText("31,328,711,552").length).toBeGreaterThan(0)
     expect(screen.getAllByText("1 项有效限制").length).toBeGreaterThan(0)
     expect(screen.getAllByText("下载受限").length).toBeGreaterThan(0)
     expect(screen.getAllByText("未验证").length).toBeGreaterThan(0)
     expect(screen.getByText(/表格可左右滑动/)).toBeVisible()
     expect(screen.getByRole("table")).toHaveClass(
-      "min-w-[1120px]",
-      "lg:min-w-[1480px]"
+      "min-w-[1290px]",
+      "lg:min-w-[1650px]"
     )
     expect(
       screen.getByRole("columnheader", { name: "注册时间" })

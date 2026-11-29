@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/peergo/peergo/contracts/go/trackeroperationsv1"
 
 	"github.com/peergo/peergo/services/core/internal/contracts/auditevent"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
@@ -29,6 +30,7 @@ var (
 	ErrManagedUserCredentialUnavailable  = errors.New("managed user credential lifecycle is unavailable")
 	ErrManagedUserNotDisabled            = errors.New("managed user is not disabled")
 	ErrManagedUserDataUnavailable        = errors.New("managed user data administration is unavailable")
+	ErrManagedUserSeedingUnavailable     = errors.New("managed user seeding ranking is unavailable")
 	ErrManagedUserAdjustmentConflict     = errors.New("managed user adjustment conflicts with existing state")
 	ErrManagedUserAdjustmentInsufficient = errors.New("managed user adjustment would make a balance negative")
 )
@@ -99,6 +101,8 @@ type ManagedUserSummary struct {
 	ActiveRestrictionCount int64
 	UploadedBytes          int64
 	DownloadedBytes        int64
+	CreditedUploadedBytes  int64
+	ChargedDownloadedBytes int64
 	MagicBalance           int64
 	SeedingCount           *int
 	SeedingBytes           *int64
@@ -314,14 +318,15 @@ type ListManagedUsersInput struct {
 }
 
 type ManagedUserListQuery struct {
-	Query     string
-	Filter    ManagedUserDirectoryFilter
-	Page      int
-	PageSize  int
-	Offset    int
-	AsOf      time.Time
-	Sort      string
-	Direction string
+	Query          string
+	Filter         ManagedUserDirectoryFilter
+	Page           int
+	PageSize       int
+	Offset         int
+	AsOf           time.Time
+	Sort           string
+	Direction      string
+	SeedingRanking trackeroperationsv1.UserSeedingTotals
 }
 
 type CreateAccountRestrictionInput struct {

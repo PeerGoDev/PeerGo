@@ -328,7 +328,7 @@ GROUP BY rewards.harem_amount, rewards.harem_rows, rewards.harem_last,
 		return InvitationNetwork{}, err
 	}
 	rows, err := tx.Query(ctx, `
-SELECT invited.numeric_id, invited.username, invited.display_name,
+SELECT invited.id, invited.numeric_id, invited.username, invited.display_name,
        relationship.source_kind, relationship.established_at,
        activity.last_active_at,
        latest.window_start, COALESCE(latest.eligible_torrent_count, 0)::integer,
@@ -389,7 +389,7 @@ LIMIT 100`, userID, asOf)
 		var item InvitedMember
 		var lastActiveAt, latestRewardWindow pgtype.Timestamptz
 		if err := rows.Scan(
-			&item.NumericID, &item.Username, &item.DisplayName,
+			&item.UserID, &item.NumericID, &item.Username, &item.DisplayName,
 			&item.Source, &item.EstablishedAt, &lastActiveAt,
 			&latestRewardWindow, &item.CurrentSeedingCount,
 			&item.CurrentSeedingReward, &item.CurrentContributionMilli,

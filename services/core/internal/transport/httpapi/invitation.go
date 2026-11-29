@@ -170,6 +170,10 @@ func invitationOverviewDTO(overview identity.InvitationOverview) generated.Invit
 }
 
 func invitedMemberDTO(member identity.InvitedMember) generated.InvitedMember {
+	var seedingBytes *string
+	if member.SeedingBytes != nil {
+		seedingBytes = valuePointer(strconv.FormatInt(*member.SeedingBytes, 10))
+	}
 	return generated.InvitedMember{
 		NumericId: member.NumericID, Username: member.Username,
 		DisplayName:              member.DisplayName,
@@ -178,6 +182,8 @@ func invitedMemberDTO(member identity.InvitedMember) generated.InvitedMember {
 		LastActiveAt:             member.LastActiveAt,
 		LatestRewardWindow:       member.LatestRewardWindow,
 		CurrentSeedingCount:      int(member.CurrentSeedingCount),
+		OnlineSeedingCount:       member.OnlineSeedingCount,
+		SeedingBytes:             seedingBytes,
 		CurrentSeedingReward:     strconv.FormatInt(member.CurrentSeedingReward, 10),
 		CurrentContributionMilli: strconv.FormatInt(member.CurrentContributionMilli, 10),
 		HaremEligible:            member.HaremEligible,

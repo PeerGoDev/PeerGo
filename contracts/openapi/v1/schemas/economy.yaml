@@ -234,6 +234,10 @@ EconomyOverview:
       $ref: "#/EconomyRuleOverview"
     latest_seeding_reward:
       $ref: "#/LatestSeedingRewardCalculation"
+    online_seeding_count:
+      type: integer
+      minimum: 0
+      description: 本人当前在 Tracker 上完整做种的去重种子数。
 
 EconomyRuleOverview:
   type: object

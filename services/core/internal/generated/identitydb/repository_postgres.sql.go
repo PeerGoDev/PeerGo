@@ -1031,6 +1031,8 @@ SELECT
     count(restrictions.id) AS active_restriction_count,
     COALESCE(traffic.raw_uploaded, 0)::bigint AS uploaded_bytes,
     COALESCE(traffic.raw_downloaded, 0)::bigint AS downloaded_bytes,
+    COALESCE(traffic.credited_uploaded, 0)::bigint AS credited_uploaded_bytes,
+    COALESCE(traffic.charged_downloaded, 0)::bigint AS charged_downloaded_bytes,
     COALESCE(magic.balance, 0)::bigint AS magic_balance,
     COALESCE(progress.level, 1)::integer AS level,
     activity.last_active_at,
@@ -1095,6 +1097,8 @@ type GetManagedUserRow struct {
 	ActiveRestrictionCount int64
 	UploadedBytes          int64
 	DownloadedBytes        int64
+	CreditedUploadedBytes  int64
+	ChargedDownloadedBytes int64
 	MagicBalance           int64
 	Level                  int32
 	LastActiveAt           pgtype.Timestamptz
@@ -1123,6 +1127,8 @@ func (q *Queries) GetManagedUser(ctx context.Context, arg GetManagedUserParams) 
 		&i.ActiveRestrictionCount,
 		&i.UploadedBytes,
 		&i.DownloadedBytes,
+		&i.CreditedUploadedBytes,
+		&i.ChargedDownloadedBytes,
 		&i.MagicBalance,
 		&i.Level,
 		&i.LastActiveAt,
@@ -2904,6 +2910,8 @@ SELECT
     count(restrictions.id) AS active_restriction_count,
     COALESCE(traffic.raw_uploaded, 0)::bigint AS uploaded_bytes,
     COALESCE(traffic.raw_downloaded, 0)::bigint AS downloaded_bytes,
+    COALESCE(traffic.credited_uploaded, 0)::bigint AS credited_uploaded_bytes,
+    COALESCE(traffic.charged_downloaded, 0)::bigint AS charged_downloaded_bytes,
     COALESCE(magic.balance, 0)::bigint AS magic_balance,
     COALESCE(progress.level, 1)::integer AS level,
     activity.last_active_at,
@@ -2977,18 +2985,22 @@ ORDER BY
         WHEN 'downloaded_bytes' THEN COALESCE(traffic.raw_downloaded, 0)
         WHEN 'magic_balance' THEN COALESCE(magic.balance, 0)
         WHEN 'level' THEN COALESCE(progress.level, 1)
+        WHEN 'seeding_count' THEN COALESCE(($6::jsonb -> (users.id::text) ->> 'count')::bigint, 0)
+        WHEN 'seeding_bytes' THEN COALESCE(($6::jsonb -> (users.id::text) ->> 'bytes')::bigint, 0)
     END END ASC,
     CASE WHEN $4::text <> 'asc' THEN CASE $5::text
         WHEN 'uploaded_bytes' THEN COALESCE(traffic.raw_uploaded, 0)
         WHEN 'downloaded_bytes' THEN COALESCE(traffic.raw_downloaded, 0)
         WHEN 'magic_balance' THEN COALESCE(magic.balance, 0)
         WHEN 'level' THEN COALESCE(progress.level, 1)
+        WHEN 'seeding_count' THEN COALESCE(($6::jsonb -> (users.id::text) ->> 'count')::bigint, 0)
+        WHEN 'seeding_bytes' THEN COALESCE(($6::jsonb -> (users.id::text) ->> 'bytes')::bigint, 0)
     END END DESC,
     CASE WHEN $4::text = 'asc' AND $5::text IN ('', 'created_at')
          THEN users.created_at END ASC,
     users.created_at DESC, users.id DESC
-LIMIT $7::integer
-OFFSET $6::integer
+LIMIT $8::integer
+OFFSET $7::integer
 `
 
 type ListManagedUsersParams struct {
@@ -2997,6 +3009,7 @@ type ListManagedUsersParams struct {
 	DirectoryFilter string
 	SortDirection   string
 	SortField       string
+	SeedingRanking  []byte
 	PageOffset      int32
 	PageSize        int32
 }
@@ -3016,6 +3029,8 @@ type ListManagedUsersRow struct {
 	ActiveRestrictionCount int64
 	UploadedBytes          int64
 	DownloadedBytes        int64
+	CreditedUploadedBytes  int64
+	ChargedDownloadedBytes int64
 	MagicBalance           int64
 	Level                  int32
 	LastActiveAt           pgtype.Timestamptz
@@ -3033,6 +3048,7 @@ func (q *Queries) ListManagedUsers(ctx context.Context, arg ListManagedUsersPara
 		arg.DirectoryFilter,
 		arg.SortDirection,
 		arg.SortField,
+		arg.SeedingRanking,
 		arg.PageOffset,
 		arg.PageSize,
 	)
@@ -3058,6 +3074,8 @@ func (q *Queries) ListManagedUsers(ctx context.Context, arg ListManagedUsersPara
 			&i.ActiveRestrictionCount,
 			&i.UploadedBytes,
 			&i.DownloadedBytes,
+			&i.CreditedUploadedBytes,
+			&i.ChargedDownloadedBytes,
 			&i.MagicBalance,
 			&i.Level,
 			&i.LastActiveAt,

@@ -51,6 +51,7 @@ const (
 	ClientFamilyDeluge       ClientFamily = "deluge"
 	ClientFamilyLibtorrent   ClientFamily = "libtorrent"
 	ClientFamilyUTorrent     ClientFamily = "utorrent"
+	ClientFamilyWebTorrent   ClientFamily = "webtorrent"
 )
 
 type ClientRule struct {
@@ -317,7 +318,7 @@ func validMinimumVersion(value string) bool {
 
 func ValidClientFamily(family ClientFamily) bool {
 	switch family {
-	case ClientFamilyQBittorrent, ClientFamilyTransmission, ClientFamilyDeluge, ClientFamilyLibtorrent, ClientFamilyUTorrent:
+	case ClientFamilyQBittorrent, ClientFamilyTransmission, ClientFamilyDeluge, ClientFamilyLibtorrent, ClientFamilyUTorrent, ClientFamilyWebTorrent:
 		return true
 	default:
 		return false

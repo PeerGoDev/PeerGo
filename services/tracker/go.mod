@@ -3,6 +3,7 @@ module github.com/peergo/peergo/services/tracker
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/nats-io/nats.go v1.52.0
 	github.com/peergo/peergo/contracts/go v0.0.0
 	github.com/peergo/peergo/libraries/natsauth v0.0.0

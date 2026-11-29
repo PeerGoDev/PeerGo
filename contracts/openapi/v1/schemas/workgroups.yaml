@@ -85,6 +85,26 @@ SaveRetentionTargetRequest:
     required_hours: {"type":"integer","minimum":1,"maximum":744}
     retire: {"type":"boolean"}
 
+SaveWorkgroupPayrollPolicyRequest:
+  type: object
+  additionalProperties: false
+  required: [amount, minimum_count, minimum_bytes]
+  properties:
+    amount: {"type":"integer","format":"int64","minimum":0,"maximum":1000000}
+    minimum_count: {"type":"integer","minimum":0,"maximum":100000}
+    minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
+
+WorkgroupPayrollPolicy:
+  type: object
+  additionalProperties: false
+  required: [group_kind, amount, minimum_count, minimum_bytes]
+  properties:
+    group_kind: {"$ref":"#/WorkgroupKind"}
+    effective_month: {"$ref":"#/WorkgroupMonth"}
+    amount: {"type":"integer","format":"int64","minimum":0,"maximum":1000000}
+    minimum_count: {"type":"integer","minimum":0,"maximum":100000}
+    minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
+
 WorkgroupPayrollRequest:
   type: object
   additionalProperties: false

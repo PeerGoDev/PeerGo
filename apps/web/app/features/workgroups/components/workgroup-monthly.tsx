@@ -1,9 +1,20 @@
 import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { Link } from "react-router"
 
 import { Button } from "~/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card"
 import { Input } from "~/components/ui/input"
 import {
   Table,
@@ -23,8 +34,12 @@ import { formatInteger } from "~/shared/formatters/integer"
 type RetentionProgress = components["schemas"]["RetentionProgress"]
 type Membership = components["schemas"]["WorkgroupMembership"]
 type PayrollRequest = components["schemas"]["WorkgroupPayrollRequest"]
+type PayrollPolicyInput =
+  components["schemas"]["SaveWorkgroupPayrollPolicyRequest"]
+type WorkgroupKind = Membership["group_kind"]
 
 const pageSize = 25
+const bytesPerGiB = 1_073_741_824n
 const currentMonth = () => new Date().toISOString().slice(0, 7)
 const previousMonth = () => {
   const now = new Date()
@@ -536,12 +551,188 @@ export function ReseedPublicationPanel({
   )
 }
 
+const payrollPolicyKey = (userKey: string, group: WorkgroupKind) =>
+  ["workgroup-payroll-policy", userKey, group] as const
+
+function payrollPolicyQueryOptions(
+  userKey: string,
+  group: WorkgroupKind,
+  month: string
+) {
+  return queryOptions({
+    queryKey: [...payrollPolicyKey(userKey, group), month],
+    queryFn: async () =>
+      read(
+        await apiClient.GET(
+          "/api/v1/admin/workgroups/{group_kind}/payroll/policy",
+          {
+            params: { path: { group_kind: group }, query: { month } },
+          }
+        )
+      ),
+    retry: false,
+  })
+}
+
+export function WorkgroupPayrollSettings({
+  group,
+  userKey,
+  csrfToken,
+  canPay,
+}: {
+  group: WorkgroupKind
+  userKey: string
+  csrfToken: string
+  canPay: boolean
+}) {
+  const client = useQueryClient()
+  const options = payrollPolicyQueryOptions(userKey, group, currentMonth())
+  const policy = useQuery(options)
+  const mutation = useMutation({
+    mutationFn: async (body: PayrollPolicyInput) =>
+      read(
+        await apiClient.PUT(
+          "/api/v1/admin/workgroups/{group_kind}/payroll/policy",
+          {
+            params: {
+              header: { "X-CSRF-Token": csrfToken },
+              path: { group_kind: group },
+            },
+            body,
+          }
+        )
+      ),
+    onSuccess: async (saved) => {
+      client.setQueryData(options.queryKey, saved)
+      await client.invalidateQueries({
+        queryKey: payrollPolicyKey(userKey, group),
+      })
+    },
+  })
+  const terms = policy.data
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>自动结算工资</CardTitle>
+        <CardDescription>
+          按 UTC 自然月结算。从本月起按统一月薪发放，待审核或缺证时自动重查。
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <ErrorMessage error={policy.error ?? mutation.error} />
+        {policy.isPending ? (
+          <p role="status" className="text-sm">
+            正在读取工资规则…
+          </p>
+        ) : null}
+        {policy.isError ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void policy.refetch()}
+          >
+            重试
+          </Button>
+        ) : null}
+        {terms ? (
+          <>
+            <p className="text-sm">
+              {terms.amount > 0
+                ? `${terms.effective_month} 起每人每月 ${formatInteger(terms.amount)} 魔力`
+                : terms.effective_month
+                  ? "自动发放已暂停"
+                  : "尚未设置统一月薪"}
+              {group === "retention" && terms.amount > 0
+                ? ` · 至少 ${formatInteger(terms.minimum_count)} 个达标种子，合计 ${formatBytes(terms.minimum_bytes)}`
+                : null}
+            </p>
+            {canPay ? (
+              <form
+                key={`${terms.amount}/${terms.minimum_count}/${terms.minimum_bytes}`}
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const form = new FormData(event.currentTarget)
+                  const minimumGiB = Number(form.get("minimum_gib"))
+                  const lowerGiB = BigInt(terms.minimum_bytes) / bytesPerGiB
+                  mutation.mutate({
+                    amount: Number(form.get("amount")),
+                    minimum_count: Number(form.get("minimum_count")),
+                    minimum_bytes:
+                      group === "retention" && BigInt(minimumGiB) === lowerGiB
+                        ? terms.minimum_bytes
+                        : (BigInt(minimumGiB) * bytesPerGiB).toString(),
+                  })
+                }}
+              >
+                <label className="grid gap-1 text-sm">
+                  统一月薪（魔力，0 为暂停）
+                  <Input
+                    name="amount"
+                    type="number"
+                    required
+                    min={0}
+                    max={1000000}
+                    defaultValue={terms.amount}
+                    disabled={mutation.isPending}
+                  />
+                </label>
+                {group === "retention" ? (
+                  <>
+                    <label className="grid gap-1 text-sm">
+                      最低达标种数
+                      <Input
+                        name="minimum_count"
+                        type="number"
+                        required
+                        min={1}
+                        max={100000}
+                        defaultValue={terms.minimum_count || 1}
+                        disabled={mutation.isPending}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      最低达标体积（GiB）
+                      <Input
+                        name="minimum_gib"
+                        type="number"
+                        required
+                        min={0}
+                        max={8589934591}
+                        defaultValue={(
+                          BigInt(terms.minimum_bytes) / bytesPerGiB
+                        ).toString()}
+                        disabled={mutation.isPending}
+                      />
+                    </label>
+                  </>
+                ) : null}
+                <Button type="submit" disabled={mutation.isPending}>
+                  保存工资规则
+                </Button>
+              </form>
+            ) : null}
+            {mutation.isSuccess ? (
+              <p role="status" className="text-sm">
+                工资规则已保存。
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function WorkgroupPayrollPanel({
   membership,
+  userKey,
   csrfToken,
   canPay,
 }: {
   membership: Membership
+  userKey: string
   csrfToken: string
   canPay: boolean
 }) {
@@ -552,18 +743,27 @@ export function WorkgroupPayrollPanel({
   const [preview, setPreview] =
     useState<components["schemas"]["WorkgroupPayrollPreview"]>()
   const retention = membership.group_kind === "retention"
+  const policy = useQuery(
+    payrollPolicyQueryOptions(userKey, membership.group_kind, month)
+  )
+  const automatic =
+    policy.data && policy.data.amount > 0 ? policy.data : undefined
+  const paused = Boolean(policy.data?.effective_month && !automatic)
+  const manual = policy.isSuccess && !automatic && !paused
   const params = {
     header: { "X-CSRF-Token": csrfToken },
     path: { group_kind: membership.group_kind, membership_id: membership.id },
   }
   const input: PayrollRequest = {
     month,
-    amount: Number(amount),
-    minimum_count: retention ? Number(minimumCount) : 0,
+    amount: automatic?.amount ?? Number(amount),
+    minimum_count:
+      automatic?.minimum_count ?? (retention ? Number(minimumCount) : 0),
     minimum_bytes:
-      retention && /^\d+$/.test(minimumGiB)
-        ? (BigInt(minimumGiB) * 1073741824n).toString()
-        : "0",
+      automatic?.minimum_bytes ??
+      (retention && /^\d+$/.test(minimumGiB)
+        ? (BigInt(minimumGiB) * bytesPerGiB).toString()
+        : "0"),
   }
   const mutation = useMutation({
     mutationFn: async ({
@@ -595,7 +795,7 @@ export function WorkgroupPayrollPanel({
   }
   const state = {
     paid: "已发放",
-    eligible: "达标，待确认发放",
+    eligible: automatic ? "达标，待自动发放" : "达标，待确认发放",
     pending_evidence: "待审核或补证",
     below_target: "低于目标",
     in_progress: "月份进行中",
@@ -610,6 +810,7 @@ export function WorkgroupPayrollPanel({
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault()
+            if (!policy.isSuccess || paused) return
             setPreview(undefined)
             mutation.mutate({ body: input })
           }}
@@ -620,20 +821,28 @@ export function WorkgroupPayrollPanel({
               onChange={update(setMonth)}
               disabled={mutation.isPending}
             />
-            <label className="grid gap-1 text-sm">
-              应发魔力
-              <Input
-                className="w-32"
-                required
-                type="number"
-                min={1}
-                max={1000000}
-                value={amount}
-                onChange={(event) => update(setAmount)(event.target.value)}
-                disabled={mutation.isPending}
-              />
-            </label>
-            {retention ? (
+            {automatic ? (
+              <p className="text-sm">
+                统一月薪 {formatInteger(automatic.amount)} 魔力
+              </p>
+            ) : null}
+            {paused ? <p className="text-sm">该月工资已暂停</p> : null}
+            {manual ? (
+              <label className="grid gap-1 text-sm">
+                应发魔力
+                <Input
+                  className="w-32"
+                  required
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={amount}
+                  onChange={(event) => update(setAmount)(event.target.value)}
+                  disabled={mutation.isPending}
+                />
+              </label>
+            ) : null}
+            {manual && retention ? (
               <>
                 <label className="grid gap-1 text-sm">
                   最低达标种数
@@ -667,17 +876,28 @@ export function WorkgroupPayrollPanel({
                 </label>
               </>
             ) : null}
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={mutation.isPending}
-            >
-              预览工资
-            </Button>
+            {paused ? null : (
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={mutation.isPending || !policy.isSuccess}
+              >
+                预览工资
+              </Button>
+            )}
           </div>
         </form>
-        <ErrorMessage error={mutation.error} />
-        {preview ? (
+        <ErrorMessage error={policy.error ?? mutation.error} />
+        {policy.isError ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void policy.refetch()}
+          >
+            重试
+          </Button>
+        ) : null}
+        {preview && !paused ? (
           <div className="grid gap-2 rounded-md border p-3 text-sm">
             <p className="font-medium">
               {preview.month} · {preview.username} · {state[preview.state]}
@@ -698,7 +918,7 @@ export function WorkgroupPayrollPanel({
               {formatInteger(preview.amount)} 魔力
               {preview.paid_at ? ` · ${formatDateTime(preview.paid_at)}` : ""}
             </p>
-            {canPay && preview.state === "eligible" ? (
+            {canPay && manual && preview.state === "eligible" ? (
               <Button
                 className="justify-self-start"
                 disabled={mutation.isPending}

@@ -74,22 +74,22 @@ type MemberInvitation struct {
 }
 
 type InvitationEligibility struct {
-	Enabled               bool
-	Eligible              bool
-	Blocker               InvitationEligibilityBlocker
-	InviteValidDays       int
-	MaxInvitesPerMember   int
-	UsedInvites           int
-	RemainingInvites      int
+	Enabled             bool
+	Eligible            bool
+	Blocker             InvitationEligibilityBlocker
+	InviteValidDays     int
+	MaxInvitesPerMember int
+	UsedInvites         int
+	RemainingInvites    int
 	// Temporary invitations are purchased credits that expire on their own
 	// schedule and are spent before the permanent balance.
 	TemporaryInvites          int
 	TemporaryInviteNextExpiry *time.Time
 	MinimumAccountAgeDays     int
-	CurrentAccountAgeDays int
-	MinimumLevel          int
-	CurrentLevel          int
-	EmailVerified         bool
+	CurrentAccountAgeDays     int
+	MinimumLevel              int
+	CurrentLevel              int
+	EmailVerified             bool
 }
 
 type InvitationOverview struct {
@@ -110,6 +110,7 @@ const (
 )
 
 type InvitedMember struct {
+	UserID                   uuid.UUID
 	NumericID                int64
 	Username                 string
 	DisplayName              string
@@ -118,6 +119,8 @@ type InvitedMember struct {
 	LastActiveAt             *time.Time
 	LatestRewardWindow       *time.Time
 	CurrentSeedingCount      int32
+	OnlineSeedingCount       *int
+	SeedingBytes             *int64
 	CurrentSeedingReward     int64
 	CurrentContributionMilli int64
 	HaremEligible            bool

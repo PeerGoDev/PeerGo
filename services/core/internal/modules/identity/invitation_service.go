@@ -40,12 +40,13 @@ type InvitationEmailDirectory interface {
 // transport. This prevents SQL rows, list DTOs and logs from ever receiving the
 // recoverable invitation credential.
 type InvitationService struct {
-	authenticator  InvitationSessionAuthenticator
-	authorizer     authz.Authorizer
-	repository     InvitationRepository
-	emailDirectory InvitationEmailDirectory
-	now            func() time.Time
-	random         func([]byte) (int, error)
+	authenticator       InvitationSessionAuthenticator
+	authorizer          authz.Authorizer
+	repository          InvitationRepository
+	emailDirectory      InvitationEmailDirectory
+	seedingTotalsReader SeedingTotalsReader
+	now                 func() time.Time
+	random              func([]byte) (int, error)
 }
 
 func NewInvitationService(
@@ -71,6 +72,10 @@ func NewInvitationService(
 	}, nil
 }
 
+func (service *InvitationService) SetSeedingTotalsReader(reader SeedingTotalsReader) {
+	service.seedingTotalsReader = reader
+}
+
 func (service *InvitationService) Overview(ctx context.Context, cookieToken string, limit, offset int) (InvitationOverview, error) {
 	if limit < 1 || limit > MaxInvitationHistoryLimit || offset < 0 || offset > MaxInvitationHistoryOffset {
 		return InvitationOverview{}, ErrInvitationInput
@@ -90,6 +95,20 @@ func (service *InvitationService) Overview(ctx context.Context, cookieToken stri
 	eligibility, err := invitationEligibility(snapshot, now)
 	if err != nil {
 		return InvitationOverview{}, err
+	}
+	if service.seedingTotalsReader != nil && len(network.DirectMembers) > 0 {
+		userIDs := make([]string, 0, len(network.DirectMembers))
+		for _, member := range network.DirectMembers {
+			userIDs = append(userIDs, member.UserID.String())
+		}
+		if totals, err := service.seedingTotalsReader.SeedingTotals(ctx, userIDs); err == nil {
+			for i := range network.DirectMembers {
+				if total, ok := totals[userIDs[i]]; ok {
+					network.DirectMembers[i].OnlineSeedingCount = &total.Count
+					network.DirectMembers[i].SeedingBytes = &total.Bytes
+				}
+			}
+		}
 	}
 	return InvitationOverview{
 		Eligibility: eligibility,
@@ -201,7 +220,7 @@ func invitationEligibility(snapshot invitationIssuerSnapshot, now time.Time) (In
 		RemainingInvites: remaining, TemporaryInvites: snapshot.TemporaryInvites,
 		TemporaryInviteNextExpiry: snapshot.TemporaryInviteNextExpiry,
 		MinimumAccountAgeDays:     snapshot.MinimumInviteAccountAgeDays,
-		CurrentAccountAgeDays: accountAgeDays, MinimumLevel: snapshot.MinimumInviteLevel,
+		CurrentAccountAgeDays:     accountAgeDays, MinimumLevel: snapshot.MinimumInviteLevel,
 		CurrentLevel: snapshot.CurrentLevel, EmailVerified: snapshot.EmailVerified,
 	}, nil
 }

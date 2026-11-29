@@ -30,6 +30,7 @@ const (
 	SocialNotificationPostRepost   SocialNotificationKind = "post_repost"
 	SocialNotificationPostComment  SocialNotificationKind = "post_comment"
 	SocialNotificationCommentReply SocialNotificationKind = "comment_reply"
+	SocialNotificationMention      SocialNotificationKind = "mention"
 )
 
 type SocialNotificationCategory string

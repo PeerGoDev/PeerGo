@@ -109,6 +109,7 @@ import {
   RetentionProgressPanel,
   RetentionTargetList,
   WorkgroupPayrollPanel,
+  WorkgroupPayrollSettings,
 } from "~/features/workgroups/components/workgroup-monthly"
 import { hasCapability } from "~/features/staff/model/capability"
 import { requestErrorDescription } from "~/shared/api/problem"
@@ -332,6 +333,13 @@ function WorkgroupsContent({
         </CardContent>
       </Card>
 
+      <WorkgroupPayrollSettings
+        key={groupKind}
+        group={groupKind}
+        userKey={userId}
+        csrfToken={csrfToken}
+        canPay={canPay}
+      />
       {groupKind === "retention" ? (
         <RetentionTargetList
           csrfToken={csrfToken}
@@ -391,6 +399,7 @@ function WorkgroupsContent({
       ) : null}
       <StaffContributionHistorySheet
         membership={historyMembership}
+        userKey={userId}
         csrfToken={csrfToken}
         canIssueReminder={canIssueReminder}
         canPay={canPay}
@@ -986,12 +995,14 @@ function MembershipTable({
 
 function StaffContributionHistorySheet({
   membership,
+  userKey,
   csrfToken,
   canIssueReminder,
   canPay,
   onOpenChange,
 }: {
   membership?: WorkgroupMembership
+  userKey: string
   csrfToken: string
   canIssueReminder: boolean
   canPay: boolean
@@ -1071,7 +1082,9 @@ function StaffContributionHistorySheet({
             ) : null}
             {panel === "payroll" && membership ? (
               <WorkgroupPayrollPanel
+                key={membership.id}
                 membership={membership}
+                userKey={userKey}
                 csrfToken={csrfToken}
                 canPay={canPay}
               />

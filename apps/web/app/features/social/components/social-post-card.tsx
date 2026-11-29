@@ -41,9 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu"
 import { Spinner } from "~/components/ui/spinner"
-import { Textarea } from "~/components/ui/textarea"
 import { ContentTipDialog } from "~/features/economy/components/content-tip-dialog"
-import { MedalArtwork } from "~/features/economy/components/medal-artwork"
 import { useNameStyle } from "~/features/economy/components/name-style"
 import {
   type SocialPost,
@@ -56,6 +54,14 @@ import {
   useUpdateSocialPost,
 } from "~/features/social/api/posts.queries"
 import { PostReportDialog } from "~/features/social/components/post-report-dialog"
+import { MentionTextarea } from "~/features/social/components/mention-textarea"
+import { SocialImageGallery } from "~/features/social/components/social-image-gallery"
+import { SocialMedal } from "~/features/social/components/social-medal"
+import {
+  httpUrlTokenPattern,
+  mentionTokenPattern,
+  SocialMentionLink,
+} from "~/features/social/components/social-mention-text"
 import { useModerateSocialPost } from "~/features/staff/api/social-administration.queries"
 import { calculatePollStatistics } from "~/features/social/model/poll-statistics"
 import {
@@ -189,9 +195,10 @@ export function SocialPostCard({
 
   const content = editing ? (
     <div className="mt-3 flex flex-col gap-3">
-      <Textarea
+      <MentionTextarea
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onValueChange={setDraft}
+        currentUserId={currentUserId}
         maxLength={2_000}
         className="min-h-28 resize-y"
         aria-label="编辑动态正文"
@@ -280,17 +287,7 @@ export function SocialPostCard({
                 </Badge>
               ) : null}
               {(post.author.medals ?? []).map((medal) => (
-                <span
-                  key={medal.id}
-                  className="flex size-4 shrink-0 items-center justify-center"
-                  title={medal.name}
-                >
-                  <MedalArtwork
-                    name={medal.name}
-                    image={medal.image_path}
-                    className="size-4"
-                  />
-                </span>
+                <SocialMedal key={medal.id} medal={medal} />
               ))}
             </div>
             <span
@@ -398,34 +395,7 @@ export function SocialPostCard({
         </div>
       ) : null}
 
-      {media.length > 0 ? (
-        <div
-          className={cn(
-            "mt-3 grid gap-2 overflow-hidden rounded-md",
-            media.length === 1 ? "grid-cols-1" : "grid-cols-2"
-          )}
-        >
-          {media.map((item) => (
-            <a
-              key={item.id}
-              href={item.url}
-              target="_blank"
-              rel="noreferrer"
-              className="overflow-hidden rounded-md bg-muted"
-            >
-              <img
-                src={item.url}
-                alt="动态图片"
-                loading="lazy"
-                className={cn(
-                  "w-full object-cover",
-                  media.length === 1 ? "max-h-[420px]" : "aspect-video"
-                )}
-              />
-            </a>
-          ))}
-        </div>
-      ) : null}
+      {media.length > 0 ? <SocialImageGallery media={media} /> : null}
 
       {post.poll ? (
         <div className="mt-3 space-y-2 rounded-md border bg-muted/20 p-3">
@@ -854,12 +824,16 @@ function PostContent({
   )
 }
 
+const postContentParts = new RegExp(
+  String.raw`(${httpUrlTokenPattern}|/torrents/[1-9]\d*|#[\w\u3400-\u9fff]+|${mentionTokenPattern})`,
+  "gi"
+)
+
 function renderPostContent(content: string) {
-  const parts = content.split(
-    /(https?:\/\/[^\s]+|\/torrents\/[1-9]\d*|#[\w\u3400-\u9fff]+|@[a-zA-Z0-9_]+)/g
-  )
+  const parts = content.split(postContentParts)
   return parts.map((part, index) => {
-    if (part.startsWith("http://") || part.startsWith("https://")) {
+    if (index % 2 === 0) return part
+    if (/^https?:\/\//i.test(part)) {
       return (
         <a
           key={`${part}-${index}`}
@@ -891,15 +865,7 @@ function renderPostContent(content: string) {
       )
     }
     if (part.startsWith("@")) {
-      return (
-        <Link
-          key={`${part}-${index}`}
-          to={`/user/${encodeURIComponent(part.slice(1))}`}
-          className="text-info hover:underline"
-        >
-          {part}
-        </Link>
-      )
+      return <SocialMentionLink key={index} token={part} />
     }
     return part
   })

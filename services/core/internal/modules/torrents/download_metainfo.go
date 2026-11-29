@@ -98,7 +98,7 @@ func validateAnnounceTiers(tiers [][]string) error {
 			parsed, err := url.Parse(rawURL)
 			if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil ||
 				parsed.RawQuery != "" || parsed.Fragment != "" ||
-				(parsed.Scheme != "http" && parsed.Scheme != "https") {
+				(parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "ws" && parsed.Scheme != "wss") {
 				return ErrTorrentInputInvalid
 			}
 			if _, duplicate := seen[parsed.String()]; duplicate {

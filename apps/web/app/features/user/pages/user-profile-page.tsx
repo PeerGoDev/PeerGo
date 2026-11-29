@@ -39,6 +39,7 @@ import {
   type EconomyOverview,
   useEconomyOverview,
 } from "~/features/economy/api/economy.queries"
+import { formatExperience } from "~/features/economy/model/format-experience"
 import { invitationOverviewQueryOptions } from "~/features/invitation/api/invitations.queries"
 import { useSocialPosts } from "~/features/social/api/posts.queries"
 import {
@@ -269,10 +270,10 @@ export function UserProfilePage() {
   const selfTotals = traffic.data?.totals
   const uploaded = isOwnProfile
     ? selfTotals?.credited_uploaded_bytes
-    : managed?.uploaded_bytes
+    : managed?.credited_uploaded_bytes
   const downloaded = isOwnProfile
     ? selfTotals?.charged_downloaded_bytes
-    : managed?.downloaded_bytes
+    : managed?.charged_downloaded_bytes
   const tracker = isOwnProfile ? ownTracker : managedTracker
   const trackerItems = tracker.data?.items ?? []
   const seedingCount = trackerItems.filter(
@@ -386,10 +387,22 @@ export function UserProfilePage() {
         </ProfileCard>
 
         <ProfileCard title="流量统计" icon={ChartNoAxesCombinedIcon}>
+          {isAdminView && managed ? (
+            <>
+              <ProfileMetric
+                label="实际上传"
+                value={formatBytes(managed.uploaded_bytes)}
+              />
+              <ProfileMetric
+                label="实际下载"
+                value={formatBytes(managed.downloaded_bytes)}
+              />
+            </>
+          ) : null}
           <ProfileMetric
             icon={ArrowUpFromLineIcon}
             iconClassName="text-success-foreground"
-            label="上传量"
+            label={isAdminView ? "有效上传" : "上传量"}
             value={
               uploaded ? (
                 <span className="text-success-foreground">
@@ -405,7 +418,7 @@ export function UserProfilePage() {
           <ProfileMetric
             icon={ArrowDownToLineIcon}
             iconClassName="text-info"
-            label="下载量"
+            label={isAdminView ? "有效下载" : "下载量"}
             value={
               downloaded
                 ? formatBytes(downloaded)
@@ -439,8 +452,12 @@ export function UserProfilePage() {
 
         <ProfileCard title="活动统计" icon={ActivityIcon}>
           <ProfileMetric
-            label="公开发布"
-            value={formatCount(publicUser.published_torrent_count)}
+            label={isOwnProfile ? "发布总数" : "公开发布"}
+            value={formatCount(
+              isOwnProfile
+                ? submissions.data?.published_count
+                : publicUser.published_torrent_count
+            )}
           />
           <ProfileMetric
             label="做种中"
@@ -567,7 +584,7 @@ function SeedingRewardCard({
             />
             <RewardMetric
               label="经验奖励"
-              value={formatExactInteger(reward.experience_amount)}
+              value={formatExperience(reward.experience_amount)}
             />
             <RewardMetric
               label="结算区间"

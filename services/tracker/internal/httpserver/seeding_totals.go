@@ -5,13 +5,24 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/peergo/peergo/contracts/go/trackeroperationsv1"
 )
 
 type userSeedingSwarms interface {
-	SeedingSwarmsByUser(context.Context, []string, time.Time) (map[string][][20]byte, error)
+	SeedingSwarmsByUser(context.Context, time.Time) (map[string][][20]byte, error)
+}
+
+const seedingTotalsRefreshInterval = 5 * time.Second
+
+// Share a short-lived snapshot across member reads to avoid scanning all swarms
+// for each invitation or economy request. Published maps are immutable.
+type seedingTotalsSnapshot struct {
+	mu         sync.Mutex
+	validUntil time.Time
+	totals     trackeroperationsv1.UserSeedingTotals
 }
 
 func (handler *Handler) serveOperationsSeedingTotals(response http.ResponseWriter, request *http.Request) {
@@ -27,7 +38,9 @@ func (handler *Handler) serveOperationsSeedingTotals(response http.ResponseWrite
 	}
 	query, err := url.ParseQuery(request.URL.RawQuery)
 	userIDs := query["user_id"]
-	if err != nil || len(query) != 1 || len(userIDs) == 0 || len(userIDs) > trackeroperationsv1.MaxSeedingTotalsUsers {
+	ranking := len(query["rank"]) == 1 && query.Get("rank") == "1"
+	if err != nil || len(query) != 1 ||
+		(!ranking && (len(userIDs) == 0 || len(userIDs) > trackeroperationsv1.MaxSeedingTotalsUsers)) {
 		handler.writeJSON(response, http.StatusBadRequest, map[string]string{"code": "invalid_seeding_totals_query"})
 		return
 	}
@@ -44,12 +57,41 @@ func (handler *Handler) serveOperationsSeedingTotals(response http.ResponseWrite
 		handler.writeJSON(response, http.StatusServiceUnavailable, map[string]string{"code": "seeding_totals_unavailable"})
 		return
 	}
-	matches, err := engine.SeedingSwarmsByUser(request.Context(), userIDs, now)
-	if err != nil {
+	allTotals, err := handler.loadSeedingTotals(request.Context(), engine, now)
+	if err != nil || (ranking && len(allTotals) > trackeroperationsv1.MaxSeedingRankingUsers) {
 		handler.writeJSON(response, http.StatusServiceUnavailable, map[string]string{"code": "seeding_totals_unavailable"})
 		return
 	}
+	if ranking {
+		totals = allTotals
+	} else {
+		for _, userID := range userIDs {
+			totals[userID] = allTotals[userID]
+		}
+	}
+	response.Header().Set("Cache-Control", "no-store")
+	handler.writeJSON(response, http.StatusOK, totals)
+}
+
+func (handler *Handler) loadSeedingTotals(ctx context.Context, engine userSeedingSwarms, now time.Time) (trackeroperationsv1.UserSeedingTotals, error) {
+	snapshot := &handler.seedingTotals
+	snapshot.mu.Lock()
+	defer snapshot.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if now.Before(snapshot.validUntil) {
+		return snapshot.totals, nil
+	}
+	matches, err := engine.SeedingSwarmsByUser(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	totals := make(trackeroperationsv1.UserSeedingTotals, len(matches))
 	for userID, hashes := range matches {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		var total trackeroperationsv1.UserSeedingTotal
 		for _, hash := range hashes {
 			admission, found := handler.torrents.LookupAdmission(hash)
@@ -60,8 +102,11 @@ func (handler *Handler) serveOperationsSeedingTotals(response http.ResponseWrite
 			total.Count++
 			total.Bytes += min(size, math.MaxInt64-total.Bytes)
 		}
-		totals[userID] = total
+		if total.Count > 0 {
+			totals[userID] = total
+		}
 	}
-	response.Header().Set("Cache-Control", "no-store")
-	handler.writeJSON(response, http.StatusOK, totals)
+	snapshot.totals = totals
+	snapshot.validUntil = now.Add(seedingTotalsRefreshInterval)
+	return totals, nil
 }

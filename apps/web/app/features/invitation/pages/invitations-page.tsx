@@ -89,6 +89,7 @@ import {
 } from "~/features/invitation/api/invitations.queries"
 import { requestErrorDescription } from "~/shared/api/problem"
 import { PageHeader, PageLayout } from "~/shared/components/page-layout"
+import { formatBytes } from "~/shared/formatters/bytes"
 import { formatDateTime } from "~/shared/formatters/date-time"
 import { formatInteger } from "~/shared/formatters/integer"
 import { cn } from "~/lib/utils"
@@ -759,7 +760,9 @@ function InvitationMembersTable({
             {showRewards ? (
               <>
                 <TableHead>计入状态</TableHead>
-                <TableHead className="text-right">做种数</TableHead>
+                <TableHead className="text-right">在线做种数</TableHead>
+                <TableHead className="text-right">保种体积</TableHead>
+                <TableHead className="text-right">有效种子数</TableHead>
                 <TableHead className="text-right">做种奖励 / 小时</TableHead>
                 <TableHead className="text-right">预计贡献 / 小时</TableHead>
                 <TableHead className="text-right">最近活动</TableHead>
@@ -799,6 +802,16 @@ function InvitationMembersTable({
                     >
                       {member.harem_eligible ? "正在贡献" : "暂未计入"}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {member.online_seeding_count == null
+                      ? "—"
+                      : formatInteger(member.online_seeding_count)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {member.seeding_bytes == null
+                      ? "—"
+                      : formatBytes(member.seeding_bytes)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatInteger(member.current_seeding_count)}

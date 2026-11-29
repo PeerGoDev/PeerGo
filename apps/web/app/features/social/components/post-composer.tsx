@@ -26,7 +26,6 @@ import {
 } from "~/components/ui/select"
 import { Separator } from "~/components/ui/separator"
 import { Spinner } from "~/components/ui/spinner"
-import { Textarea } from "~/components/ui/textarea"
 import {
   type CreateSocialPollRequest,
   type CreateSocialRedPacketRequest,
@@ -34,6 +33,10 @@ import {
   useCreateSocialPost,
   useUploadSocialMedia,
 } from "~/features/social/api/posts.queries"
+import {
+  MentionTextarea,
+  type MentionTextareaHandle,
+} from "~/features/social/components/mention-textarea"
 import { ApiProblemError } from "~/shared/api/problem"
 
 const maxPostCharacters = 2_000
@@ -69,6 +72,7 @@ export function PostComposer({
   const [draftSaved, setDraftSaved] = React.useState(false)
   const requestId = React.useRef<string>(undefined)
   const fileInput = React.useRef<HTMLInputElement>(null)
+  const editor = React.useRef<MentionTextareaHandle>(null)
   const createPost = useCreateSocialPost(currentUserId)
   const uploadMedia = useUploadSocialMedia()
   const count = Array.from(content).length
@@ -223,9 +227,12 @@ export function PostComposer({
         {draftSaved ? <Badge variant="secondary">草稿已保存</Badge> : null}
       </div>
 
-      <Textarea
+      <MentionTextarea
+        ref={editor}
         value={content}
-        onChange={(event) => changeContent(event.target.value)}
+        onValueChange={changeContent}
+        currentUserId={currentUserId}
+        insertionLimit={maxPostCharacters}
         placeholder="分享你的想法..."
         aria-label="动态正文"
         className="min-h-[68px] resize-none rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -408,7 +415,7 @@ export function PostComposer({
               size="icon-sm"
               aria-label="@提及"
               title="@提及"
-              onClick={() => changeContent(`${content}@`)}
+              onClick={() => editor.current?.startMention()}
               disabled={createPost.isPending || !canPost}
             >
               <AtSignIcon data-icon="inline-start" />

@@ -3,7 +3,10 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { WorkgroupPayrollPanel } from "~/features/workgroups/components/workgroup-monthly"
+import {
+  WorkgroupPayrollPanel,
+  WorkgroupPayrollSettings,
+} from "~/features/workgroups/components/workgroup-monthly"
 import type { components } from "~/generated/api"
 
 const member: components["schemas"]["WorkgroupMembership"] = {
@@ -20,26 +23,44 @@ const member: components["schemas"]["WorkgroupMembership"] = {
   updated_at: "2026-08-01T00:00:00Z",
 }
 
+const configuredPolicy = {
+  group_kind: member.group_kind,
+  effective_month: "2026-10",
+  amount: 500000,
+  minimum_count: 10,
+  minimum_bytes: "2199023255552",
+}
+
+const unconfiguredPolicy = {
+  group_kind: member.group_kind,
+  amount: 0,
+  minimum_count: 0,
+  minimum_bytes: "0",
+}
+
+const eligiblePreview = {
+  month: "2026-10",
+  username: member.username,
+  group_kind: member.group_kind,
+  amount: 500000,
+  state: "eligible",
+  contribution: 12,
+  target: 10,
+  qualified_bytes: "2199023255552",
+  pending_count: 0,
+  missing_hours: 0,
+  preview_digest: "a".repeat(64),
+}
+
 describe("WorkgroupPayrollPanel", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("sends the preview fingerprint only after explicit confirmation", async () => {
     const user = userEvent.setup()
-    const preview = {
-      month: "2026-10",
-      username: member.username,
-      group_kind: member.group_kind,
-      amount: 500000,
-      state: "eligible",
-      contribution: 12,
-      target: 10,
-      qualified_bytes: "2199023255552",
-      pending_count: 0,
-      missing_hours: 5,
-      preview_digest: "a".repeat(64),
-    }
+    const preview = { ...eligiblePreview, missing_hours: 5 }
     const fetchMock = vi
       .fn()
+      .mockImplementationOnce(() => Response.json(unconfiguredPolicy))
       .mockImplementationOnce(() => Response.json(preview))
       .mockImplementationOnce(() =>
         Response.json({
@@ -53,13 +74,14 @@ describe("WorkgroupPayrollPanel", () => {
       <QueryClientProvider client={new QueryClient()}>
         <WorkgroupPayrollPanel
           membership={member}
+          userKey="staff"
           csrfToken={"s".repeat(43)}
           canPay
         />
       </QueryClientProvider>
     )
     await user.type(
-      screen.getByRole("spinbutton", { name: "应发魔力" }),
+      await screen.findByRole("spinbutton", { name: "应发魔力" }),
       "500000"
     )
     await user.click(screen.getByRole("button", { name: "预览工资" }))
@@ -67,18 +89,93 @@ describe("WorkgroupPayrollPanel", () => {
     const confirmation = await screen.findByRole("button", {
       name: "确认发放 500,000 魔力",
     })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const previewRequest = fetchMock.mock.calls[0][0] as Request
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const previewRequest = fetchMock.mock.calls[1][0] as Request
     expect(previewRequest.url).toMatch(/\/payroll\/preview$/)
     expect(await previewRequest.json()).not.toHaveProperty("preview_digest")
 
     await user.click(confirmation)
     expect(await screen.findByText(/member · 已发放/)).toBeVisible()
-    const issueRequest = fetchMock.mock.calls[1][0] as Request
+    const issueRequest = fetchMock.mock.calls[2][0] as Request
     expect(issueRequest.url).toMatch(/\/payroll\/issue$/)
     expect(await issueRequest.json()).toMatchObject({
       amount: 500000,
       preview_digest: preview.preview_digest,
+    })
+  })
+
+  it("shows the group terms and omits the manual issue control for automatic months", async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => Response.json(configuredPolicy))
+      .mockImplementationOnce(() => Response.json(eligiblePreview))
+    vi.stubGlobal("fetch", fetchMock)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkgroupPayrollPanel
+          membership={member}
+          userKey="staff"
+          csrfToken={"s".repeat(43)}
+          canPay
+        />
+      </QueryClientProvider>
+    )
+
+    expect(await screen.findByText("统一月薪 500,000 魔力")).toBeVisible()
+    expect(
+      screen.queryByRole("spinbutton", { name: "应发魔力" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "预览工资" }))
+    expect(await screen.findByText(/达标，待自动发放/)).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: /确认发放/ })
+    ).not.toBeInTheDocument()
+    const previewRequest = fetchMock.mock.calls[1][0] as Request
+    expect(await previewRequest.json()).toMatchObject({
+      amount: 500000,
+      minimum_count: 10,
+      minimum_bytes: "2199023255552",
+    })
+  })
+
+  it("saves the retention group's monthly amount and both thresholds", async () => {
+    const user = userEvent.setup()
+    let policy = unconfiguredPolicy
+    const fetchMock = vi.fn((request: Request) => {
+      if (request.method === "PUT") policy = configuredPolicy
+      return Response.json(policy)
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkgroupPayrollSettings
+          group="retention"
+          userKey="staff"
+          csrfToken={"s".repeat(43)}
+          canPay
+        />
+      </QueryClientProvider>
+    )
+    for (const [name, value] of [
+      ["统一月薪（魔力，0 为暂停）", "500000"],
+      ["最低达标种数", "10"],
+      ["最低达标体积（GiB）", "2048"],
+    ] as const) {
+      const field = await screen.findByRole("spinbutton", { name })
+      await user.clear(field)
+      await user.type(field, value)
+    }
+    await user.click(screen.getByRole("button", { name: "保存工资规则" }))
+    expect(await screen.findByText("工资规则已保存。")).toBeVisible()
+    const update = fetchMock.mock.calls.find(
+      ([request]) => request.method === "PUT"
+    )?.[0]
+    expect(update?.url).toMatch(/\/retention\/payroll\/policy$/)
+    expect(await update?.json()).toEqual({
+      amount: 500000,
+      minimum_count: 10,
+      minimum_bytes: "2199023255552",
     })
   })
 })

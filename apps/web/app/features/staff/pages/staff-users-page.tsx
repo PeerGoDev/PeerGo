@@ -49,6 +49,7 @@ import { AccountAccessAppealQueue } from "~/features/staff/components/account-ac
 import { StaffAccessGate } from "~/features/staff/components/staff-access-gate"
 import { StaffPageFrame } from "~/features/staff/components/staff-page-frame"
 import { hasCapability } from "~/features/staff/model/capability"
+import { ApiProblemError } from "~/shared/api/problem"
 import {
   type ManagedUserFilters,
   type ManagedUserStatusFilter,
@@ -195,16 +196,38 @@ function UsersContent({
     return <UsersSkeleton />
   }
   if (users.isError || !users.data) {
+    const rankingUnavailable =
+      users.error instanceof ApiProblemError &&
+      users.error.code === "user_seeding_ranking_unavailable"
     return (
       <UsersFrame>
         <UsersHeader />
         <Alert variant="destructive">
           <CircleAlertIcon />
-          <AlertTitle>账户列表暂时无法读取</AlertTitle>
+          <AlertTitle>
+            {rankingUnavailable ? "做种排序暂不可用" : "账户列表暂时无法读取"}
+          </AlertTitle>
           <AlertDescription>
-            暂时无法取得账户列表，请检查后台登录状态后重试。
+            {rankingUnavailable
+              ? "暂时无法从 Tracker 获取做种统计。"
+              : "暂时无法取得账户列表，请检查后台登录状态后重试。"}
           </AlertDescription>
-          <AlertAction>
+          <AlertAction className="flex flex-wrap gap-2">
+            {rankingUnavailable ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  updateFilters({
+                    sort: "created_at",
+                    direction: "desc",
+                    page: 1,
+                  })
+                }
+              >
+                按注册时间查看
+              </Button>
+            ) : null}
             <Button
               variant="outline"
               size="sm"

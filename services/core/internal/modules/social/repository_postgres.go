@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -363,6 +364,21 @@ func (repository *PostgresCommentRepository) Update(ctx context.Context, command
 		return Comment{}, err
 	}
 	updated = comments[0]
+	if current.Target.Kind == CommentTargetPost && strings.Contains(command.Body, "@") {
+		var postID int64
+		err := tx.QueryRow(ctx, `
+SELECT post.id FROM social.posts AS post JOIN social.boards AS board ON board.id = post.board_id
+WHERE post.public_id = $1 AND post.state = 'visible' AND board.enabled`, current.Target.PostPublicID).Scan(&postID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Comment{}, fmt.Errorf("find social post for comment mentions: %w", err)
+		}
+		if err == nil {
+			commentID := currentRow.CommentInternalID
+			if err := projectSocialMentions(ctx, tx, command.AuthorID, postID, &commentID, current.Body, command.Body, command.UpdatedAt); err != nil {
+				return Comment{}, err
+			}
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Comment{}, fmt.Errorf("commit comment update: %w", err)
 	}
@@ -756,10 +772,10 @@ WHERE post.public_id=$1`, command.Target.PostPublicID, *command.ParentCommentID)
 			return fmt.Errorf("read social reply notification recipient: %w", err)
 		}
 	}
-	if recipientID == command.AuthorID {
-		return nil
+	if err := upsertSocialInteractionNotification(ctx, tx, uuid.New(), recipientID, command.AuthorID, kind, &postInternalID, &commentInternalID, command.CreatedAt); err != nil {
+		return err
 	}
-	return upsertSocialInteractionNotification(ctx, tx, uuid.New(), recipientID, command.AuthorID, kind, &postInternalID, &commentInternalID, command.CreatedAt)
+	return projectSocialMentions(ctx, tx, command.AuthorID, postInternalID, &commentInternalID, "", command.Body, command.CreatedAt)
 }
 
 func sameCreateRequest(row socialdb.FindCommentByCreateRequestRow, comment Comment, command createCommentCommand) bool {

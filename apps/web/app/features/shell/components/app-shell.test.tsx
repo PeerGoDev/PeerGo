@@ -8,9 +8,11 @@ import { TooltipProvider } from "~/components/ui/tooltip"
 import { sessionKeys } from "~/features/auth/api/session.mutations"
 import { capabilityKeys } from "~/features/authz/api/capabilities.queries"
 import { notificationKeys } from "~/features/notification/api/notifications.queries"
+import { torrentReviewVotingKeys } from "~/features/review/api/torrent-review-voting.queries"
 import { AppShell } from "~/features/shell/components/app-shell"
 import { siteKeys } from "~/features/site/api/site.queries"
 import { trafficKeys } from "~/features/traffic/api/traffic.queries"
+import { workgroupKeys } from "~/features/workgroups/api/workgroups.queries"
 
 vi.mock("~/hooks/use-mobile", () => ({
   useIsMobile: () => true,
@@ -153,12 +155,24 @@ describe("AppShell mobile navigation", () => {
         { action: "torrent.submission.read.self" },
         { action: "torrent.bookmark.read.self" },
         { action: "notification.read.self" },
+        { action: "torrent.review.vote" },
+        { action: "workgroup.read.self" },
         { action: "economy.medal.read.self" },
         { action: "staff.session.create.self" },
       ],
     })
     queryClient.setQueryData(notificationKeys.summary(userId), {
       unread_count: 7,
+    })
+    queryClient.setQueryData(workgroupKeys.mine(userId), {
+      items: [
+        { definition: { kind: "review" }, membership: { status: "active" } },
+      ],
+    })
+    queryClient.setQueryData(torrentReviewVotingKeys.assignments(userId, 1), {
+      items: [],
+      total: 27,
+      limit: 1,
     })
     queryClient.setQueryData(trafficKeys.current(userId), {
       totals: {
@@ -230,9 +244,22 @@ describe("AppShell mobile navigation", () => {
     expect(
       within(navigation).getByRole("link", { name: "账户设置" })
     ).toHaveAttribute("href", "/account")
-    expect(
-      within(navigation).getByRole("link", { name: "种子审核" })
-    ).toHaveAttribute("href", "/review")
+    const reviewLink = within(navigation).getByRole("link", {
+      name: /种子审核/,
+    })
+    expect(reviewLink).toHaveAttribute("href", "/review")
+    expect(within(reviewLink).getByText("27")).toHaveAttribute(
+      "data-variant",
+      "destructive"
+    )
+    queryClient.setQueryData(torrentReviewVotingKeys.assignments(userId, 1), {
+      items: [],
+      total: 0,
+      limit: 1,
+    })
+    await waitFor(() => {
+      expect(within(reviewLink).queryByText("27")).not.toBeInTheDocument()
+    })
     expect(
       within(navigation).getByRole("link", { name: "管理后台" })
     ).toHaveAttribute("href", "/staff")

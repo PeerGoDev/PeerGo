@@ -13,6 +13,28 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/social"
 )
 
+func (h *Handler) SearchSocialMentionUsers(ctx context.Context, request generated.SearchSocialMentionUsersRequestObject) (generated.SearchSocialMentionUsersResponseObject, error) {
+	users, err := h.socialPosts.SearchMentionUsers(ctx, sessionTokenFromContext(ctx), request.Params.Q)
+	var problem generated.Problem
+	switch {
+	case err == nil:
+		items := make([]generated.SocialMentionUser, 0, len(users))
+		for _, user := range users {
+			items = append(items, generated.SocialMentionUser{Username: user.Username, DisplayName: user.DisplayName})
+		}
+		return generated.SearchSocialMentionUsers200JSONResponse(generated.SocialMentionUsers{Items: items}), nil
+	case errors.Is(err, social.ErrPostInput):
+		problem = newProblemFromContext(ctx, http.StatusBadRequest, "invalid_social_mention_query", "搜索内容无效", "请输入用户名或昵称的一部分。")
+	case errors.Is(err, identity.ErrSessionNotFound):
+		problem = newProblemFromContext(ctx, http.StatusUnauthorized, "session_required", "需要登录", "请登录后查找动态圈成员。")
+	case errors.Is(err, authz.ErrForbidden):
+		problem = newProblemFromContext(ctx, http.StatusForbidden, "social_feed_read_denied", "无法查看动态圈", "当前账号暂时不能使用动态圈。")
+	default:
+		return nil, err
+	}
+	return generated.SearchSocialMentionUsersdefaultApplicationProblemPlusJSONResponse{Body: problem, StatusCode: problem.Status}, nil
+}
+
 func (h *Handler) ListSocialPosts(ctx context.Context, request generated.ListSocialPostsRequestObject) (generated.ListSocialPostsResponseObject, error) {
 	sort := social.PostNewest
 	if request.Params.Sort != nil {

@@ -1434,6 +1434,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/workgroups/{group_kind}/payroll/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取工作组指定月份的统一月薪规则 */
+        get: operations["getStaffWorkgroupPayrollPolicy"];
+        /** 配置工作组从本月起的统一月薪规则 */
+        put: operations["saveStaffWorkgroupPayrollPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/workgroups/{group_kind}/memberships/{membership_id}/payroll/preview": {
         parameters: {
             query?: never;
@@ -3117,6 +3135,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/social/mention-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按用户名或昵称前缀查找可提及的站内成员 */
+        get: operations["searchSocialMentionUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/social/posts/{post_id}": {
         parameters: {
             query?: never;
@@ -4770,6 +4805,10 @@ export interface components {
             uploaded_bytes: string;
             /** @description 实际累计下载字节数；使用十进制字符串避免前端整数精度损失。 */
             downloaded_bytes: string;
+            /** @description 结算后计入分享率的有效上传字节数。 */
+            credited_uploaded_bytes?: string;
+            /** @description 结算后计入分享率的有效下载字节数。 */
+            charged_downloaded_bytes?: string;
             /** @description 唯一站内资产魔力值，始终为整数。 */
             magic_balance: string;
             /** @description Tracker 当前在线的不同做种数。实时统计不可用时省略。 */
@@ -6051,6 +6090,11 @@ export interface components {
             items: components["schemas"]["MyTorrentSubmission"][];
             /** Format: int64 */
             total: number;
+            /**
+             * Format: int64
+             * @description 本人当前已发布的种子总数，包含匿名发布，统计范围为全部提交记录。
+             */
+            published_count?: number;
             limit: number;
         };
         TorrentBookmark: {
@@ -7128,6 +7172,8 @@ export interface components {
             experience_entries: components["schemas"]["ExperienceStatementEntry"][];
             rules: components["schemas"]["EconomyRuleOverview"];
             latest_seeding_reward?: components["schemas"]["LatestSeedingRewardCalculation"];
+            /** @description 本人当前在 Tracker 上完整做种的去重种子数。 */
+            online_seeding_count?: number;
         };
         /** @enum {string} */
         AttendanceMode: "fixed" | "random";
@@ -7732,7 +7778,12 @@ export interface components {
             last_active_at?: string | null;
             /** Format: date-time */
             latest_reward_window?: string | null;
+            /** @description 最近一次做种结算中的有效种子数。 */
             current_seeding_count: number;
+            /** @description 直属成员当前在 Tracker 上完整做种的去重种子数。 */
+            online_seeding_count?: number;
+            /** @description 直属成员当前完整做种的去重种子总体积，单位为字节。 */
+            seeding_bytes?: components["schemas"]["UnsignedIntegerText"];
             current_seeding_reward: components["schemas"]["UnsignedIntegerText"];
             /** @description 按当前后宫比例估算的每小时千分之一魔力值；最终按结算窗口合并取整。 */
             current_contribution_milli: components["schemas"]["UnsignedIntegerText"];
@@ -8912,6 +8963,20 @@ export interface components {
             pending: number;
             total: number;
         };
+        WorkgroupPayrollPolicy: {
+            group_kind: components["schemas"]["WorkgroupKind"];
+            effective_month?: components["schemas"]["WorkgroupMonth"];
+            /** Format: int64 */
+            amount: number;
+            minimum_count: number;
+            minimum_bytes: components["schemas"]["UnsignedIntegerText"];
+        };
+        SaveWorkgroupPayrollPolicyRequest: {
+            /** Format: int64 */
+            amount: number;
+            minimum_count: number;
+            minimum_bytes: components["schemas"]["UnsignedIntegerText"];
+        };
         WorkgroupPayrollRequest: {
             month: components["schemas"]["WorkgroupMonth"];
             /** Format: int64 */
@@ -9625,10 +9690,17 @@ export interface components {
             size_bytes: number;
             cover_available: boolean;
         };
+        SocialMentionUser: {
+            username: string;
+            display_name: string;
+        };
+        SocialMentionUsers: {
+            items: components["schemas"]["SocialMentionUser"][];
+        };
         /** @enum {string} */
         SocialNotificationCategory: "all" | "replies" | "likes" | "follows";
         /** @enum {string} */
-        SocialNotificationKind: "follow" | "post_like" | "post_repost" | "post_comment" | "comment_reply";
+        SocialNotificationKind: "follow" | "post_like" | "post_repost" | "post_comment" | "comment_reply" | "mention";
         SocialNotification: {
             /** Format: uuid */
             id: string;
@@ -10460,7 +10532,7 @@ export interface components {
         };
         TrackerClientRule: {
             /** @enum {string} */
-            family: "qbittorrent" | "transmission" | "deluge" | "libtorrent" | "utorrent";
+            family: "qbittorrent" | "transmission" | "deluge" | "libtorrent" | "utorrent" | "webtorrent";
             min_version: string;
         };
         TrackerSeedboxRule: {
@@ -11818,7 +11890,7 @@ export interface operations {
                 query?: string;
                 /** @description 按正常、封禁、待激活、当前 VIP、下载受限或邮箱未验证筛选。 */
                 filter?: components["schemas"]["ManagedUserDirectoryFilter"];
-                sort?: "uploaded_bytes" | "downloaded_bytes" | "magic_balance" | "level" | "created_at";
+                sort?: "uploaded_bytes" | "downloaded_bytes" | "magic_balance" | "seeding_count" | "seeding_bytes" | "level" | "created_at";
                 direction?: "asc" | "desc";
                 page?: number;
                 page_size?: number;
@@ -13628,6 +13700,65 @@ export interface operations {
             400: components["responses"]["ProblemResponse"];
             403: components["responses"]["ProblemResponse"];
             409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    getStaffWorkgroupPayrollPolicy: {
+        parameters: {
+            query?: {
+                month?: components["schemas"]["WorkgroupMonth"];
+            };
+            header?: never;
+            path: {
+                group_kind: components["parameters"]["GroupKindPathParameter"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当月适用规则，金额为零时暂停自动发放。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkgroupPayrollPolicy"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    saveStaffWorkgroupPayrollPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前 staff session 绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["StaffCSRFHeader"];
+            };
+            path: {
+                group_kind: components["parameters"]["GroupKindPathParameter"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveWorkgroupPayrollPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存的月薪规则。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkgroupPayrollPolicy"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
             default: components["responses"]["ProblemResponse"];
         };
     };
@@ -17565,6 +17696,32 @@ export interface operations {
             403: components["responses"]["ProblemResponse"];
             409: components["responses"]["ProblemResponse"];
             429: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    searchSocialMentionUsers: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最多八名可提及的成员。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SocialMentionUsers"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
             default: components["responses"]["ProblemResponse"];
         };
     };

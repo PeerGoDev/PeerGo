@@ -52,7 +52,10 @@ export function TorrentReviewQueuePage() {
   const session = useWebSession()
   const [view, setView] = React.useState<"pending" | "reviewed">("pending")
   const reviews = useQuery({
-    ...myTorrentReviewAssignmentsQueryOptions(reviewQueueLimit),
+    ...myTorrentReviewAssignmentsQueryOptions(
+      session.data?.user.id ?? "anonymous",
+      reviewQueueLimit
+    ),
     enabled: Boolean(session.data) && view === "pending",
   })
   const history = useQuery({

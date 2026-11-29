@@ -58,6 +58,7 @@ const clientFamilies: ReadonlyArray<{
   { family: "deluge", label: "Deluge" },
   { family: "libtorrent", label: "libtorrent" },
   { family: "utorrent", label: "µTorrent" },
+  { family: "webtorrent", label: "WebTorrent" },
 ]
 
 export function StaffTrackerRuntimeSettingsPage() {

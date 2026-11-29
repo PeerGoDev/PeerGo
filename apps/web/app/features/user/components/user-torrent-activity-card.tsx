@@ -94,7 +94,9 @@ export function UserTorrentActivityCard({
               <Icon data-icon="inline-start" />
               {label}
               <span className="font-mono text-2xs opacity-70">
-                {formatTabCount(counts[value], page, windowIsComplete)}
+                {value === "published" && page?.published_count != null
+                  ? page.published_count.toLocaleString("zh-CN")
+                  : formatTabCount(counts[value], page, windowIsComplete)}
               </span>
             </ToggleGroupItem>
           ))}

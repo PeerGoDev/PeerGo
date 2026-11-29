@@ -1385,6 +1385,8 @@ SELECT
     count(restrictions.id) AS active_restriction_count,
     COALESCE(traffic.raw_uploaded, 0)::bigint AS uploaded_bytes,
     COALESCE(traffic.raw_downloaded, 0)::bigint AS downloaded_bytes,
+    COALESCE(traffic.credited_uploaded, 0)::bigint AS credited_uploaded_bytes,
+    COALESCE(traffic.charged_downloaded, 0)::bigint AS charged_downloaded_bytes,
     COALESCE(magic.balance, 0)::bigint AS magic_balance,
     COALESCE(progress.level, 1)::integer AS level,
     activity.last_active_at,
@@ -1458,12 +1460,16 @@ ORDER BY
         WHEN 'downloaded_bytes' THEN COALESCE(traffic.raw_downloaded, 0)
         WHEN 'magic_balance' THEN COALESCE(magic.balance, 0)
         WHEN 'level' THEN COALESCE(progress.level, 1)
+        WHEN 'seeding_count' THEN COALESCE((sqlc.arg(seeding_ranking)::jsonb -> (users.id::text) ->> 'count')::bigint, 0)
+        WHEN 'seeding_bytes' THEN COALESCE((sqlc.arg(seeding_ranking)::jsonb -> (users.id::text) ->> 'bytes')::bigint, 0)
     END END ASC,
     CASE WHEN sqlc.arg(sort_direction)::text <> 'asc' THEN CASE sqlc.arg(sort_field)::text
         WHEN 'uploaded_bytes' THEN COALESCE(traffic.raw_uploaded, 0)
         WHEN 'downloaded_bytes' THEN COALESCE(traffic.raw_downloaded, 0)
         WHEN 'magic_balance' THEN COALESCE(magic.balance, 0)
         WHEN 'level' THEN COALESCE(progress.level, 1)
+        WHEN 'seeding_count' THEN COALESCE((sqlc.arg(seeding_ranking)::jsonb -> (users.id::text) ->> 'count')::bigint, 0)
+        WHEN 'seeding_bytes' THEN COALESCE((sqlc.arg(seeding_ranking)::jsonb -> (users.id::text) ->> 'bytes')::bigint, 0)
     END END DESC,
     CASE WHEN sqlc.arg(sort_direction)::text = 'asc' AND sqlc.arg(sort_field)::text IN ('', 'created_at')
          THEN users.created_at END ASC,
@@ -1487,6 +1493,8 @@ SELECT
     count(restrictions.id) AS active_restriction_count,
     COALESCE(traffic.raw_uploaded, 0)::bigint AS uploaded_bytes,
     COALESCE(traffic.raw_downloaded, 0)::bigint AS downloaded_bytes,
+    COALESCE(traffic.credited_uploaded, 0)::bigint AS credited_uploaded_bytes,
+    COALESCE(traffic.charged_downloaded, 0)::bigint AS charged_downloaded_bytes,
     COALESCE(magic.balance, 0)::bigint AS magic_balance,
     COALESCE(progress.level, 1)::integer AS level,
     activity.last_active_at,

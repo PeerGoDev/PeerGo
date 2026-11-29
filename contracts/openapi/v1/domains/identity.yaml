@@ -1103,8 +1103,8 @@ ManagedUsersPath:
         in: query
         schema:
           type: string
-          enum: [uploaded_bytes, downloaded_bytes, magic_balance, level, created_at]
-          x-enum-varnames: [ManagedUserSortUploadedBytes, ManagedUserSortDownloadedBytes, ManagedUserSortMagicBalance, ManagedUserSortLevel, ManagedUserSortCreatedAt]
+          enum: [uploaded_bytes, downloaded_bytes, magic_balance, seeding_count, seeding_bytes, level, created_at]
+          x-enum-varnames: [ManagedUserSortUploadedBytes, ManagedUserSortDownloadedBytes, ManagedUserSortMagicBalance, ManagedUserSortSeedingCount, ManagedUserSortSeedingBytes, ManagedUserSortLevel, ManagedUserSortCreatedAt]
           default: created_at
       - name: direction
         in: query

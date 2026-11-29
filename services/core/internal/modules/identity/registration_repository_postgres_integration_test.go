@@ -102,4 +102,11 @@ WHERE invitee_user_id = $1
 	if count != 1 {
 		t.Fatalf("invitation relationship count = %d, want 1", count)
 	}
+	network, err := readInvitationNetwork(ctx, tx, inviterID, now)
+	if err != nil {
+		t.Fatalf("readInvitationNetwork() error = %v", err)
+	}
+	if len(network.DirectMembers) != 1 || network.DirectMembers[0].UserID != inviteeID {
+		t.Fatalf("readInvitationNetwork() direct members = %+v, want invitee %s", network.DirectMembers, inviteeID)
+	}
 }

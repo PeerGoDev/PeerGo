@@ -492,6 +492,6 @@ func economyOverviewDTO(overview economy.Overview) generated.EconomyOverview {
 	return generated.EconomyOverview{
 		MagicBalance: strconv.FormatInt(overview.MagicBalance, 10), MagicUpdatedAt: overview.MagicUpdatedAt,
 		MagicEntries: magicEntries, Progress: progress, ExperienceEntries: experienceEntries,
-		Rules: rules, LatestSeedingReward: latestSeedingReward,
+		Rules: rules, LatestSeedingReward: latestSeedingReward, OnlineSeedingCount: overview.OnlineSeedingCount,
 	}
 }

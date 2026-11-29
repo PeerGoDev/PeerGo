@@ -238,6 +238,12 @@ func TestTorrentDownloadUsesVerifiedFallbackAndServerSideCredential(t *testing.T
 	if string(announce.bytes) != "https://tracker.example/tracker/0123456789abcdef0123456789abcdef/announce" {
 		t.Fatalf("announce = %q", announce.bytes)
 	}
+	tiers, ok := root.get("announce-list")
+	if !ok || len(tiers.list) != 2 || len(tiers.list[0].list) != 1 || len(tiers.list[1].list) != 1 ||
+		!bytes.Equal(tiers.list[0].list[0].bytes, announce.bytes) ||
+		string(tiers.list[1].list[0].bytes) != "wss://tracker.example/tracker/0123456789abcdef0123456789abcdef/announce" {
+		t.Fatal("expected a separate private WSS tracker tier")
+	}
 }
 
 func TestTorrentDownloadAllowsOnlyUploaderPendingReviewFallback(t *testing.T) {

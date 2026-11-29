@@ -379,6 +379,14 @@ InvitedMember:
     current_seeding_count:
       type: integer
       minimum: 0
+      description: 最近一次做种结算中的有效种子数。
+    online_seeding_count:
+      type: integer
+      minimum: 0
+      description: 直属成员当前在 Tracker 上完整做种的去重种子数。
+    seeding_bytes:
+      $ref: "economy.yaml#/UnsignedIntegerText"
+      description: 直属成员当前完整做种的去重种子总体积，单位为字节。
     current_seeding_reward:
       $ref: "../schemas/economy.yaml#/UnsignedIntegerText"
     current_contribution_milli:
@@ -1741,6 +1749,14 @@ ManagedUserSummary:
       type: string
       pattern: "^[0-9]+$"
       description: 实际累计下载字节数；使用十进制字符串避免前端整数精度损失。
+    credited_uploaded_bytes:
+      type: string
+      pattern: "^[0-9]+$"
+      description: 结算后计入分享率的有效上传字节数。
+    charged_downloaded_bytes:
+      type: string
+      pattern: "^[0-9]+$"
+      description: 结算后计入分享率的有效下载字节数。
     magic_balance:
       type: string
       pattern: "^-?[0-9]+$"

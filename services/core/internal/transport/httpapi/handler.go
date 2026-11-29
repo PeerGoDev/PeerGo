@@ -288,6 +288,8 @@ type WorkgroupService interface {
 	StaffRetentionProgress(context.Context, authz.StaffActor, uuid.UUID, string) (workgroups.RetentionProgress, error)
 	StaffReseedPublications(context.Context, authz.StaffActor, uuid.UUID, string, int, int) (workgroups.ReseedPublications, error)
 	MonthlyPayroll(context.Context, authz.StaffActor, workgroups.PayrollInput, string, string) (workgroups.PayrollPreview, error)
+	StaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, string) (workgroups.PayrollPolicy, error)
+	SaveStaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, workgroups.PayrollTerms) (workgroups.PayrollPolicy, error)
 	MyOverview(context.Context, string) (workgroups.MyOverview, error)
 	MyContributionCycles(context.Context, string, workgroups.GroupKind, int) (workgroups.ContributionCyclePage, error)
 	MyTasks(context.Context, string, int, int) (workgroups.TaskAssignmentPage, error)
@@ -426,6 +428,7 @@ type CommentService interface {
 // SocialPostService owns the member-only dynamic feed. Comments remain a
 // separate reusable social aggregate and are injected through CommentService.
 type SocialPostService interface {
+	SearchMentionUsers(context.Context, string, string) ([]social.MentionUser, error)
 	List(context.Context, string, social.PostListQuery) (social.PostPage, error)
 	FindVisible(context.Context, string, uuid.UUID) (social.Post, error)
 	Create(context.Context, string, string, social.CreatePostInput) (social.Post, error)
@@ -1060,6 +1063,10 @@ func (h *Handler) ListManagedUsers(ctx context.Context, request generated.ListMa
 		input.PageSize = *request.Params.PageSize
 	}
 	result, err := h.userAdministration.List(ctx, staffActor(session), input)
+	if errors.Is(err, identity.ErrManagedUserSeedingUnavailable) {
+		problem := newProblemFromContext(ctx, http.StatusServiceUnavailable, "user_seeding_ranking_unavailable", "做种排序暂不可用", "请稍后重试，或切换其他排序字段。")
+		return generated.ListManagedUsersdefaultApplicationProblemPlusJSONResponse{Body: problem, StatusCode: http.StatusServiceUnavailable}, nil
+	}
 	if errors.Is(err, identity.ErrUserAdministrationInput) {
 		problem := newProblemFromContext(ctx, http.StatusBadRequest, "invalid_user_query", "账户查询无效", "请检查搜索词、状态、排序和分页参数。")
 		return generated.ListManagedUsers400ApplicationProblemPlusJSONResponse{
@@ -3717,6 +3724,8 @@ func managedUserSummaryDTO(user identity.ManagedUserSummary) generated.ManagedUs
 		ActiveRestrictionCount: user.ActiveRestrictionCount,
 		UploadedBytes:          strconv.FormatInt(user.UploadedBytes, 10),
 		DownloadedBytes:        strconv.FormatInt(user.DownloadedBytes, 10),
+		CreditedUploadedBytes:  valuePointer(strconv.FormatInt(user.CreditedUploadedBytes, 10)),
+		ChargedDownloadedBytes: valuePointer(strconv.FormatInt(user.ChargedDownloadedBytes, 10)),
 		MagicBalance:           strconv.FormatInt(user.MagicBalance, 10),
 		SeedingCount:           user.SeedingCount,
 		SeedingBytes:           seedingBytes,
@@ -3788,6 +3797,8 @@ func managedUserDetailDTO(user identity.ManagedUserDetail) generated.ManagedUser
 		ActiveRestrictionCount: user.ActiveRestrictionCount,
 		UploadedBytes:          strconv.FormatInt(user.UploadedBytes, 10),
 		DownloadedBytes:        strconv.FormatInt(user.DownloadedBytes, 10),
+		CreditedUploadedBytes:  valuePointer(strconv.FormatInt(user.CreditedUploadedBytes, 10)),
+		ChargedDownloadedBytes: valuePointer(strconv.FormatInt(user.ChargedDownloadedBytes, 10)),
 		MagicBalance:           strconv.FormatInt(user.MagicBalance, 10),
 		Level:                  int(user.Level),
 		RoleNames:              append([]string(nil), user.RoleNames...),

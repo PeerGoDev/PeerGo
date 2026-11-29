@@ -29,6 +29,8 @@ const detail: ManagedUserDetail = {
   active_restriction_count: 0,
   uploaded_bytes: "10737418240",
   downloaded_bytes: "5368709120",
+  credited_uploaded_bytes: "12884901888",
+  charged_downloaded_bytes: "1073741824",
   magic_balance: "5000",
   level: 2,
   role_names: ["普通成员"],
@@ -113,6 +115,16 @@ describe("ManagedUserDialog", () => {
 
     await user.click(screen.getByRole("tab", { name: "数据设置" }))
     expect(screen.getByText("当前账户数据")).toBeVisible()
+    expect(screen.getByText("实际下载").nextElementSibling).toHaveTextContent(
+      "5 GB"
+    )
+    expect(screen.getByText("有效下载").nextElementSibling).toHaveTextContent(
+      "1 GB"
+    )
+    expect(screen.getByText("有效上传").nextElementSibling).toHaveTextContent(
+      "12 GB"
+    )
+    expect(screen.getByText("12.00")).toBeVisible()
     expect(screen.getByRole("button", { name: "增减数据" })).toBeVisible()
     expect(screen.getByText("¥88.50")).toBeVisible()
 

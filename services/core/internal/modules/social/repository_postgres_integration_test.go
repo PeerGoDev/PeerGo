@@ -296,13 +296,29 @@ func TestPostgresSocialRedPacketLetsSenderClaimOneShare(t *testing.T) {
 func insertPublishedCommentAnnouncement(t *testing.T, ctx context.Context, pool *pgxpool.Pool, now time.Time) string {
 	t.Helper()
 	announcementID := "comment-" + uuid.NewString()[:8]
-	if _, err := pool.Exec(ctx, `
-INSERT INTO catalog.announcements (
-    id, title, summary, body, body_format, version,
-    published_at, created_at, updated_at
-) VALUES ($1, $2, $3, $4, 'plain_text', 1, $5, $5, $5)`,
-		announcementID, "公告评论集成测试", "验证公告评论的强类型绑定。", "这是一篇已经公开的集成测试公告。", now); err != nil {
-		t.Fatalf("insert published integration announcement: %v", err)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `
+INSERT INTO catalog.announcements (id,version,latest_revision_number,created_at,updated_at)
+VALUES ($1,1,1,$2,$2)`, announcementID, now); err != nil {
+		t.Fatalf("insert integration announcement: %v", err)
+	}
+	var revisionID int64
+	if err := tx.QueryRow(ctx, `
+INSERT INTO catalog.announcement_revisions (announcement_id,revision_number,title,summary,body,body_format,origin,created_at)
+VALUES ($1,1,'公告评论集成测试','验证公告评论的强类型绑定。','这是一篇已经公开的集成测试公告。','plain_text','development_seed',$2)
+RETURNING id`, announcementID, now).Scan(&revisionID); err != nil {
+		t.Fatalf("insert integration announcement revision: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE catalog.announcements SET published_revision_id = $2, published_at = $3 WHERE id = $1`, announcementID, revisionID, now); err != nil {
+		t.Fatalf("publish integration announcement: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	return announcementID
 }

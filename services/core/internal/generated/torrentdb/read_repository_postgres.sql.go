@@ -880,7 +880,8 @@ SELECT
     latest_withdrawal.created_at AS withdrawal_created_at,
     latest_withdrawal.decided_at AS withdrawal_decided_at,
     COALESCE(latest_withdrawal.decision_reason, '') AS withdrawal_decision_reason,
-    count(*) OVER ()::bigint AS total_count
+    count(*) OVER ()::bigint AS total_count,
+    count(*) FILTER (WHERE torrent.state = 'published') OVER ()::bigint AS published_count
 FROM torrents.torrents AS torrent
 JOIN catalog.categories AS category ON category.id = torrent.category_id
 LEFT JOIN LATERAL (
@@ -975,6 +976,7 @@ type ListUserTorrentSubmissionsRow struct {
 	WithdrawalDecidedAt            pgtype.Timestamptz
 	WithdrawalDecisionReason       string
 	TotalCount                     int64
+	PublishedCount                 int64
 }
 
 func (q *Queries) ListUserTorrentSubmissions(ctx context.Context, arg ListUserTorrentSubmissionsParams) ([]ListUserTorrentSubmissionsRow, error) {
@@ -1018,6 +1020,7 @@ func (q *Queries) ListUserTorrentSubmissions(ctx context.Context, arg ListUserTo
 			&i.WithdrawalDecidedAt,
 			&i.WithdrawalDecisionReason,
 			&i.TotalCount,
+			&i.PublishedCount,
 		); err != nil {
 			return nil, err
 		}
