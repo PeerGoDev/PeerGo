@@ -1144,7 +1144,7 @@ var permissionCatalog = []PermissionDefinition{
 		Grantable: true, Discoverable: true,
 	},
 	{
-		Action: ActionWorkgroupContributionPolicyIssue, Description: "修改工作组贡献目标", Risk: RiskHigh,
+		Action: ActionWorkgroupContributionPolicyIssue, Description: "签发未来自然月生效的工作组贡献目标", Risk: RiskHigh,
 		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
 		Grantable: true, Discoverable: true,
 	},
