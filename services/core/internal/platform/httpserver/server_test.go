@@ -527,7 +527,7 @@ func (unavailableWorkgroupService) StaffPayrollPolicy(context.Context, authz.Sta
 	return workgroups.PayrollPolicy{}, identity.ErrStaffSessionNotFound
 }
 
-func (unavailableWorkgroupService) SaveStaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, workgroups.PayrollTerms) (workgroups.PayrollPolicy, error) {
+func (unavailableWorkgroupService) SaveStaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, string, workgroups.PayrollTerms) (workgroups.PayrollPolicy, error) {
 	return workgroups.PayrollPolicy{}, identity.ErrStaffSessionNotFound
 }
 

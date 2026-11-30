@@ -92,6 +92,10 @@ export function StaffUsersPage({
             "user.downloadrestriction.revoke"
           )}
           canManageVIP={hasCapability(capabilities, "user.vip.manage")}
+          canGrantMedal={
+            hasCapability(capabilities, "economy.medal.grant") &&
+            hasCapability(capabilities, "economy.medal.manage.read")
+          }
           canAssignAssessment={hasCapability(
             capabilities,
             "newcomer.assessment.assign"
@@ -125,6 +129,7 @@ function UsersContent({
   canDownloadRestrict,
   canDownloadRevoke,
   canManageVIP,
+  canGrantMedal,
   canAssignAssessment,
   canAdjustData,
   canReadNetworkHistory,
@@ -140,6 +145,7 @@ function UsersContent({
   canDownloadRestrict: boolean
   canDownloadRevoke: boolean
   canManageVIP: boolean
+  canGrantMedal: boolean
   canAssignAssessment: boolean
   canAdjustData: boolean
   canReadNetworkHistory: boolean
@@ -389,6 +395,7 @@ function UsersContent({
         canDownloadRestrict={canDownloadRestrict}
         canDownloadRevoke={canDownloadRevoke}
         canManageVIP={canManageVIP}
+        canGrantMedal={canGrantMedal}
         canAssignAssessment={canAssignAssessment}
         canAdjustData={canAdjustData}
         canReadNetworkHistory={canReadNetworkHistory}

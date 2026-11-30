@@ -49,6 +49,10 @@ func (stub *medalRepositoryStub) Update(_ context.Context, command UpdateCommand
 	return Definition{ID: command.ID, Name: command.Name}, nil
 }
 
+func (stub *medalRepositoryStub) Grant(_ context.Context, command GrantCommand) (GrantReceipt, error) {
+	return GrantReceipt{MedalID: command.MedalID, GrantedAt: command.OccurredAt}, nil
+}
+
 func TestServiceUsesTypedMedalActionsAndNormalizesCreate(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.August, 18, 8, 30, 0, 123456789, time.UTC)

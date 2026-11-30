@@ -358,7 +358,9 @@ function WorkgroupsContent({
             贡献目标 · {groupLabel(groupKind)}
           </CardTitle>
           <CardDescription>
-            当前规则保存后用于本月统计。已排定的规则也可编辑，每次修改都会留痕。
+            {groupKind === "retention"
+              ? "贡献目标用于贡献统计，工资金额和计薪门槛在上方的工资规则里设置。"
+              : "当前规则保存后用于本月统计。已排定的规则也可编辑，每次修改都会留痕。"}
           </CardDescription>
           <CardAction className="flex items-center gap-2">
             {canIssuePolicy && policies.data?.current ? (
@@ -700,7 +702,9 @@ function ContributionPolicyDialog({
           <DialogDescription>
             {scheduledMonth
               ? `仍于 ${formatPolicyMonth(scheduledMonth)} 生效，系统会记录这次调整。`
-              : "保存后立即用于本月统计和月结，已结束的月份按当时的规则对账。"}
+              : groupKind === "retention"
+                ? "保存后更新本月贡献统计。计薪规则请在上方的「自动结算工资」里设置。"
+                : "保存后立即用于本月统计和月结，已结束的月份按当时的规则对账。"}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-5">

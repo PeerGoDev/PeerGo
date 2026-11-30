@@ -22,18 +22,21 @@ export const medalAdministrationKeys = {
   overview: () => [...medalAdministrationKeys.all, "overview"] as const,
 }
 
+export async function fetchMedalDefinitionOverview(): Promise<MedalDefinitionOverview> {
+  const { data, error, response } = await apiClient.GET(
+    "/api/v1/admin/settings/medals",
+    { cache: "no-store" }
+  )
+  if (!response.ok || !data) {
+    throw new ApiProblemError(response.status, error)
+  }
+  return data
+}
+
 export function medalDefinitionOverviewQueryOptions() {
   return queryOptions({
     queryKey: medalAdministrationKeys.overview(),
-    queryFn: async (): Promise<MedalDefinitionOverview> => {
-      const { data, error, response } = await apiClient.GET(
-        "/api/v1/admin/settings/medals"
-      )
-      if (!response.ok || !data) {
-        throw new ApiProblemError(response.status, error)
-      }
-      return data
-    },
+    queryFn: fetchMedalDefinitionOverview,
     staleTime: 10_000,
     retry: false,
   })

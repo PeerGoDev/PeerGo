@@ -82,6 +82,8 @@ paths:
     $ref: "./domains/identity.yaml#/ManagedUserManualDownloadRestrictionRevocationsPath"
   /api/v1/admin/users/{user_id}/vip:
     $ref: "./domains/identity.yaml#/ManagedUserVIPPath"
+  /api/v1/admin/users/{user_id}/medals:
+    $ref: "./domains/economy.yaml#/ManagedUserMedalGrantsPath"
   /api/v1/admin/seedboxes:
     $ref: "./domains/seedbox.yaml#/AdminSeedboxReportsPath"
   /api/v1/admin/seedboxes/{report_id}/decision:

@@ -50,6 +50,7 @@ const (
 	ActionEconomyMagicStoreUpdate                 Action = "economy.magicstore.update"
 	ActionEconomyMedalArtworkRead                 Action = "economy.medal.artwork.read"
 	ActionEconomyMedalCreate                      Action = "economy.medal.create"
+	ActionEconomyMedalGrant                       Action = "economy.medal.grant"
 	ActionEconomyMedalManageRead                  Action = "economy.medal.manage.read"
 	ActionEconomyMedalPurchaseSelf                Action = "economy.medal.purchase.self"
 	ActionEconomyMedalReadSelf                    Action = "economy.medal.read.self"
@@ -432,6 +433,11 @@ var permissionCatalog = []PermissionDefinition{
 	},
 	{
 		Action: ActionEconomyMedalCreate, Description: "创建勋章定义", Risk: RiskHigh,
+		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
+		Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionEconomyMedalGrant, Description: "向指定用户手动颁发勋章", Risk: RiskHigh,
 		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
 		Grantable: true, Discoverable: true,
 	},

@@ -291,7 +291,7 @@ type WorkgroupService interface {
 	StaffReseedPublications(context.Context, authz.StaffActor, uuid.UUID, string, int, int) (workgroups.ReseedPublications, error)
 	MonthlyPayroll(context.Context, authz.StaffActor, workgroups.PayrollInput, string, string) (workgroups.PayrollPreview, error)
 	StaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, string) (workgroups.PayrollPolicy, error)
-	SaveStaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, workgroups.PayrollTerms) (workgroups.PayrollPolicy, error)
+	SaveStaffPayrollPolicy(context.Context, authz.StaffActor, workgroups.GroupKind, string, workgroups.PayrollTerms) (workgroups.PayrollPolicy, error)
 	MyOverview(context.Context, string) (workgroups.MyOverview, error)
 	MyContributionCycles(context.Context, string, workgroups.GroupKind, int) (workgroups.ContributionCyclePage, error)
 	MyTasks(context.Context, string, int, int) (workgroups.TaskAssignmentPage, error)
@@ -336,6 +336,7 @@ type MedalAdministrationService interface {
 	UpdateSettings(context.Context, authz.StaffActor, medals.SettingsInput) (medals.Settings, error)
 	Create(context.Context, authz.StaffActor, medals.DefinitionInput) (medals.Definition, error)
 	Update(context.Context, authz.StaffActor, int64, int64, medals.DefinitionInput) (medals.Definition, error)
+	Grant(context.Context, authz.StaffActor, uuid.UUID, uuid.UUID, int64, string) (medals.GrantReceipt, error)
 }
 
 type MemberMedalService interface {

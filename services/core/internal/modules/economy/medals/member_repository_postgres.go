@@ -212,39 +212,10 @@ FOR UPDATE`, command.MedalID).Scan(
 		return PurchaseReceipt{}, ErrNotPurchasable
 	}
 
-	var userMedalID, holdingVersion int64
-	var expiresAt pgtype.Timestamptz
-	err = tx.QueryRow(ctx, `
-SELECT id, expires_at, version
-FROM economy.user_medals
-WHERE user_id = $1 AND medal_id = $2
-FOR UPDATE`, command.UserID, command.MedalID).Scan(&userMedalID, &expiresAt, &holdingVersion)
-	switch {
-	case err == nil && (!expiresAt.Valid || expiresAt.Time.After(command.Now)):
-		return PurchaseReceipt{}, ErrAlreadyOwned
-	case err == nil:
-		newExpiry := purchaseExpiry(command.Now, durationDays)
-		if err := tx.QueryRow(ctx, `
-UPDATE economy.user_medals
-SET state = 'owned', priority = $3, expires_at = $4, granted_by = NULL,
-    note = NULL, acquired_at = $5, updated_at = $5, last_reward_at = NULL,
-    version = version + 1
-WHERE id = $1 AND version = $2
-RETURNING version`, userMedalID, holdingVersion, definitionPriority, newExpiry, command.Now).Scan(&holdingVersion); err != nil {
-			return PurchaseReceipt{}, fmt.Errorf("renew medal holding: %w", err)
-		}
-	case errors.Is(err, pgx.ErrNoRows):
-		if err := tx.QueryRow(ctx, `
-INSERT INTO economy.user_medals (
-    user_id, medal_id, state, priority, expires_at,
-    acquired_at, updated_at
-) VALUES ($1, $2, 'owned', $3, $4, $5, $5)
-RETURNING id, version`, command.UserID, command.MedalID, definitionPriority,
-			purchaseExpiry(command.Now, durationDays), command.Now).Scan(&userMedalID, &holdingVersion); err != nil {
-			return PurchaseReceipt{}, fmt.Errorf("create medal holding: %w", err)
-		}
-	default:
-		return PurchaseReceipt{}, fmt.Errorf("read medal holding: %w", err)
+	userMedalID, err := acquireMedalHolding(ctx, tx, command.UserID, command.MedalID, definitionPriority,
+		medalExpiry(command.Now, durationDays), command.Now, nil)
+	if err != nil {
+		return PurchaseReceipt{}, err
 	}
 
 	var magicTransactionID *uuid.UUID
@@ -293,10 +264,8 @@ SELECT COALESCE((SELECT balance FROM economy.magic_accounts WHERE user_id = $1),
 		return PurchaseReceipt{}, fmt.Errorf("read medal purchase balance: %w", err)
 	}
 	if inventory.Valid {
-		// 库存消耗属于运行时状态，不推进勋章定义版本；定义版本只由后台配置变更推进，
-		// 这样定义版本与不可变修订记录始终保持一一对应，便于后续审计和回放。
-		if _, err := tx.Exec(ctx, `UPDATE economy.medal_definitions SET inventory = inventory - 1, updated_at = $2 WHERE id = $1`, command.MedalID, command.Now); err != nil {
-			return PurchaseReceipt{}, fmt.Errorf("decrement medal inventory: %w", err)
+		if err := decrementMedalInventory(ctx, tx, command.MedalID, command.Now); err != nil {
+			return PurchaseReceipt{}, err
 		}
 	}
 	receipt := PurchaseReceipt{
@@ -573,7 +542,36 @@ WHERE purchase.request_id = $1`, requestID).Scan(
 	return result, true, nil
 }
 
-func purchaseExpiry(now time.Time, durationDays int64) *time.Time {
+func acquireMedalHolding(ctx context.Context, tx pgx.Tx, userID uuid.UUID, medalID, priority int64, expiresAt *time.Time, now time.Time, grantedBy *uuid.UUID) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `
+INSERT INTO economy.user_medals AS holding (
+    user_id, medal_id, state, priority, expires_at, granted_by, acquired_at, updated_at
+) VALUES ($1, $2, 'owned', $3, $4, $5, $6, $6)
+ON CONFLICT (user_id, medal_id) DO UPDATE
+SET state = 'owned', priority = EXCLUDED.priority, expires_at = EXCLUDED.expires_at,
+    granted_by = EXCLUDED.granted_by, note = NULL, acquired_at = EXCLUDED.acquired_at,
+    updated_at = EXCLUDED.updated_at, last_reward_at = NULL, version = holding.version + 1
+WHERE holding.expires_at <= EXCLUDED.acquired_at
+RETURNING id`, userID, medalID, priority, expiresAt, grantedBy, now).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrAlreadyOwned
+	}
+	if err != nil {
+		return 0, fmt.Errorf("acquire medal holding: %w", err)
+	}
+	return id, nil
+}
+
+func decrementMedalInventory(ctx context.Context, tx pgx.Tx, medalID int64, now time.Time) error {
+	// Inventory is runtime state. Its consumption keeps the definition's current revision.
+	if _, err := tx.Exec(ctx, `UPDATE economy.medal_definitions SET inventory = inventory - 1, updated_at = $2 WHERE id = $1`, medalID, now); err != nil {
+		return fmt.Errorf("decrement medal inventory: %w", err)
+	}
+	return nil
+}
+
+func medalExpiry(now time.Time, durationDays int64) *time.Time {
 	if durationDays == 0 {
 		return nil
 	}

@@ -1079,6 +1079,40 @@ MedalArtworkPath:
       "404": { $ref: "../responses.yaml#/ProblemResponse" }
       default: { $ref: "../responses.yaml#/ProblemResponse" }
 
+ManagedUserMedalGrantsPath:
+  post:
+    operationId: grantManagedUserMedal
+    summary: 手动向指定用户颁发勋章
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.medal.grant
+    x-credential-audience: staff-session
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "../domains/authz.yaml#/StaffCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/economy.yaml#/GrantUserMedalRequest" }
+    responses:
+      "201":
+        description: 勋章持有记录和发放凭证已保存。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/economy.yaml#/GrantUserMedalReceipt" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "404": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MedalDefinitionPath:
   parameters:
     - name: medal_id

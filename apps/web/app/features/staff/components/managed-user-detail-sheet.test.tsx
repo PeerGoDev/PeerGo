@@ -5,11 +5,16 @@ import { MemoryRouter } from "react-router"
 import { describe, expect, it, vi } from "vitest"
 
 import {
+  medalDefinitionOverviewQueryOptions,
+  type MedalDefinitionOverview,
+} from "~/features/staff/api/medal-administration.queries"
+import {
   managedUserDetailQueryOptions,
   type ManagedUserDetail,
 } from "~/features/staff/api/user-administration.queries"
 import { ManagedUserDialog } from "~/features/staff/components/managed-user-detail-sheet"
 import { managedTrackerActivityQueryOptions } from "~/features/user/api/tracker-activity.queries"
+import { apiClient } from "~/shared/api/client"
 
 const userId = "0198f20a-6da8-7e51-9c64-777777777777"
 
@@ -93,6 +98,7 @@ describe("ManagedUserDialog", () => {
             canDownloadRestrict
             canDownloadRevoke
             canManageVIP
+            canGrantMedal={false}
             canAssignAssessment
             canAdjustData
             canReadNetworkHistory={false}
@@ -112,6 +118,7 @@ describe("ManagedUserDialog", () => {
     expect(screen.getByRole("tab", { name: "BT 在线" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "VIP 与考核" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "访问限制" })).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "勋章" })).toBeNull()
 
     await user.click(screen.getByRole("tab", { name: "数据设置" }))
     expect(screen.getByText("当前账户数据")).toBeVisible()
@@ -134,5 +141,124 @@ describe("ManagedUserDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "关闭" }))
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
+  })
+
+  it("grants the selected medal to the user in the open dialog", async () => {
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(
+      managedUserDetailQueryOptions(userId).queryKey,
+      detail
+    )
+    const timestamp = "2026-08-28T22:42:00Z"
+    const definition = {
+      id: "27",
+      name: "活动纪念勋章",
+      acquisition_method: "grant" as const,
+      price: "0",
+      duration_days: 0,
+      display_on_page: false,
+      priority: 0,
+      upload_bonus_bps: 0,
+      download_discount_bps: 0,
+      magic_bonus_bps: 0,
+      invite_bonus: "0",
+      is_workgroup: false,
+      pool_eligible: false,
+      periodic_reward_magic: "0",
+      conditions_count: "0",
+      privileges_count: "0",
+      version: 1,
+      holder_count: "0",
+      active_holder_count: "0",
+      wearing_count: "0",
+      created_at: timestamp,
+      updated_at: timestamp,
+    }
+    const overview: MedalDefinitionOverview = {
+      total: "2",
+      settings: {
+        enabled: true,
+        maximum_wear_count: 5,
+        maximum_upload_bonus_bps: 10000,
+        maximum_download_discount_bps: 10000,
+        maximum_magic_bonus_bps: 10000,
+        maximum_invite_bonus: "10",
+        condition_check_day: 1,
+        condition_warning_days: 7,
+        version: 1,
+        updated_at: timestamp,
+      },
+      items: [
+        definition,
+        {
+          ...definition,
+          id: "28",
+          name: "种审组勋章",
+          is_workgroup: true,
+          acquisition_method: "workgroup",
+        },
+      ],
+    }
+    queryClient.setQueryData(
+      medalDefinitionOverviewQueryOptions().queryKey,
+      overview
+    )
+    const post = vi.spyOn(apiClient, "POST").mockResolvedValue({
+      data: { medal_id: "27", user_medal_id: "8", granted_at: timestamp },
+      response: new Response(null, { status: 201 }),
+    })
+    const invalidate = vi
+      .spyOn(queryClient, "invalidateQueries")
+      .mockResolvedValue(undefined)
+    try {
+      render(
+        <MemoryRouter>
+          <QueryClientProvider client={queryClient}>
+            <ManagedUserDialog
+              open
+              onOpenChange={() => {}}
+              userId={userId}
+              csrfToken="test-csrf"
+              currentStaffUserId="staff"
+              canRestrict={false}
+              canRevoke={false}
+              canDownloadRestrict={false}
+              canDownloadRevoke={false}
+              canManageVIP={false}
+              canGrantMedal
+              canAssignAssessment={false}
+              canAdjustData={false}
+              canReadNetworkHistory={false}
+            />
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+      await user.click(await screen.findByRole("tab", { name: "勋章" }))
+      await user.click(screen.getByRole("combobox", { name: "勋章" }))
+      expect(screen.queryByRole("option", { name: "种审组勋章" })).toBeNull()
+      await user.click(screen.getByRole("option", { name: "活动纪念勋章" }))
+      await user.type(screen.getByLabelText("发放原因"), "参加社区活动")
+      await user.click(screen.getByRole("button", { name: "发放勋章" }))
+      expect(await screen.findByText("已发放「活动纪念勋章」")).toBeVisible()
+      expect(post).toHaveBeenCalledWith(
+        "/api/v1/admin/users/{user_id}/medals",
+        {
+          params: {
+            path: { user_id: userId },
+            header: {
+              "X-CSRF-Token": "test-csrf",
+              "Idempotency-Key": expect.any(String),
+            },
+          },
+          body: { medal_id: "27", reason: "参加社区活动" },
+        }
+      )
+    } finally {
+      post.mockRestore()
+      invalidate.mockRestore()
+    }
   })
 })

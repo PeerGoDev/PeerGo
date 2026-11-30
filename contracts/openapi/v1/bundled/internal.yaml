@@ -1752,6 +1752,51 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/users/{user_id}/medals:
+    post:
+      operationId: grantManagedUserMedal
+      summary: 手动向指定用户颁发勋章
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.medal.grant
+      x-credential-audience: staff-session
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/StaffCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantUserMedalRequest'
+      responses:
+        '201':
+          description: 勋章持有记录和发放凭证已保存。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantUserMedalReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/admin/seedboxes:
     get:
       operationId: listAdminSeedboxReports
@@ -3658,7 +3703,7 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
     put:
       operationId: saveStaffWorkgroupPayrollPolicy
-      summary: 配置工作组从本月起的统一月薪规则
+      summary: 配置工作组本月或下月的统一月薪规则
       tags:
         - workgroups
       x-audience:
@@ -3685,6 +3730,8 @@ paths:
         '400':
           $ref: '#/components/responses/ProblemResponse'
         '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
@@ -13728,6 +13775,7 @@ components:
         - economy.magicstore.manage.read
         - economy.magicstore.update
         - economy.medal.create
+        - economy.medal.grant
         - economy.medal.manage.read
         - economy.medal.purchase.self
         - economy.medal.read.self
@@ -23219,6 +23267,38 @@ components:
           type: integer
           format: int64
           minimum: 0
+    GrantUserMedalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - medal_id
+        - reason
+      properties:
+        medal_id:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+    GrantUserMedalReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - medal_id
+        - user_medal_id
+        - granted_at
+      properties:
+        medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        user_medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        granted_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
     SeedboxReportStatus:
       type: string
       enum:
@@ -25740,6 +25820,9 @@ components:
         - minimum_count
         - minimum_bytes
       properties:
+        month:
+          $ref: '#/components/schemas/WorkgroupMonth'
+          description: 本月或下一个 UTC 自然月。省略时保存本月规则。
         amount:
           type: integer
           format: int64

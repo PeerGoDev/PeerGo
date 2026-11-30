@@ -136,21 +136,31 @@ func (repository *PostgresRepository) RetentionChoices(ctx context.Context, user
 	if !policy.SelfSelected {
 		return RetentionChoices{}, ErrRetentionTargetClosed
 	}
+	nextMonth := month.AddDate(0, 1, 0)
+	nextLimit, err := reducedNextRetentionSlotLimit(ctx, tx, policy, nextMonth)
+	if err != nil {
+		return RetentionChoices{}, err
+	}
 	rows, err := tx.Query(ctx, `
 WITH seats AS MATERIALIZED (
     SELECT torrent_id, count(DISTINCT membership_id) AS occupied,
            max(id) FILTER (WHERE membership_id=$1 AND ends_at IS NULL) AS selection_id,
-           bool_or(membership_id=$1) AS owns_credit
+           bool_or(membership_id=$1) AS owns_credit,
+           count(DISTINCT membership_id) FILTER (WHERE held_until IS NULL OR held_until > $11) AS next_occupied,
+           bool_or(membership_id=$1) FILTER (WHERE held_until IS NULL OR held_until > $11) AS owns_next_credit
     FROM workgroups.retention_selection_intervals
     WHERE selected_at <= $2 AND (held_until IS NULL OR held_until > $3)
     GROUP BY torrent_id
 )
 SELECT t.id,t.title,t.total_size_bytes,
        CASE WHEN swarm.observed_at >= $2::timestamptz - interval '45 minutes' THEN swarm.seeders END,
-       greatest(0,$4::integer-coalesce(seats.occupied,0))::integer,
+       greatest(0, CASE WHEN $12::integer = 0 THEN $4::integer-coalesce(seats.occupied,0)
+                        ELSE least($4::integer-coalesce(seats.occupied,0), $12::integer-coalesce(seats.next_occupied,0))
+                   END)::integer,
        seats.selection_id,
        t.state='published' AND t.id >= $5 AND ($6::bigint=0 OR t.id <= $6)
           AND (coalesce(seats.occupied,0)<$4 OR coalesce(seats.owns_credit,false))
+          AND ($12=0 OR coalesce(seats.next_occupied,0)<$12 OR coalesce(seats.owns_next_credit,false))
 FROM torrents.torrents t
 LEFT JOIN seats ON seats.torrent_id=t.id
 LEFT JOIN catalog.torrent_swarm_stats swarm ON swarm.torrent_id=t.id
@@ -159,13 +169,26 @@ WHERE ($7::bigint=0 OR t.id=$7) AND ($8::text='' OR strpos(lower(t.title),lower(
        OR (t.state='published' AND t.id >= $5 AND ($6=0 OR t.id <= $6)))
 ORDER BY (seats.selection_id IS NOT NULL) DESC, 7 DESC, 4 NULLS LAST,t.id DESC
 LIMIT $9 OFFSET $10`, memberID, now, month, policy.RetentionSlots, policy.RetentionFirstID,
-		policy.RetentionLastID, torrentID, title, limit, offset)
+		policy.RetentionLastID, torrentID, title, limit, offset, nextMonth, nextLimit)
 	if err != nil {
 		return RetentionChoices{}, err
 	}
 	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[RetentionChoice])
 	return RetentionChoices{Items: items, RequiredHours: policy.RetentionHours, SlotLimit: policy.RetentionSlots,
 		MinimumCount: policy.MinimumCount, MinimumBytes: policy.MinimumBytes}, err
+}
+
+// Unreleased choices continue into the next month. An upcoming reduction
+// must reserve enough seats for the members who already hold them.
+func reducedNextRetentionSlotLimit(ctx context.Context, tx pgx.Tx, current PayrollPolicy, nextMonth time.Time) (int, error) {
+	next, err := readPayrollPolicy(ctx, tx, GroupRetention, nextMonth)
+	if err != nil {
+		return 0, err
+	}
+	if next.SelfSelected && next.RetentionSlots < current.RetentionSlots {
+		return next.RetentionSlots, nil
+	}
+	return 0, nil
 }
 
 func activeRetentionMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, lock string) (uuid.UUID, error) {
@@ -241,15 +264,22 @@ WHERE id=$1 AND released_at IS NULL`, existingID, now, decisionID, earnedHours);
 	if existingID != 0 {
 		return tx.Commit(ctx)
 	}
-	var occupied int
-	var ownsCredit bool
-	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT membership_id),coalesce(bool_or(membership_id=$1),false)
-FROM workgroups.retention_selection_intervals
-WHERE torrent_id=$2 AND (held_until IS NULL OR held_until > $3)`,
-		memberID, torrentID, month).Scan(&occupied, &ownsCredit); err != nil {
+	nextMonth := month.AddDate(0, 1, 0)
+	nextLimit, err := reducedNextRetentionSlotLimit(ctx, tx, policy, nextMonth)
+	if err != nil {
 		return err
 	}
-	if occupied >= policy.RetentionSlots && !ownsCredit {
+	var occupied, nextOccupied int
+	var ownsCredit, ownsNextCredit bool
+	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT membership_id),coalesce(bool_or(membership_id=$1),false),
+       count(DISTINCT membership_id) FILTER (WHERE held_until IS NULL OR held_until > $4),
+       coalesce(bool_or(membership_id=$1) FILTER (WHERE held_until IS NULL OR held_until > $4), false)
+FROM workgroups.retention_selection_intervals
+WHERE torrent_id=$2 AND (held_until IS NULL OR held_until > $3)`,
+		memberID, torrentID, month, nextMonth).Scan(&occupied, &ownsCredit, &nextOccupied, &ownsNextCredit); err != nil {
+		return err
+	}
+	if (occupied >= policy.RetentionSlots && !ownsCredit) || (nextLimit > 0 && nextOccupied >= nextLimit && !ownsNextCredit) {
 		return ErrRetentionSeatsFull
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workgroups.retention_selections

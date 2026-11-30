@@ -1,11 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { describe, expect, it, vi } from "vitest"
 
 import {
   type MedalDefinition,
+  type MedalDefinitionOverview,
   medalDefinitionOverviewQueryOptions,
 } from "~/features/staff/api/medal-administration.queries"
 import { StaffMedalSettingsPage } from "~/features/staff/pages/staff-medal-settings-page"
@@ -64,43 +65,34 @@ describe("StaffMedalSettingsPage", () => {
       "economy.medal.update",
       "workgroup.manage.read",
     ])
-    queryClient.setQueryData(medalDefinitionOverviewQueryOptions().queryKey, {
-      settings: {
-        enabled: true,
-        maximum_wear_count: 3,
-        maximum_upload_bonus_bps: 20_000,
-        maximum_download_discount_bps: 10_000,
-        maximum_magic_bonus_bps: 10_000,
-        maximum_invite_bonus: "10",
-        condition_check_day: 1,
-        condition_warning_days: 7,
-        version: 1,
-        updated_at: "2026-08-18T08:00:00Z",
-      },
-      total: "20",
-      items: [
-        medalFixture({
-          id: "1",
-          name: "种审组",
-          acquisition_method: "workgroup",
-          holder_count: "25",
-          active_holder_count: "24",
-          wearing_count: "24",
-          magic_bonus_bps: 1500,
-          conditions_count: "1",
-          privileges_count: "2",
-        }),
-        medalFixture({
-          id: "2",
-          name: "站点贡献者",
-          acquisition_method: "sponsor",
-          holder_count: "40438",
-          active_holder_count: "40000",
-          wearing_count: "1024",
-          image_small_path: "/uploads/medals/supporter.webp",
-        }),
-      ],
-    })
+    queryClient.setQueryData(
+      medalDefinitionOverviewQueryOptions().queryKey,
+      medalOverviewFixture(
+        [
+          medalFixture({
+            id: "1",
+            name: "种审组",
+            acquisition_method: "workgroup",
+            holder_count: "25",
+            active_holder_count: "24",
+            wearing_count: "24",
+            magic_bonus_bps: 1500,
+            conditions_count: "1",
+            privileges_count: "2",
+          }),
+          medalFixture({
+            id: "2",
+            name: "站点贡献者",
+            acquisition_method: "sponsor",
+            holder_count: "40438",
+            active_holder_count: "40000",
+            wearing_count: "1024",
+            image_small_path: "/uploads/medals/supporter.webp",
+          }),
+        ],
+        "20"
+      )
+    )
 
     render(
       <MemoryRouter initialEntries={["/staff/settings/medals"]}>
@@ -126,7 +118,175 @@ describe("StaffMedalSettingsPage", () => {
     expect(screen.getByRole("button", { name: "编辑规则" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "编辑 种审组" })).toBeEnabled()
   })
+
+  it("reloads conflicting medal settings without losing edits or uploading artwork again", async () => {
+    const user = userEvent.setup()
+    const queryClient = createStaffPageQueryClient([
+      "economy.medal.manage.read",
+      "economy.medal.update",
+    ])
+    const original = medalFixture({
+      id: "24",
+      name: "三周年纪念勋章",
+      description: "原有说明",
+      price: "266666",
+      version: 5,
+    })
+    const latest = {
+      ...original,
+      description: "后台的新说明",
+      price: "300000",
+      image_large_path: "/uploads/medals/latest-large.webp",
+      version: 6,
+    }
+    const overview = medalOverviewFixture([latest])
+    queryClient.setQueryData(
+      medalDefinitionOverviewQueryOptions().queryKey,
+      medalOverviewFixture([original])
+    )
+    const path = "/api/v1/medal-artwork/" + "b".repeat(64) + ".webp"
+    const upload = vi.spyOn(apiClient, "POST").mockResolvedValue({
+      data: { path },
+      response: new Response(null, { status: 201 }),
+    })
+    const save = vi
+      .spyOn(apiClient, "PUT")
+      .mockResolvedValueOnce({
+        error: {
+          status: 409,
+          code: "medal_version_conflict",
+          title: "勋章版本已经变化",
+          detail: "当前编辑基于旧版本，请重新载入后再提交。",
+          type: "about:blank",
+          request_id: "11111111-1111-4111-8111-111111111111",
+        },
+        response: new Response(null, { status: 409 }),
+      })
+      .mockResolvedValue({
+        data: { ...latest, version: 7 },
+        response: new Response(null, { status: 200 }),
+      })
+    const get = vi
+      .spyOn(apiClient, "GET")
+      .mockResolvedValueOnce({
+        error: {
+          status: 503,
+          code: "unavailable",
+          title: "最新设置暂时无法读取",
+          type: "about:blank",
+          request_id: "22222222-2222-4222-8222-222222222222",
+        },
+        response: new Response(null, { status: 503 }),
+      })
+      .mockResolvedValue({
+        data: overview,
+        response: new Response(null, { status: 200 }),
+      } as never)
+    try {
+      render(
+        <MemoryRouter initialEntries={["/staff/settings/medals"]}>
+          <QueryClientProvider client={queryClient}>
+            <StaffMedalSettingsPage />
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+      await user.click(
+        screen.getByRole("button", { name: "编辑 三周年纪念勋章" })
+      )
+      const description = screen.getByLabelText("说明", { exact: true })
+      await user.clear(description)
+      await user.type(description, "我的说明")
+      await user.upload(
+        screen.getByLabelText("上传小图"),
+        new File(["image"], "medal.webp", { type: "image/webp" })
+      )
+      await waitFor(() =>
+        expect(screen.getByLabelText("小图地址")).toHaveValue(path)
+      )
+      await user.click(screen.getByRole("button", { name: "保存修改" }))
+      await screen.findByText("勋章设置未保存")
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledWith(
+        "/api/v1/admin/settings/medals/{medal_id}",
+        expect.objectContaining({
+          body: expect.objectContaining({ expected_version: 5 }),
+        })
+      )
+      await user.type(screen.getByLabelText("修改说明"), "保留草稿中的修改记录")
+      expect(screen.getByRole("button", { name: "保存修改" })).toBeDisabled()
+      await user.click(screen.getByRole("button", { name: "重新载入" }))
+      expect(await screen.findByText(/最新设置暂时无法读取/)).toBeVisible()
+      expect(screen.getByRole("dialog")).toBeVisible()
+      expect(description).toHaveValue("我的说明")
+      expect(screen.getByLabelText("小图地址")).toHaveValue(path)
+
+      await user.click(screen.getByRole("button", { name: "重新载入" }))
+      expect(await screen.findByText("已重新载入第 6 版")).toBeVisible()
+      const reloadNotice = within(screen.getByRole("status"))
+      expect(reloadNotice.getByText("后台的新说明")).toBeVisible()
+      expect(reloadNotice.getByText("我的说明")).toBeVisible()
+      expect(description).toHaveValue("我的说明")
+      expect(screen.getByLabelText("价格（魔力值）")).toHaveValue("300000")
+      expect(screen.getByLabelText("大图地址")).toHaveValue(
+        latest.image_large_path
+      )
+      expect(screen.getByLabelText("小图地址")).toHaveValue(path)
+      expect(screen.getByAltText("勋章图片预览")).toHaveAttribute("src", path)
+      expect(screen.getByLabelText("修改说明")).toHaveValue(
+        "保留草稿中的修改记录"
+      )
+      expect(get).toHaveBeenCalledWith("/api/v1/admin/settings/medals", {
+        cache: "no-store",
+      })
+      expect(upload).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledTimes(1)
+
+      await user.click(screen.getByRole("button", { name: "保存修改" }))
+      expect(save).toHaveBeenLastCalledWith(
+        "/api/v1/admin/settings/medals/{medal_id}",
+        expect.objectContaining({
+          body: expect.objectContaining({
+            expected_version: 6,
+            description: "我的说明",
+            price: "300000",
+            image_large_path: latest.image_large_path,
+            image_small_path: path,
+            reason: "保留草稿中的修改记录",
+          }),
+        })
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+    } finally {
+      get.mockRestore()
+      save.mockRestore()
+      upload.mockRestore()
+    }
+  })
 })
+
+function medalOverviewFixture(
+  items: MedalDefinition[],
+  total = String(items.length)
+): MedalDefinitionOverview {
+  return {
+    settings: {
+      enabled: true,
+      maximum_wear_count: 3,
+      maximum_upload_bonus_bps: 20_000,
+      maximum_download_discount_bps: 10_000,
+      maximum_magic_bonus_bps: 10_000,
+      maximum_invite_bonus: "10",
+      condition_check_day: 1,
+      condition_warning_days: 7,
+      version: 1,
+      updated_at: "2026-08-18T08:00:00Z",
+    },
+    items,
+    total,
+  }
+}
 
 function medalFixture(override: Partial<MedalDefinition>): MedalDefinition {
   return {

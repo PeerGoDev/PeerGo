@@ -309,7 +309,7 @@ StaffPayrollPolicyPath:
       default: { $ref: "../responses.yaml#/ProblemResponse" }
   put:
     operationId: saveStaffWorkgroupPayrollPolicy
-    summary: 配置工作组从本月起的统一月薪规则
+    summary: 配置工作组本月或下月的统一月薪规则
     tags: [workgroups]
     x-audience: [staff]
     x-owner: core-workgroups
@@ -331,6 +331,7 @@ StaffPayrollPolicyPath:
             schema: { $ref: "../schemas/workgroups.yaml#/WorkgroupPayrollPolicy" }
       "400": { $ref: "../responses.yaml#/ProblemResponse" }
       "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
       default: { $ref: "../responses.yaml#/ProblemResponse" }
 
 StaffPayrollPreviewPath:

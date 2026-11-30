@@ -251,11 +251,30 @@ VALUES ($1,$2,$3,3600,$4)`, window, retentionUser, target, digest[:]); err != ni
 	// A later cycle policy must not change the wage of a pending job.
 	current := time.Now().UTC()
 	if calendarMonthStart(current).After(month) {
+		currentMonth := calendarMonthStart(current)
+		nextMonth := currentMonth.AddDate(0, 1, 0)
 		saved, err := repository.SavePayrollPolicy(ctx, GroupRetention, PayrollTerms{
-			Amount: retainedWage + 1000, MinimumCount: 2,
-		}, userID, uuid.New(), current)
-		if err != nil || saved.ID == 0 || !saved.EffectiveMonth.Equal(calendarMonthStart(current)) {
+			Amount: 0, MinimumCount: 2,
+		}, userID, uuid.New(), current, currentMonth)
+		if err != nil || saved.ID == 0 || !saved.EffectiveMonth.Equal(currentMonth) {
 			t.Fatalf("configure current wage = %+v, %v", saved, err)
+		}
+		nextTerms := saved.PayrollTerms
+		nextTerms.Amount = retainedWage + 1000
+		scheduled, err := repository.SavePayrollPolicy(ctx, GroupRetention, nextTerms, userID, uuid.New(), current, nextMonth)
+		if err != nil || scheduled.ID == saved.ID || !scheduled.EffectiveMonth.Equal(nextMonth) {
+			t.Fatalf("configure next month's wage = %+v, %v", scheduled, err)
+		}
+		active, err := repository.PayrollPolicy(ctx, GroupRetention, currentMonth)
+		if err != nil || active.ID != saved.ID || active.Amount != 0 {
+			t.Fatalf("next month changed current pause: %+v, %v", active, err)
+		}
+		next, err := repository.PayrollPolicy(ctx, GroupRetention, nextMonth)
+		if err != nil || next.ID != scheduled.ID || next.Amount != nextTerms.Amount {
+			t.Fatalf("read next month's rule: %+v, %v", next, err)
+		}
+		if _, err := repository.SavePayrollPolicy(ctx, GroupRetention, nextTerms, userID, uuid.New(), current, month); !errors.Is(err, ErrPayrollMonthClosed) {
+			t.Fatalf("edit closed month error = %v", err)
 		}
 	}
 	recordHour(claimStart.Add(time.Hour), false)

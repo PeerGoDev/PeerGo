@@ -94,7 +94,7 @@ type monthlyRepository interface {
 	RetentionProgress(context.Context, uuid.UUID, uuid.UUID, time.Time, time.Time) (RetentionProgress, error)
 	ReseedPublications(context.Context, uuid.UUID, time.Time, time.Time, int, int) (ReseedPublications, error)
 	PayrollPolicy(context.Context, GroupKind, time.Time) (PayrollPolicy, error)
-	SavePayrollPolicy(context.Context, GroupKind, PayrollTerms, uuid.UUID, uuid.UUID, time.Time) (PayrollPolicy, error)
+	SavePayrollPolicy(context.Context, GroupKind, PayrollTerms, uuid.UUID, uuid.UUID, time.Time, time.Time) (PayrollPolicy, error)
 	PreviewPayroll(context.Context, PayrollInput, time.Time) (PayrollPreview, error)
 	PayPayroll(context.Context, PayrollInput, []byte, uuid.UUID, uuid.UUID, time.Time) (PayrollPreview, error)
 }

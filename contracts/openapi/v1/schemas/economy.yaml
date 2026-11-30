@@ -1295,6 +1295,24 @@ IssueLevelPolicyRequest:
       minLength: 10
       maxLength: 1000
 
+GrantUserMedalRequest:
+  type: object
+  additionalProperties: false
+  required: [medal_id, reason]
+  properties:
+    medal_id: { type: string, pattern: "^[1-9][0-9]{0,18}$" }
+    reason: { type: string, minLength: 10, maxLength: 500 }
+
+GrantUserMedalReceipt:
+  type: object
+  additionalProperties: false
+  required: [medal_id, user_medal_id, granted_at]
+  properties:
+    medal_id: { $ref: "#/UnsignedIntegerText" }
+    user_medal_id: { $ref: "#/UnsignedIntegerText" }
+    granted_at: { type: string, format: date-time }
+    expires_at: { type: string, format: date-time }
+
 MedalAcquisitionMethod:
   type: string
   enum: [purchase, grant, sponsor, workgroup, developer]

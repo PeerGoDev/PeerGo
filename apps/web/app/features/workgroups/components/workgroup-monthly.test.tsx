@@ -139,12 +139,26 @@ describe("WorkgroupPayrollPanel", () => {
     })
   })
 
-  it("saves the retention group's monthly amount and both thresholds", async () => {
+  it("saves next month's retention salary and thresholds separately", async () => {
     const user = userEvent.setup()
-    let policy = unconfiguredPolicy
+    const now = new Date()
+    const current = now.toISOString().slice(0, 7)
+    const next = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+    )
+      .toISOString()
+      .slice(0, 7)
+    let nextPolicy = { ...unconfiguredPolicy, effective_month: current }
     const fetchMock = vi.fn((request: Request) => {
-      if (request.method === "PUT") policy = configuredPolicy
-      return Response.json(policy)
+      if (request.method === "PUT") {
+        nextPolicy = { ...configuredPolicy, effective_month: next }
+        return Response.json(nextPolicy)
+      }
+      return Response.json(
+        new URL(request.url).searchParams.get("month") === next
+          ? nextPolicy
+          : unconfiguredPolicy
+      )
     })
     vi.stubGlobal("fetch", fetchMock)
     render(
@@ -157,6 +171,13 @@ describe("WorkgroupPayrollPanel", () => {
         />
       </QueryClientProvider>
     )
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "工资生效月份（UTC）" }),
+      next
+    )
+    expect(
+      await screen.findByText(`当前沿用 ${current} 的设置。`)
+    ).toBeVisible()
     for (const [name, value] of [
       ["统一月薪（魔力，0 为暂停）", "500000"],
       ["最低达标种数", "10"],
@@ -167,15 +188,25 @@ describe("WorkgroupPayrollPanel", () => {
       await user.type(field, value)
     }
     await user.click(screen.getByRole("button", { name: "保存工资规则" }))
-    expect(await screen.findByText("工资规则已保存。")).toBeVisible()
+    expect(await screen.findByText(`${next} 工资规则已保存。`)).toBeVisible()
     const update = fetchMock.mock.calls.find(
       ([request]) => request.method === "PUT"
     )?.[0]
     expect(update?.url).toMatch(/\/retention\/payroll\/policy$/)
     expect(await update?.json()).toEqual({
+      month: next,
       amount: 500000,
       minimum_count: 10,
       minimum_bytes: "2199023255552",
     })
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "工资生效月份（UTC）" }),
+      current
+    )
+    expect(
+      await screen.findByRole("spinbutton", {
+        name: "统一月薪（魔力，0 为暂停）",
+      })
+    ).toHaveValue(0)
   })
 })

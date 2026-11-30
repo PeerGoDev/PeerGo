@@ -11,6 +11,64 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/economy/medals"
 )
 
+func (h *Handler) GrantManagedUserMedal(ctx context.Context, request generated.GrantManagedUserMedalRequestObject) (generated.GrantManagedUserMedalResponseObject, error) {
+	badRequest := func() generated.GrantManagedUserMedal400ApplicationProblemPlusJSONResponse {
+		problem := newProblemFromContext(ctx, http.StatusBadRequest, "invalid_medal_grant", "勋章发放参数无效", "请检查用户、勋章和发放原因。")
+		return generated.GrantManagedUserMedal400ApplicationProblemPlusJSONResponse{ProblemResponseApplicationProblemPlusJSONResponse: generated.ProblemResponseApplicationProblemPlusJSONResponse(problem)}
+	}
+	if request.Body == nil {
+		return badRequest(), nil
+	}
+	session, problem, err := h.authenticateStaffWrite(ctx, request.Params.XCSRFToken)
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		if problem.Status == http.StatusUnauthorized {
+			return generated.GrantManagedUserMedal401ApplicationProblemPlusJSONResponse(*problem), nil
+		}
+		return generated.GrantManagedUserMedal403ApplicationProblemPlusJSONResponse(*problem), nil
+	}
+	medalID, err := strconv.ParseInt(request.Body.MedalId, 10, 64)
+	if err != nil || medalID < 1 {
+		return badRequest(), nil
+	}
+	receipt, err := h.medalAdministration.Grant(ctx, staffActor(session), request.Params.IdempotencyKey, request.UserId, medalID, request.Body.Reason)
+	conflict := func(code, message string) generated.GrantManagedUserMedal409ApplicationProblemPlusJSONResponse {
+		return generated.GrantManagedUserMedal409ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusConflict, code, "无法发放勋章", message))
+	}
+	switch {
+	case errors.Is(err, medals.ErrInput):
+		return badRequest(), nil
+	case errors.Is(err, authz.ErrForbidden):
+		return generated.GrantManagedUserMedal403ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusForbidden, "medal_grant_denied", "没有勋章发放权限", "当前后台身份缺少手动发放勋章的权限。")), nil
+	case errors.Is(err, medals.ErrRecipientNotFound):
+		return generated.GrantManagedUserMedal404ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusNotFound, "medal_recipient_not_found", "用户不存在", "请重新选择收件用户。")), nil
+	case errors.Is(err, medals.ErrNotFound):
+		return generated.GrantManagedUserMedal404ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusNotFound, "medal_not_found", "勋章不存在", "请刷新勋章列表后重试。")), nil
+	case errors.Is(err, medals.ErrAlreadyOwned):
+		return conflict("medal_already_owned", "该用户已经持有这枚有效勋章。"), nil
+	case errors.Is(err, medals.ErrDisabled):
+		return conflict("medals_disabled", "站点的勋章功能已关闭。"), nil
+	case errors.Is(err, medals.ErrNotGrantable):
+		return conflict("medal_not_grantable", "工作组勋章由工作组规则管理。"), nil
+	case errors.Is(err, medals.ErrOutOfStock):
+		return conflict("medal_out_of_stock", "这枚勋章的发放库存已用完。"), nil
+	case errors.Is(err, medals.ErrIdempotencyConflict):
+		return conflict("medal_grant_request_conflict", "该请求编号已用于其他勋章发放操作。"), nil
+	case err != nil:
+		return nil, err
+	}
+	return generated.GrantManagedUserMedal201JSONResponse{
+		MedalId: strconv.FormatInt(receipt.MedalID, 10), UserMedalId: strconv.FormatInt(receipt.UserMedalID, 10),
+		GrantedAt: receipt.GrantedAt, ExpiresAt: receipt.ExpiresAt,
+	}, nil
+}
+
 func (h *Handler) ListMedalDefinitions(ctx context.Context, _ generated.ListMedalDefinitionsRequestObject) (generated.ListMedalDefinitionsResponseObject, error) {
 	session, problem, err := h.authenticateStaffRead(ctx)
 	if err != nil {

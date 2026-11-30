@@ -214,7 +214,7 @@ func (h *Handler) SaveStaffWorkgroupPayrollPolicy(ctx context.Context, request g
 	if err != nil {
 		return generated.SaveStaffWorkgroupPayrollPolicydefaultApplicationProblemPlusJSONResponse{Body: invalidWorkgroupMonthlyInput(ctx), StatusCode: http.StatusBadRequest}, nil
 	}
-	policy, err := h.workgroups.SaveStaffPayrollPolicy(ctx, staffActor(session), workgroups.GroupKind(request.GroupKind), workgroups.PayrollTerms{
+	policy, err := h.workgroups.SaveStaffPayrollPolicy(ctx, staffActor(session), workgroups.GroupKind(request.GroupKind), workgroupMonthText(request.Body.Month), workgroups.PayrollTerms{
 		Amount: request.Body.Amount, MinimumCount: int64(request.Body.MinimumCount), MinimumBytes: size,
 		RetentionHours: valueOrDefault(request.Body.RetentionHours, 0), RetentionSlots: valueOrDefault(request.Body.RetentionSlots, 0),
 		RetentionFirstID: valueOrDefault(request.Body.RetentionFirstId, 0), RetentionLastID: valueOrDefault(request.Body.RetentionLastId, 0),
@@ -336,6 +336,8 @@ func workgroupMonthlyProblem(ctx context.Context, err error) *generated.Problem 
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_automatic", "该月使用自动发放", "后台会在贡献和证据满足统一月薪规则后发放。"))
 	case errors.Is(err, workgroups.ErrPayrollPolicyPaused):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_paused", "该月工资已暂停", "请查看工作组对应月份的统一月薪规则。"))
+	case errors.Is(err, workgroups.ErrPayrollMonthClosed):
+		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_month_closed", "工资月份已结束", "请刷新页面并选择本月或下月。"))
 	case errors.Is(err, workgroups.ErrPayrollNotEligible), errors.Is(err, workgroups.ErrPayrollPreviewChanged):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_preview_changed", "当前无法发放工资", "请重新预览，核对贡献、应发金额和证据状态。"))
 	default:

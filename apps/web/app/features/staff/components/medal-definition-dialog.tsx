@@ -1,7 +1,13 @@
 import * as React from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { CircleAlertIcon, MedalIcon, ShieldCheckIcon } from "lucide-react"
 
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert"
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "~/components/ui/alert"
 import { Button } from "~/components/ui/button"
 import {
   Dialog,
@@ -37,12 +43,14 @@ import { Textarea } from "~/components/ui/textarea"
 import {
   type MedalDefinition,
   type MedalDefinitionWriteRequest,
+  fetchMedalDefinitionOverview,
+  medalAdministrationKeys,
   useCreateMedalDefinition,
   useUpdateMedalDefinition,
   useUploadMedalArtwork,
 } from "~/features/staff/api/medal-administration.queries"
 import type { components } from "~/generated/api"
-import { requestErrorDescription } from "~/shared/api/problem"
+import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
 
 type AcquisitionMethod = components["schemas"]["MedalAcquisitionMethod"]
 type RewardCycle = NonNullable<MedalDefinitionWriteRequest["reward_cycle"]>
@@ -90,6 +98,36 @@ type MedalDraft = {
   reason: string
 }
 
+const medalFieldLabels: Record<keyof MedalDraft, string> = {
+  name: "勋章名称",
+  description: "说明",
+  imageLargePath: "大图地址",
+  imageSmallPath: "小图地址",
+  acquisitionMethod: "获取方式",
+  price: "价格（魔力值）",
+  durationDays: "有效期（天）",
+  displayOnPage: "在勋章页面显示",
+  priority: "显示顺序",
+  uploadBonusPercent: "上传加成（%）",
+  downloadDiscountPercent: "下载减免（%）",
+  magicBonusPercent: "做种魔力加成（%）",
+  inviteBonus: "邀请奖励",
+  poolEligible: "允许进入奖池",
+  periodicRewardMagic: "周期魔力值",
+  rewardCycle: "发放周期",
+  inventory: "库存",
+  saleBeginAt: "开售时间",
+  saleEndAt: "停售时间",
+  reason: "修改说明",
+}
+const medalFields = Object.keys(medalFieldLabels) as (keyof MedalDraft)[]
+
+type MedalEditor = {
+  base?: MedalDefinition
+  draft: MedalDraft
+  reloadedFrom?: MedalDraft
+}
+
 export function MedalDefinitionDialog({
   open,
   onOpenChange,
@@ -101,40 +139,73 @@ export function MedalDefinitionDialog({
   medal?: MedalDefinition
   csrfToken: string
 }) {
-  const [draft, setDraft] = React.useState<MedalDraft>(() => toDraft(medal))
+  const queryClient = useQueryClient()
+  const [{ base, draft, reloadedFrom }, setEditor] =
+    React.useState<MedalEditor>(() => ({ base: medal, draft: toDraft(medal) }))
   const createMutation = useCreateMedalDefinition()
   const updateMutation = useUpdateMedalDefinition()
   const artworkMutation = useUploadMedalArtwork()
-  const mutation = medal ? updateMutation : createMutation
-  const busy = mutation.isPending || artworkMutation.isPending
+  const reloadMutation = useMutation({
+    mutationFn: async (oldMedal: MedalDefinition) => {
+      const overview = await fetchMedalDefinitionOverview()
+      const latest = overview.items.find((item) => item.id === oldMedal.id)
+      if (!latest || latest.version <= oldMedal.version) {
+        throw new Error(
+          latest ? "尚未读到更新的版本，请重试。" : "最新列表中找不到这枚勋章。"
+        )
+      }
+      return { latest, overview }
+    },
+    onSuccess: ({ latest, overview }, oldMedal) => {
+      const previous = toDraft(oldMedal)
+      setEditor((current) => ({
+        base: latest,
+        draft: mergeMedalDraft(previous, current.draft, toDraft(latest)),
+        reloadedFrom: previous,
+      }))
+      updateMutation.reset()
+      queryClient.setQueryData(medalAdministrationKeys.overview(), overview)
+    },
+  })
+  const mutation = base ? updateMutation : createMutation
+  const versionConflict =
+    updateMutation.error instanceof ApiProblemError &&
+    updateMutation.error.status === 409 &&
+    updateMutation.error.code === "medal_version_conflict"
+  const busy =
+    mutation.isPending || artworkMutation.isPending || reloadMutation.isPending
   const validation = validateDraft(draft)
 
   React.useEffect(() => {
     if (!open) return
-    setDraft(toDraft(medal))
+    setEditor({ base: medal, draft: toDraft(medal) })
     createMutation.reset()
     updateMutation.reset()
     artworkMutation.reset()
+    reloadMutation.reset()
   }, [open, medal])
 
   function update<Key extends keyof MedalDraft>(
     key: Key,
     value: MedalDraft[Key]
   ) {
-    setDraft((current) => ({ ...current, [key]: value }))
+    setEditor((current) => ({
+      ...current,
+      draft: { ...current.draft, [key]: value },
+    }))
     createMutation.reset()
-    updateMutation.reset()
+    if (!versionConflict) updateMutation.reset()
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!validation.body || busy) return
+    if (!validation.body || busy || versionConflict) return
     try {
-      if (medal) {
+      if (base) {
         await updateMutation.mutateAsync({
           csrfToken,
-          medalId: Number(medal.id),
-          body: { ...validation.body, expected_version: medal.version },
+          medalId: Number(base.id),
+          body: { ...validation.body, expected_version: base.version },
         })
       } else {
         await createMutation.mutateAsync({
@@ -156,7 +227,7 @@ export function MedalDefinitionDialog({
       const { path } = await artworkMutation.mutateAsync({
         csrfToken,
         file,
-        mode: medal ? "update" : "create",
+        mode: base ? "update" : "create",
       })
       update(field, path)
     } catch {
@@ -175,7 +246,7 @@ export function MedalDefinitionDialog({
         <form onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>
-              {medal ? "编辑「" + medal.name + "」" : "新增勋章"}
+              {base ? "编辑「" + base.name + "」" : "新增勋章"}
             </DialogTitle>
             <DialogDescription>
               设置勋章图片、获取方式和实际权益。保存会新增修订记录，不改写用户历史账目。
@@ -192,8 +263,39 @@ export function MedalDefinitionDialog({
                     mutation.error,
                     "请重新载入列表，并检查图片地址、权益范围和修改说明。"
                   )}
+                  {versionConflict ? (
+                    <div>重新载入会保留你改过的内容和已上传的图片。</div>
+                  ) : null}
+                  {reloadMutation.isError ? (
+                    <div className="mt-2">
+                      {requestErrorDescription(
+                        reloadMutation.error,
+                        reloadMutation.error.message
+                      )}
+                    </div>
+                  ) : null}
                 </AlertDescription>
+                {base && versionConflict ? (
+                  <AlertAction>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => reloadMutation.mutate(base)}
+                    >
+                      {reloadMutation.isPending ? "正在重新载入…" : "重新载入"}
+                    </Button>
+                  </AlertAction>
+                ) : null}
               </Alert>
+            ) : null}
+            {base && reloadedFrom && !versionConflict ? (
+              <ReloadedMedalSettings
+                medal={base}
+                previous={reloadedFrom}
+                draft={draft}
+              />
             ) : null}
 
             <FieldSet>
@@ -442,15 +544,15 @@ export function MedalDefinitionDialog({
                   </Select>
                 </Field>
               </div>
-              {medal &&
-              (BigInt(medal.conditions_count) > 0n ||
-                BigInt(medal.privileges_count) > 0n) ? (
+              {base &&
+              (BigInt(base.conditions_count) > 0n ||
+                BigInt(base.privileges_count) > 0n) ? (
                 <Alert>
                   <ShieldCheckIcon />
                   <AlertTitle>已迁移的资格与权限会继续保留</AlertTitle>
                   <AlertDescription>
-                    当前包含 {medal.conditions_count} 条资格条件和{" "}
-                    {medal.privileges_count}{" "}
+                    当前包含 {base.conditions_count} 条资格条件和{" "}
+                    {base.privileges_count}{" "}
                     条权限定义；本表单不会清空这些旧站规则。
                   </AlertDescription>
                 </Alert>
@@ -491,15 +593,94 @@ export function MedalDefinitionDialog({
             >
               取消
             </Button>
-            <Button type="submit" disabled={!validation.body || busy}>
+            <Button
+              type="submit"
+              disabled={!validation.body || busy || versionConflict}
+            >
               {mutation.isPending ? <Spinner data-icon="inline-start" /> : null}
-              {medal ? "保存修改" : "创建勋章"}
+              {base ? "保存修改" : "创建勋章"}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   )
+}
+
+function mergeMedalDraft(
+  previous: MedalDraft,
+  draft: MedalDraft,
+  latest: MedalDraft
+): MedalDraft {
+  const edits = medalFields
+    .filter((field) => draft[field] !== previous[field])
+    .map((field) => [field, draft[field]])
+  return { ...latest, ...Object.fromEntries(edits) }
+}
+
+function ReloadedMedalSettings({
+  medal,
+  previous,
+  draft,
+}: {
+  medal: MedalDefinition
+  previous: MedalDraft
+  draft: MedalDraft
+}) {
+  const latest = toDraft(medal)
+  const conflicts = medalFields.filter(
+    (field) =>
+      latest[field] !== previous[field] && draft[field] !== latest[field]
+  )
+  return (
+    <Alert role="status">
+      <ShieldCheckIcon />
+      <AlertTitle>已重新载入第 {medal.version} 版</AlertTitle>
+      <AlertDescription>
+        你的修改已保留，其余字段已载入最新设置。请核对后保存。
+      </AlertDescription>
+      {conflicts.length ? (
+        <div className="mt-2 grid gap-2">
+          <h3 className="font-medium">双方都改过的字段</h3>
+          <ul className="grid gap-2">
+            {conflicts.map((field) => (
+              <li key={field} className="rounded-md border bg-muted/20 p-2">
+                <span className="font-medium">{medalFieldLabels[field]}</span>
+                <dl className="mt-1 grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      后台最新值
+                    </dt>
+                    <dd className="break-all whitespace-pre-wrap">
+                      {medalDraftValue(latest, field)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">你的草稿</dt>
+                    <dd className="break-all whitespace-pre-wrap">
+                      {medalDraftValue(draft, field)}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Alert>
+  )
+}
+
+function medalDraftValue(draft: MedalDraft, field: keyof MedalDraft) {
+  if (field === "acquisitionMethod") {
+    return acquisitionItems.find((item) => item.value === draft[field])?.label
+  }
+  if (field === "rewardCycle") {
+    return rewardCycleItems.find((item) => item.value === draft[field])?.label
+  }
+  const value = draft[field]
+  if (typeof value === "boolean") return value ? "开启" : "关闭"
+  return value || (field === "inventory" ? "不限量" : "未设置")
 }
 
 function ImagePathField({

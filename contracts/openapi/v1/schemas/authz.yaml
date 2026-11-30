@@ -39,6 +39,7 @@ CapabilityAction:
     - economy.magicstore.manage.read
     - economy.magicstore.update
     - economy.medal.create
+    - economy.medal.grant
     - economy.medal.manage.read
     - economy.medal.purchase.self
     - economy.medal.read.self

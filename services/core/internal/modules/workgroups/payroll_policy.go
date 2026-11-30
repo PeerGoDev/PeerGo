@@ -14,6 +14,7 @@ import (
 var (
 	ErrPayrollAutomatic    = errors.New("workgroup payroll is configured for automatic settlement")
 	ErrPayrollPolicyPaused = errors.New("workgroup payroll is paused for this month")
+	ErrPayrollMonthClosed  = errors.New("workgroup payroll month is already closed")
 	ErrRetentionSlotsInUse = errors.New("active retention selections exceed the requested slot limit")
 )
 
@@ -89,7 +90,7 @@ func applyRetentionTerms(ctx context.Context, q workgroupQuerier, month time.Tim
 
 func (service *Service) StaffPayrollPolicy(ctx context.Context, actor authz.StaffActor, group GroupKind, period string) (PayrollPolicy, error) {
 	now := canonicalTime(service.now())
-	month, err := parseWorkgroupMonth(period, now)
+	month, err := parsePayrollPolicyMonth(period, now)
 	if err != nil || !validGroupKind(group) {
 		return PayrollPolicy{}, ErrInput
 	}
@@ -99,16 +100,31 @@ func (service *Service) StaffPayrollPolicy(ctx context.Context, actor authz.Staf
 	return service.repository.PayrollPolicy(ctx, group, month)
 }
 
-func (service *Service) SaveStaffPayrollPolicy(ctx context.Context, actor authz.StaffActor, group GroupKind, terms PayrollTerms) (PayrollPolicy, error) {
+func (service *Service) SaveStaffPayrollPolicy(ctx context.Context, actor authz.StaffActor, group GroupKind, period string, terms PayrollTerms) (PayrollPolicy, error) {
 	if !validPayrollTerms(group, terms) {
 		return PayrollPolicy{}, ErrInput
 	}
 	now := canonicalTime(service.now())
+	month, err := parsePayrollPolicyMonth(period, now)
+	if err != nil {
+		return PayrollPolicy{}, err
+	}
+	if month.Before(calendarMonthStart(now)) {
+		return PayrollPolicy{}, ErrPayrollMonthClosed
+	}
 	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionWorkgroupPayrollIssue, authz.SiteScope(), now, "workgroup-payroll-policy")
 	if err != nil {
 		return PayrollPolicy{}, err
 	}
-	return service.repository.SavePayrollPolicy(ctx, group, terms, actor.Subject.ID, decision.ID, now)
+	return service.repository.SavePayrollPolicy(ctx, group, terms, actor.Subject.ID, decision.ID, now, month)
+}
+
+func parsePayrollPolicyMonth(period string, now time.Time) (time.Time, error) {
+	current := calendarMonthStart(now)
+	if period == "" {
+		return current, nil
+	}
+	return parseWorkgroupMonth(period, current.AddDate(0, 1, 0))
 }
 
 func (repository *PostgresRepository) PayrollPolicy(ctx context.Context, group GroupKind, month time.Time) (PayrollPolicy, error) {
@@ -134,8 +150,8 @@ LIMIT 1`, group, month).Scan(&policy.ID, &policy.EffectiveMonth, &policy.Amount,
 	return policy, err
 }
 
-func (repository *PostgresRepository) SavePayrollPolicy(ctx context.Context, group GroupKind, terms PayrollTerms, actorID, decisionID uuid.UUID, now time.Time) (PayrollPolicy, error) {
-	policy := PayrollPolicy{Group: group, EffectiveMonth: calendarMonthStart(now), PayrollTerms: terms,
+func (repository *PostgresRepository) SavePayrollPolicy(ctx context.Context, group GroupKind, terms PayrollTerms, actorID, decisionID uuid.UUID, now, month time.Time) (PayrollPolicy, error) {
+	policy := PayrollPolicy{Group: group, EffectiveMonth: month, PayrollTerms: terms,
 		ConfiguredBy: actorID, DecisionID: decisionID}
 	tx, err := repository.pool.Begin(ctx)
 	if err != nil {
@@ -171,7 +187,7 @@ WHERE held_until IS NULL OR held_until > $1 GROUP BY torrent_id HAVING count(DIS
 			}
 		}
 	}
-	if current.ID > 0 && current.PayrollTerms == terms {
+	if current.ID > 0 && current.EffectiveMonth.Equal(month) && current.PayrollTerms == terms {
 		return current, tx.Commit(ctx)
 	}
 	err = tx.QueryRow(ctx, `
@@ -180,11 +196,15 @@ INSERT INTO workgroups.payroll_policies (
     retention_hours, retention_slots, retention_first_id, retention_last_id
 )
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
-WHERE date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $2::timestamptz
+FROM (SELECT date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AS month_start) AS boundary
+WHERE $2::timestamptz IN (
+    boundary.month_start AT TIME ZONE 'UTC',
+    (boundary.month_start + interval '1 month') AT TIME ZONE 'UTC'
+)
 RETURNING id`, group, policy.EffectiveMonth, terms.Amount, terms.MinimumCount, terms.MinimumBytes,
 		actorID, decisionID, now, terms.RetentionHours, terms.RetentionSlots, terms.RetentionFirstID, terms.RetentionLastID).Scan(&policy.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return PayrollPolicy{}, ErrInput
+		return PayrollPolicy{}, ErrPayrollMonthClosed
 	}
 	if err != nil {
 		return PayrollPolicy{}, err

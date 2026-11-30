@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router"
 import {
   ActivityIcon,
+  AwardIcon,
   CircleAlertIcon,
   Clock3Icon,
   CrownIcon,
@@ -41,6 +42,7 @@ import {
 import { AccountRestrictionControls } from "~/features/staff/components/account-restriction-controls"
 import { ManagedUserAccountActions } from "~/features/staff/components/managed-user-account-actions"
 import { ManagedUserDataAdjustment } from "~/features/staff/components/managed-user-data-adjustment"
+import { ManagedUserMedalGrant } from "~/features/staff/components/managed-user-medal-grant"
 import { ManagedUserNetworkHistoryCard } from "~/features/staff/components/managed-user-network-history-card"
 import { ManagedUserStateBadges } from "~/features/staff/components/managed-user-table"
 import { ManualDownloadRestrictionControls } from "~/features/staff/components/manual-download-restriction-controls"
@@ -65,6 +67,7 @@ export function ManagedUserDialog({
   canDownloadRestrict,
   canDownloadRevoke,
   canManageVIP,
+  canGrantMedal,
   canAssignAssessment,
   canAdjustData,
   canReadNetworkHistory,
@@ -79,6 +82,7 @@ export function ManagedUserDialog({
   canDownloadRestrict: boolean
   canDownloadRevoke: boolean
   canManageVIP: boolean
+  canGrantMedal: boolean
   canAssignAssessment: boolean
   canAdjustData: boolean
   canReadNetworkHistory: boolean
@@ -168,6 +172,12 @@ export function ManagedUserDialog({
                     <CrownIcon />
                     VIP 与考核
                   </TabsTrigger>
+                  {canGrantMedal ? (
+                    <TabsTrigger value="medals">
+                      <AwardIcon />
+                      勋章
+                    </TabsTrigger>
+                  ) : null}
                   <TabsTrigger value="restrictions">
                     <ShieldAlertIcon />
                     访问限制
@@ -232,6 +242,17 @@ export function ManagedUserDialog({
                     </div>
                   ) : null}
                 </TabsContent>
+
+                {canGrantMedal ? (
+                  <TabsContent value="medals">
+                    {activeTab === "medals" ? (
+                      <ManagedUserMedalGrant
+                        userId={detail.data.id}
+                        csrfToken={csrfToken}
+                      />
+                    ) : null}
+                  </TabsContent>
+                ) : null}
 
                 <TabsContent value="restrictions">
                   {activeTab === "restrictions" ? (

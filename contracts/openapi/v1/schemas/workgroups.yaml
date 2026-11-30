@@ -126,6 +126,9 @@ SaveWorkgroupPayrollPolicyRequest:
   additionalProperties: false
   required: [amount, minimum_count, minimum_bytes]
   properties:
+    month:
+      $ref: "#/WorkgroupMonth"
+      description: 本月或下一个 UTC 自然月。省略时保存本月规则。
     amount: {"type":"integer","format":"int64","minimum":0,"maximum":1000000}
     minimum_count: {"type":"integer","minimum":0,"maximum":100000}
     minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}

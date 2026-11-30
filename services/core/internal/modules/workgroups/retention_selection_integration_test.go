@@ -185,4 +185,16 @@ VALUES ('retention',$1,$2,$3)`, month, memberships[earned], nextMonth)
 	if err != nil || len(progress.Items) != 1 || progress.QualifiedCount != 0 || progress.Items[0].ActiveSeconds != 0 {
 		t.Fatalf("next month progress = %+v, error = %v", progress, err)
 	}
+
+	// One choice already carries forward. A lower future limit reserves that
+	// seat while the current month's payroll still has a two-seat rule.
+	exec(`INSERT INTO workgroups.payroll_policies
+(group_kind,effective_month,amount,minimum_count,minimum_bytes,configured_by,authorization_decision_id,configured_at,retention_hours,retention_slots)
+VALUES ('retention',$1,0,1,4096,$2,$3,$4,1,1)`, nextMonth.AddDate(0, 1, 0), users[0], uuid.New(), nextMonth)
+	if item := listItem(early, nextMonth); item.Available || item.Remaining != 0 {
+		t.Fatalf("next month reservation left a seat available: %+v", item)
+	}
+	if err := repository.ChangeRetentionChoice(ctx, users[early], torrentID, 0, uuid.New(), nextMonth); !errors.Is(err, ErrRetentionSeatsFull) {
+		t.Fatalf("reservation allowed an extra claim: %v", err)
+	}
 }

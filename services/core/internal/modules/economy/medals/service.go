@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/peergo/peergo/services/core/internal/contracts/objectstorage"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
 )
@@ -23,6 +25,7 @@ type Repository interface {
 	UpdateSettings(context.Context, UpdateSettingsCommand) (Settings, error)
 	Create(context.Context, CreateCommand) (Definition, error)
 	Update(context.Context, UpdateCommand) (Definition, error)
+	Grant(context.Context, GrantCommand) (GrantReceipt, error)
 }
 
 func (service *Service) UpdateSettings(ctx context.Context, actor authz.StaffActor, input SettingsInput) (Settings, error) {
@@ -94,6 +97,24 @@ func (service *Service) Update(ctx context.Context, actor authz.StaffActor, id, 
 	}
 	return service.repository.Update(ctx, UpdateCommand{
 		ID: id, DefinitionInput: normalized, ExpectedVersion: expectedVersion,
+		ActorID: actor.Subject.ID, OccurredAt: now, Authorization: decision,
+	})
+}
+
+func (service *Service) Grant(ctx context.Context, actor authz.StaffActor, requestID, userID uuid.UUID, medalID int64, reason string) (GrantReceipt, error) {
+	reason = strings.TrimSpace(reason)
+	if requestID == uuid.Nil || userID == uuid.Nil || medalID < 1 ||
+		!utf8.ValidString(reason) || utf8.RuneCountInString(reason) < minimumReasonRunes ||
+		utf8.RuneCountInString(reason) > maximumReasonRunes {
+		return GrantReceipt{}, ErrInput
+	}
+	now := service.now().UTC().Truncate(time.Microsecond)
+	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomyMedalGrant, authz.SiteScope(), now, "economy-medal-grant")
+	if err != nil {
+		return GrantReceipt{}, err
+	}
+	return service.repository.Grant(ctx, GrantCommand{
+		RequestID: requestID, UserID: userID, MedalID: medalID, Reason: reason,
 		ActorID: actor.Subject.ID, OccurredAt: now, Authorization: decision,
 	})
 }

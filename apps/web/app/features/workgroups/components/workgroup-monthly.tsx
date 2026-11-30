@@ -67,6 +67,12 @@ const retentionVolume = (value: string) => {
     : formatBytes(value)
 }
 const currentMonth = () => new Date().toISOString().slice(0, 7)
+const nextMonth = () => {
+  const now = new Date()
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+    .toISOString()
+    .slice(0, 7)
+}
 const previousMonth = () => {
   const now = new Date()
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
@@ -621,7 +627,10 @@ export function WorkgroupPayrollSettings({
   canPay: boolean
 }) {
   const client = useQueryClient()
-  const options = payrollPolicyQueryOptions(userKey, group, currentMonth())
+  const [month, setMonth] = useState(currentMonth)
+  const current = currentMonth()
+  const next = nextMonth()
+  const options = payrollPolicyQueryOptions(userKey, group, month)
   const policy = useQuery(options)
   const mutation = useMutation({
     mutationFn: async (body: PayrollPolicyInput) =>
@@ -637,8 +646,12 @@ export function WorkgroupPayrollSettings({
           }
         )
       ),
-    onSuccess: async (saved) => {
-      client.setQueryData(options.queryKey, saved)
+    onSuccess: async (saved, submitted) => {
+      client.setQueryData(
+        payrollPolicyQueryOptions(userKey, group, submitted.month ?? month)
+          .queryKey,
+        saved
+      )
       await client.invalidateQueries({
         queryKey: payrollPolicyKey(userKey, group),
       })
@@ -651,10 +664,26 @@ export function WorkgroupPayrollSettings({
       <CardHeader>
         <CardTitle>自动结算工资</CardTitle>
         <CardDescription>
-          按 UTC 自然月结算。从本月起按统一月薪发放，待审核或缺证时自动重查。
+          按 UTC 自然月结算。本月与下月可以分别配置，待审核或缺证时自动重查。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          工资生效月份（UTC）
+          <select
+            className="h-(--control-h) rounded-lg border border-input bg-card px-3 text-sm"
+            value={month}
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              setMonth(event.target.value)
+              mutation.reset()
+            }}
+          >
+            {month < current ? <option value={month}>{month}</option> : null}
+            <option value={current}>本月 · {current}</option>
+            <option value={next}>下月 · {next}</option>
+          </select>
+        </label>
         <ErrorMessage error={policy.error ?? mutation.error} />
         {policy.isPending ? (
           <p role="status" className="text-sm">
@@ -674,10 +703,10 @@ export function WorkgroupPayrollSettings({
           <>
             <p className="text-sm">
               {terms.amount > 0
-                ? `${terms.effective_month} 起每人每月 ${formatInteger(terms.amount)} 魔力`
+                ? `${month} 每人月薪 ${formatInteger(terms.amount)} 魔力`
                 : terms.effective_month
-                  ? "自动发放已暂停"
-                  : "尚未设置统一月薪"}
+                  ? `${month} 自动发放已暂停`
+                  : `${month} 尚未设置统一月薪`}
               {group === "retention" &&
               (terms.amount > 0 || terms.self_selected)
                 ? ` · 至少 ${formatInteger(terms.minimum_count)} 个达标种子，合计 ${retentionVolume(terms.minimum_bytes)}`
@@ -686,9 +715,14 @@ export function WorkgroupPayrollSettings({
                 ? ` · 每种 ${terms.retention_hours} 小时，${terms.retention_slots} 个名额`
                 : null}
             </p>
-            {canPay ? (
+            {terms.effective_month && terms.effective_month !== month ? (
+              <p className="text-sm text-muted-foreground">
+                当前沿用 {terms.effective_month} 的设置。
+              </p>
+            ) : null}
+            {canPay && month >= current ? (
               <form
-                key={JSON.stringify(terms)}
+                key={`${month}:${JSON.stringify(terms)}`}
                 className="flex flex-wrap items-end gap-3"
                 onSubmit={(event) => {
                   event.preventDefault()
@@ -696,6 +730,7 @@ export function WorkgroupPayrollSettings({
                   const minimumGiB = Number(form.get("minimum_gib"))
                   const lowerGiB = BigInt(terms.minimum_bytes) / bytesPerGiB
                   mutation.mutate({
+                    month,
                     amount: Number(form.get("amount")),
                     minimum_count: Number(form.get("minimum_count")),
                     minimum_bytes:
@@ -816,7 +851,7 @@ export function WorkgroupPayrollSettings({
             ) : null}
             {mutation.isSuccess ? (
               <p role="status" className="text-sm">
-                工资规则已保存。
+                {month} 工资规则已保存。
               </p>
             ) : null}
           </>

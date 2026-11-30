@@ -18,13 +18,16 @@ var (
 	ErrSettingsConflict    = errors.New("medal settings version changed")
 	ErrDisabled            = errors.New("medal system is disabled")
 	ErrNotPurchasable      = errors.New("medal is not available for purchase")
+	ErrNotGrantable        = errors.New("medal is not available for manual grant")
+	ErrOutOfStock          = errors.New("medal inventory is exhausted")
+	ErrRecipientNotFound   = errors.New("medal recipient was not found")
 	ErrAlreadyOwned        = errors.New("medal is already owned")
 	ErrWearLimit           = errors.New("medal wear limit reached")
 	ErrWorkgroupManaged    = errors.New("workgroup medal is automatically active")
 	ErrExpired             = errors.New("medal holding expired")
 	ErrNoChange            = errors.New("medal state did not change")
 	ErrInsufficientMagic   = errors.New("magic balance is insufficient")
-	ErrIdempotencyConflict = errors.New("medal purchase idempotency key was reused")
+	ErrIdempotencyConflict = errors.New("medal idempotency key was reused")
 )
 
 type AcquisitionMethod string
@@ -147,6 +150,23 @@ type UpdateCommand struct {
 	ActorID         uuid.UUID
 	OccurredAt      time.Time
 	Authorization   authz.Decision
+}
+
+type GrantCommand struct {
+	RequestID     uuid.UUID
+	UserID        uuid.UUID
+	MedalID       int64
+	Reason        string
+	ActorID       uuid.UUID
+	OccurredAt    time.Time
+	Authorization authz.Decision
+}
+
+type GrantReceipt struct {
+	MedalID     int64
+	UserMedalID int64
+	GrantedAt   time.Time
+	ExpiresAt   *time.Time
 }
 
 type BenefitSummary struct {
