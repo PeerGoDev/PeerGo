@@ -1318,6 +1318,17 @@ PendingTorrentReviewPage:
       minimum: 0
       maximum: 9007199254740991
 
+SimilarTorrentReviewRelease:
+  type: object
+  additionalProperties: false
+  required: [id, title, reasons]
+  properties:
+    id: { type: integer, format: int64, minimum: 1 }
+    title: { type: string }
+    reasons:
+      type: array
+      items: { type: string, enum: [title, release_group, screenshot, size, resolution] }
+
 MyTorrentReviewAssignment:
   allOf:
     - $ref: "#/PendingTorrentReview"
@@ -1336,6 +1347,10 @@ MyTorrentReviewAssignment:
         maximum_votes:
           type: integer
           enum: [4]
+        similar_releases:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/SimilarTorrentReviewRelease" }
 
 MyTorrentReviewAssignmentPage:
   type: object

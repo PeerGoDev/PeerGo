@@ -186,9 +186,55 @@ WorkgroupPayrollPreview:
     qualified_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
     pending_count: {"type":"integer","minimum":0}
     missing_hours: {"type":"integer","minimum":0}
+    review_quality: { $ref: "#/WorkgroupReviewPayrollQuality" }
     paid_at: {"type":"string","format":"date-time"}
     transaction_id: {"type":"string","format":"uuid"}
     preview_digest: {"type":"string"}
+
+WorkgroupReviewPayrollQuality:
+  type: object
+  additionalProperties: false
+  required: [required_percent, correct, evaluated, pending, unverifiable, bonus_votes, bonus_amount]
+  properties:
+    required_percent: { type: integer, minimum: 1, maximum: 100 }
+    correct: { type: integer, minimum: 0 }
+    evaluated: { type: integer, minimum: 0 }
+    pending: { type: integer, minimum: 0 }
+    unverifiable: { type: integer, minimum: 0 }
+    bonus_votes: { type: integer, format: int64, minimum: 0, maximum: 50 }
+    bonus_amount: { type: integer, format: int64, minimum: 0 }
+
+WorkgroupReviewPayrollAudit:
+  type: object
+  additionalProperties: false
+  required: [round_id, torrent_id, title, state, voted_at, vote, can_record, has_original]
+  properties:
+    round_id: { type: string, format: uuid }
+    torrent_id: { type: integer, format: int64, minimum: 1 }
+    title: { type: string }
+    state: { type: string }
+    voted_at: { type: string, format: date-time }
+    vote: { type: string }
+    verdict: { type: string }
+    reason: { type: string }
+    can_record: { type: boolean }
+    has_original: { type: boolean }
+
+WorkgroupReviewPayrollAuditPage:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items: { type: array, items: { $ref: "#/WorkgroupReviewPayrollAudit" } }
+
+SaveWorkgroupReviewPayrollAuditRequest:
+  type: object
+  additionalProperties: false
+  required: [round_id, verdict, reason]
+  properties:
+    round_id: { type: string, format: uuid }
+    verdict: { type: string, enum: [approve, reject, unverifiable] }
+    reason: { type: string, minLength: 10, maxLength: 1000 }
 
 WorkgroupKind:
   type: string
@@ -382,6 +428,8 @@ WorkgroupContributionPolicyRevision:
     created_at: { type: string, format: date-time }
     timeline_state: { type: string, enum: [active, scheduled] }
     replayed: { type: boolean }
+    review_accuracy_percent: { type: integer, minimum: 0, maximum: 100 }
+    review_bonus_per_vote: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
 
 WorkgroupContributionPolicyPage:
   type: object
@@ -879,6 +927,8 @@ IssueWorkgroupContributionPolicyRequest:
       { type: integer, format: int64, minimum: 1, maximum: 3153600000 }
     effective_from: { type: string, format: date-time }
     reason: { type: string, minLength: 10, maxLength: 1000 }
+    review_accuracy_percent: { type: integer, minimum: 0, maximum: 100 }
+    review_bonus_per_vote: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
 
 IssueWorkgroupContributionReminderRequest:
   type: object

@@ -41,6 +41,7 @@ import {
   type ReviewedTorrentReview,
 } from "~/features/review/api/torrent-review-voting.queries"
 import { ReviewCenterNavigation } from "~/features/torrent/components/review-center-navigation"
+import { SimilarTorrentReleases } from "~/features/review/components/similar-torrent-releases"
 import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
 import { PageHeader, PageLayout } from "~/shared/components/page-layout"
 import { formatBytes } from "~/shared/formatters/bytes"
@@ -238,6 +239,11 @@ function ReviewAssignmentCard({
                 已投 {torrent.votes_cast}/{torrent.maximum_votes} 票
               </span>
             </div>
+            {torrent.similar_releases?.length ? (
+              <div className="mt-3">
+                <SimilarTorrentReleases items={torrent.similar_releases} />
+              </div>
+            ) : null}
           </div>
           <Button
             nativeButton={false}

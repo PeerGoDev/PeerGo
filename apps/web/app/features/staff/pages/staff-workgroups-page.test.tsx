@@ -22,6 +22,7 @@ describe("StaffWorkgroupsPage", () => {
     const queryClient = createStaffPageQueryClient([
       "workgroup.manage.read",
       "workgroup.contribution.policy.issue",
+      "workgroup.payroll.issue",
       "workgroup.task.publish",
       "workgroup.task.review",
     ])
@@ -196,6 +197,13 @@ describe("StaffWorkgroupsPage", () => {
     expect(
       screen.getByRole("dialog", { name: "设置种审组后续贡献目标" })
     ).toBeVisible()
+    expect(screen.getByLabelText("最低准确率（%，选填）")).toBeVisible()
+    await user.type(
+      screen.getByLabelText("达标后每超一票奖励（魔力，选填）"),
+      "500"
+    )
+    expect(screen.getByText("请同时设置最低准确率。")).toBeVisible()
+    expect(screen.getByRole("button", { name: "确认设置" })).toBeDisabled()
     expect(screen.getByLabelText("生效月份")).toHaveValue("2026-09")
 
     await user.keyboard("{Escape}")

@@ -451,10 +451,17 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 		}
 		return generated.IssueAdminWorkgroupContributionPolicy403ApplicationProblemPlusJSONResponse(*problem), nil
 	}
+	var reviewPayroll *workgroups.ReviewPayrollTerms
+	if request.Body.ReviewAccuracyPercent != nil || request.Body.ReviewBonusPerVote != nil {
+		reviewPayroll = &workgroups.ReviewPayrollTerms{
+			AccuracyPercent: valueOrDefault(request.Body.ReviewAccuracyPercent, 0),
+			BonusPerVote:    valueOrDefault(request.Body.ReviewBonusPerVote, 0),
+		}
+	}
 	policy, err := h.workgroups.IssueContributionPolicy(
 		ctx, staffActor(session), request.Params.IdempotencyKey,
 		workgroups.GroupKind(request.GroupKind), request.Body.TargetValue,
-		request.Body.EffectiveFrom, request.Body.Reason,
+		request.Body.EffectiveFrom, request.Body.Reason, reviewPayroll,
 	)
 	switch {
 	case errors.Is(err, workgroups.ErrInput):
@@ -463,7 +470,7 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 		problem := newProblemFromContext(ctx, http.StatusForbidden, "workgroup_contribution_policy_issue_denied", "无法签发贡献目标", "当前后台身份没有贡献目标签发权限。")
 		return generated.IssueAdminWorkgroupContributionPolicy403ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, workgroups.ErrContributionPolicyNoChange):
-		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_unchanged", "目标没有变化", "新目标需要与时间线上最后一版不同。")
+		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_unchanged", "目标和规则没有变化", "新版本至少要修改一项设置。")
 		return generated.IssueAdminWorkgroupContributionPolicy409ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, workgroups.ErrContributionPolicyConflict), errors.Is(err, workgroups.ErrIdempotencyConflict):
 		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_conflict", "贡献目标时间线已经变化", "请刷新目标历史，并选择允许的下一个自然月。")
@@ -956,7 +963,7 @@ func workgroupContributionReminderDTO(reminder workgroups.ContributionReminder) 
 }
 
 func workgroupContributionPolicyDTO(policy workgroups.ContributionPolicy) generated.WorkgroupContributionPolicyRevision {
-	return generated.WorkgroupContributionPolicyRevision{
+	result := generated.WorkgroupContributionPolicyRevision{
 		GroupKind: generated.WorkgroupKind(policy.GroupKind), Revision: policy.Revision,
 		Metric:     generated.WorkgroupContributionMetric(policy.Metric),
 		PeriodKind: generated.WorkgroupContributionPolicyRevisionPeriodKindCalendarMonth, TargetValue: policy.TargetValue,
@@ -966,6 +973,11 @@ func workgroupContributionPolicyDTO(policy workgroups.ContributionPolicy) genera
 		TimelineState: generated.WorkgroupContributionPolicyRevisionTimelineState(policy.TimelineState),
 		Replayed:      policy.Replayed,
 	}
+	if policy.GroupKind == workgroups.GroupReview {
+		result.ReviewAccuracyPercent = valuePointer(policy.AccuracyPercent)
+		result.ReviewBonusPerVote = valuePointer(policy.BonusPerVote)
+	}
+	return result
 }
 
 func workgroupContributionSummaryDTO(summary workgroups.ContributionSummary) generated.WorkgroupContributionSummary {

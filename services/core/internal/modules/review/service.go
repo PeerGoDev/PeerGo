@@ -26,6 +26,7 @@ type Repository interface {
 	ListPending(context.Context, int32, int64) (PendingTorrentPage, error)
 	ListAssignments(context.Context, uuid.UUID, int32) (ReviewAssignmentPage, error)
 	GetAssignment(context.Context, uuid.UUID, torrents.TorrentID) (ReviewAssignment, error)
+	SimilarReleases(context.Context, []int64) (map[int64][]SimilarRelease, error)
 	ListReviewed(context.Context, uuid.UUID, int32) (ReviewedTorrentPage, error)
 	Decide(context.Context, DecideCommand) (DecisionResult, error)
 	Vote(context.Context, VoteCommand) (VoteResult, error)
@@ -135,6 +136,11 @@ func (service *Service) GetAssignment(ctx context.Context, cookieToken string, t
 		!evidence.ReviewRequestedAt.Equal(assignment.ReviewRequestedAt) {
 		return ReviewDetail{}, ErrTorrentReviewNotFound
 	}
+	releases, err := service.repository.SimilarReleases(ctx, []int64{int64(torrentID)})
+	if err != nil {
+		return ReviewDetail{}, err
+	}
+	assignment.SimilarReleases = releases[int64(torrentID)]
 	return ReviewDetail{ReviewAssignment: assignment, Evidence: evidence}, nil
 }
 

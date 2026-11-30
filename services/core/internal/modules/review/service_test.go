@@ -38,6 +38,10 @@ func (repository *recordingRepository) GetAssignment(context.Context, uuid.UUID,
 	return repository.assignment, repository.err
 }
 
+func (repository *recordingRepository) SimilarReleases(context.Context, []int64) (map[int64][]SimilarRelease, error) {
+	return nil, repository.err
+}
+
 func (repository *recordingRepository) ListReviewed(context.Context, uuid.UUID, int32) (ReviewedTorrentPage, error) {
 	return ReviewedTorrentPage{}, repository.err
 }

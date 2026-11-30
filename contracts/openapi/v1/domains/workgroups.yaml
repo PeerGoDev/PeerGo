@@ -1,3 +1,57 @@
+StaffReviewPayrollAuditsPath:
+  parameters:
+    - name: membership_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    - name: month
+      in: query
+      schema: { $ref: "../schemas/workgroups.yaml#/WorkgroupMonth" }
+  get:
+    operationId: listStaffReviewPayrollAudits
+    summary: 查看成员种审计薪复核记录
+    tags: [workgroups]
+    x-audience: [staff]
+    x-owner: core-workgroups
+    x-permission: workgroup.manage.read
+    x-credential-audience: staff-session
+    parameters:
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      - name: offset
+        in: query
+        schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+    responses:
+      "200":
+        description: 当前月份的复核记录及完成状态。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/workgroups.yaml#/WorkgroupReviewPayrollAuditPage" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+  post:
+    operationId: saveStaffReviewPayrollAudit
+    summary: 记录一轮种审的独立复核结论
+    tags: [workgroups]
+    x-audience: [staff]
+    x-owner: core-workgroups
+    x-permission: torrent.review
+    x-credential-audience: staff-session
+    parameters:
+      - $ref: "../domains/authz.yaml#/StaffCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/workgroups.yaml#/SaveWorkgroupReviewPayrollAuditRequest" }
+    responses:
+      "204":
+        description: 复核结论已保存。
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MyRetentionChoicesPath:
   get:
     operationId: listMyRetentionChoices

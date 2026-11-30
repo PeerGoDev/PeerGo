@@ -43,7 +43,8 @@ SELECT policy.group_kind, policy.revision, policy.metric, policy.period_kind,
        policy.target_value, policy.enforcement_mode, policy.allowed_misses,
        policy.effective_from,
        policy.source_kind, COALESCE(policy.reason, '首版观察目标'),
-       policy.issued_by, policy.request_id, policy.created_at
+       policy.issued_by, policy.request_id, policy.created_at,
+       policy.review_accuracy_percent, policy.review_bonus_per_vote
 FROM workgroups.contribution_policy_revisions AS policy`
 
 const contributionReminderSelect = `
@@ -969,13 +970,14 @@ func (repository *PostgresRepository) contributionPolicyWith(ctx context.Context
 	var policy ContributionPolicy
 	if err := querier.QueryRow(ctx, `
 SELECT group_kind, revision, metric, period_kind, target_value,
-       enforcement_mode, allowed_misses
+       enforcement_mode, allowed_misses, review_accuracy_percent, review_bonus_per_vote
 FROM workgroups.contribution_policy_revisions
 WHERE group_kind = $1 AND effective_from <= $2
 ORDER BY effective_from DESC, revision DESC
 	LIMIT 1`, kind, periodStart).Scan(
 		&policy.GroupKind, &policy.Revision, &policy.Metric, &policy.PeriodKind,
 		&policy.TargetValue, &policy.EnforcementMode, &policy.AllowedMisses,
+		&policy.ReviewPayrollTerms.AccuracyPercent, &policy.ReviewPayrollTerms.BonusPerVote,
 	); errors.Is(err, pgx.ErrNoRows) {
 		return ContributionPolicy{}, fmt.Errorf("workgroup contribution policy is missing for %s", kind)
 	} else if err != nil {
@@ -1093,7 +1095,11 @@ LIMIT 1`, command.GroupKind), command.OccurredAt)
 	if latest.EffectiveFrom != nil && !command.EffectiveFrom.After(*latest.EffectiveFrom) {
 		return ContributionPolicy{}, ErrContributionPolicyConflict
 	}
-	if latest.TargetValue == command.TargetValue {
+	terms := latest.ReviewPayrollTerms
+	if command.ReviewPayroll != nil {
+		terms = *command.ReviewPayroll
+	}
+	if latest.TargetValue == command.TargetValue && latest.ReviewPayrollTerms == terms {
 		return ContributionPolicy{}, ErrContributionPolicyNoChange
 	}
 	metric, ok := contributionMetricFor(command.GroupKind)
@@ -1101,18 +1107,24 @@ LIMIT 1`, command.GroupKind), command.OccurredAt)
 		return ContributionPolicy{}, ErrInput
 	}
 	revision := latest.Revision + 1
+	// The original revision constraint truncates effective_from in the session
+	// time zone. Staff policy months always start at midnight UTC.
+	if _, err := tx.Exec(ctx, "SET LOCAL TIME ZONE 'UTC'"); err != nil {
+		return ContributionPolicy{}, fmt.Errorf("set UTC for contribution policy write: %w", err)
+	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO workgroups.contribution_policy_revisions (
     group_kind, revision, metric, period_kind, target_value,
     enforcement_mode, allowed_misses, effective_from, source_kind, source_reference,
-    authorization_decision_id, created_at, request_id, issued_by, reason
+    authorization_decision_id, created_at, request_id, issued_by, reason,
+    review_accuracy_percent, review_bonus_per_vote
 ) VALUES ($1, $2, $3, 'calendar_month', $4, $5, $6, $7, 'staff', $8,
-          $9, $10, $11, $12, $13)`,
+          $9, $10, $11, $12, $13, $14, $15)`,
 		command.GroupKind, revision, metric, command.TargetValue,
 		latest.EnforcementMode, latest.AllowedMisses,
 		command.EffectiveFrom, "staff:"+command.RequestID.String(),
 		command.AuthorizationDecisionID, command.OccurredAt, command.RequestID,
-		command.ActorID, command.Reason)
+		command.ActorID, command.Reason, terms.AccuracyPercent, terms.BonusPerVote)
 	if err != nil {
 		var postgresError *pgconn.PgError
 		if errors.As(err, &postgresError) && (postgresError.Code == "23505" || postgresError.Code == "40001" || postgresError.Code == "40P01" || postgresError.Code == "P0001") {
@@ -1124,7 +1136,8 @@ INSERT INTO workgroups.contribution_policy_revisions (
 	issuedBy := command.ActorID
 	requestID := command.RequestID
 	policy := ContributionPolicy{
-		GroupKind: command.GroupKind, Revision: revision, Metric: metric,
+		ReviewPayrollTerms: terms,
+		GroupKind:          command.GroupKind, Revision: revision, Metric: metric,
 		PeriodKind: "calendar_month", TargetValue: command.TargetValue,
 		EnforcementMode: latest.EnforcementMode, AllowedMisses: latest.AllowedMisses,
 		EffectiveFrom: &effectiveFrom,
@@ -1670,6 +1683,7 @@ func scanContributionPolicy(row scanner, asOf time.Time) (ContributionPolicy, er
 		&policy.TargetValue, &policy.EnforcementMode, &policy.AllowedMisses,
 		&effectiveFrom,
 		&sourceKind, &policy.Reason, &issuedBy, &requestID, &policy.CreatedAt,
+		&policy.ReviewPayrollTerms.AccuracyPercent, &policy.ReviewPayrollTerms.BonusPerVote,
 	); err != nil {
 		return ContributionPolicy{}, err
 	}
@@ -1836,7 +1850,8 @@ func sameContributionPolicyIssue(existing ContributionPolicy, command IssueContr
 		existing.IssuedBy != nil && *existing.IssuedBy == command.ActorID &&
 		existing.GroupKind == command.GroupKind && existing.TargetValue == command.TargetValue &&
 		existing.EffectiveFrom != nil && existing.EffectiveFrom.Equal(command.EffectiveFrom) &&
-		existing.Reason == command.Reason
+		existing.Reason == command.Reason &&
+		(command.ReviewPayroll == nil || existing.ReviewPayrollTerms == *command.ReviewPayroll)
 }
 
 func sameContributionReminderIssue(existing ContributionReminder, command IssueContributionReminderCommand) bool {

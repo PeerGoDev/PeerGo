@@ -1504,6 +1504,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/workgroups/review-payroll/memberships/{membership_id}/audits": {
+        parameters: {
+            query?: {
+                month?: components["schemas"]["WorkgroupMonth"];
+            };
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        /** 查看成员种审计薪复核记录 */
+        get: operations["listStaffReviewPayrollAudits"];
+        put?: never;
+        /** 记录一轮种审的独立复核结论 */
+        post: operations["saveStaffReviewPayrollAudit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/workgroups/{group_kind}/memberships/{membership_id}/payroll/preview": {
         parameters: {
             query?: never;
@@ -5248,6 +5270,9 @@ export interface components {
             /** @enum {string} */
             timeline_state: "active" | "scheduled";
             replayed: boolean;
+            review_accuracy_percent?: number;
+            /** Format: int64 */
+            review_bonus_per_vote?: number;
         };
         WorkgroupContributionPolicyPage: {
             items: components["schemas"]["WorkgroupContributionPolicyRevision"][];
@@ -5479,6 +5504,9 @@ export interface components {
             /** Format: date-time */
             effective_from: string;
             reason: string;
+            review_accuracy_percent?: number;
+            /** Format: int64 */
+            review_bonus_per_vote?: number;
         };
         IssueWorkgroupContributionReminderRequest: {
             /** Format: date-time */
@@ -9124,12 +9152,48 @@ export interface components {
             /** Format: int64 */
             retention_last_id?: number;
         };
+        WorkgroupReviewPayrollAudit: {
+            /** Format: uuid */
+            round_id: string;
+            /** Format: int64 */
+            torrent_id: number;
+            title: string;
+            state: string;
+            /** Format: date-time */
+            voted_at: string;
+            vote: string;
+            verdict?: string;
+            reason?: string;
+            can_record: boolean;
+            has_original: boolean;
+        };
+        WorkgroupReviewPayrollAuditPage: {
+            items: components["schemas"]["WorkgroupReviewPayrollAudit"][];
+        };
+        SaveWorkgroupReviewPayrollAuditRequest: {
+            /** Format: uuid */
+            round_id: string;
+            /** @enum {string} */
+            verdict: "approve" | "reject" | "unverifiable";
+            reason: string;
+        };
         WorkgroupPayrollRequest: {
             month: components["schemas"]["WorkgroupMonth"];
             /** Format: int64 */
             amount: number;
             minimum_count: number;
             minimum_bytes: components["schemas"]["UnsignedIntegerText"];
+        };
+        WorkgroupReviewPayrollQuality: {
+            required_percent: number;
+            correct: number;
+            evaluated: number;
+            pending: number;
+            unverifiable: number;
+            /** Format: int64 */
+            bonus_votes: number;
+            /** Format: int64 */
+            bonus_amount: number;
         };
         WorkgroupPayrollPreview: {
             month: components["schemas"]["WorkgroupMonth"];
@@ -9146,6 +9210,7 @@ export interface components {
             qualified_bytes: components["schemas"]["UnsignedIntegerText"];
             pending_count: number;
             missing_hours: number;
+            review_quality?: components["schemas"]["WorkgroupReviewPayrollQuality"];
             /** Format: date-time */
             paid_at?: string;
             /** Format: uuid */
@@ -9886,6 +9951,12 @@ export interface components {
             read_at: string;
             already_read: boolean;
         };
+        SimilarTorrentReviewRelease: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            reasons: ("title" | "release_group" | "screenshot" | "size" | "resolution")[];
+        };
         MyTorrentReviewAssignment: components["schemas"]["PendingTorrentReview"] & {
             /** @description 当前总票数；投票前不暴露赞成与反对分布。 */
             votes_cast: number;
@@ -9893,6 +9964,7 @@ export interface components {
             required_votes: 3;
             /** @enum {integer} */
             maximum_votes: 4;
+            similar_releases?: components["schemas"]["SimilarTorrentReviewRelease"][];
         };
         MyTorrentReviewAssignmentPage: {
             items: components["schemas"]["MyTorrentReviewAssignment"][];
@@ -14024,6 +14096,66 @@ export interface operations {
             };
             400: components["responses"]["ProblemResponse"];
             403: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listStaffReviewPayrollAudits: {
+        parameters: {
+            query?: {
+                month?: components["schemas"]["WorkgroupMonth"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前月份的复核记录及完成状态。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkgroupReviewPayrollAuditPage"];
+                };
+            };
+            403: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    saveStaffReviewPayrollAudit: {
+        parameters: {
+            query?: {
+                month?: components["schemas"]["WorkgroupMonth"];
+            };
+            header: {
+                /** @description 与当前 staff session 绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["StaffCSRFHeader"];
+            };
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveWorkgroupReviewPayrollAuditRequest"];
+            };
+        };
+        responses: {
+            /** @description 复核结论已保存。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
             default: components["responses"]["ProblemResponse"];
         };
     };

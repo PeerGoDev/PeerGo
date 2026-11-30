@@ -388,9 +388,10 @@ func myTorrentReviewAssignmentDTO(item review.ReviewAssignment) generated.MyTorr
 		Subtitle: pending.Subtitle, ContentName: pending.ContentName, InfoHashV1: pending.InfoHashV1,
 		TotalSizeBytes: pending.TotalSizeBytes, FileCount: pending.FileCount, Version: pending.Version,
 		SubmittedAt: pending.SubmittedAt, ReviewRequestedAt: pending.ReviewRequestedAt,
-		VotesCast:     item.VotesCast,
-		RequiredVotes: generated.MyTorrentReviewAssignmentRequiredVotes(item.RequiredVotes),
-		MaximumVotes:  generated.MyTorrentReviewAssignmentMaximumVotes(item.MaximumVotes),
+		VotesCast:       item.VotesCast,
+		RequiredVotes:   generated.MyTorrentReviewAssignmentRequiredVotes(item.RequiredVotes),
+		MaximumVotes:    generated.MyTorrentReviewAssignmentMaximumVotes(item.MaximumVotes),
+		SimilarReleases: similarReviewReleasesDTO(item.SimilarReleases),
 	}
 }
 
@@ -418,16 +419,32 @@ func torrentReviewDetailDTO(detail review.ReviewDetail) generated.MyTorrentRevie
 		InfoHashV1: assignment.InfoHashV1.Hex(), TotalSizeBytes: assignment.TotalSizeBytes,
 		FileCount: assignment.FileCount, Version: assignment.Version,
 		SubmittedAt: assignment.SubmittedAt, ReviewRequestedAt: assignment.ReviewRequestedAt,
-		VotesCast:     assignment.VotesCast,
-		RequiredVotes: generated.MyTorrentReviewDetailRequiredVotes(assignment.RequiredVotes),
-		MaximumVotes:  generated.MyTorrentReviewDetailMaximumVotes(assignment.MaximumVotes),
-		Anonymous:     evidence.Anonymous, Facets: facets, ExternalIdentifiers: identifiers,
+		VotesCast:       assignment.VotesCast,
+		RequiredVotes:   generated.MyTorrentReviewDetailRequiredVotes(assignment.RequiredVotes),
+		MaximumVotes:    generated.MyTorrentReviewDetailMaximumVotes(assignment.MaximumVotes),
+		SimilarReleases: similarReviewReleasesDTO(assignment.SimilarReleases),
+		Anonymous:       evidence.Anonymous, Facets: facets, ExternalIdentifiers: identifiers,
 		PayloadSizeBytes: evidence.PayloadSizeBytes, PaddingFileCount: evidence.PaddingFileCount,
 		ScreenshotCount: evidence.ScreenshotCount, PieceLengthBytes: evidence.PieceLengthBytes,
 		PieceCount: evidence.PieceCount, Description: evidence.Description,
 		DescriptionFormat: generated.MyTorrentReviewDetailDescriptionFormat(evidence.DescriptionFormat),
 		MediaInfo:         evidence.MediaInfo,
 	}
+}
+
+func similarReviewReleasesDTO(items []review.SimilarRelease) *[]generated.SimilarTorrentReviewRelease {
+	if len(items) == 0 {
+		return nil
+	}
+	result := make([]generated.SimilarTorrentReviewRelease, 0, len(items))
+	for _, item := range items {
+		reasons := make([]generated.SimilarTorrentReviewReleaseReasons, 0, len(item.Reasons))
+		for _, reason := range item.Reasons {
+			reasons = append(reasons, generated.SimilarTorrentReviewReleaseReasons(reason))
+		}
+		result = append(result, generated.SimilarTorrentReviewRelease{Id: item.ID, Title: item.Title, Reasons: reasons})
+	}
+	return &result
 }
 
 func reviewedTorrentReviewDTO(item review.ReviewedTorrent) generated.ReviewedTorrentReview {

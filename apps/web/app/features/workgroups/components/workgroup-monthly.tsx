@@ -25,7 +25,17 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog"
 import { Input } from "~/components/ui/input"
+import { Textarea } from "~/components/ui/textarea"
 import {
   Table,
   TableBody,
@@ -821,13 +831,16 @@ export function WorkgroupPayrollPanel({
   userKey,
   csrfToken,
   canPay,
+  canAuditReview = false,
 }: {
   membership: Membership
   userKey: string
   csrfToken: string
   canPay: boolean
+  canAuditReview?: boolean
 }) {
   const retention = membership.group_kind === "retention"
+  const review = membership.group_kind === "review"
   const [month, setMonth] = useState(retention ? currentMonth : previousMonth)
   const [amount, setAmount] = useState("")
   const [minimumCount, setMinimumCount] = useState("1")
@@ -840,11 +853,16 @@ export function WorkgroupPayrollPanel({
   const automatic =
     policy.data && policy.data.amount > 0 ? policy.data : undefined
   const selfSelected = policy.data?.self_selected ? policy.data : undefined
-  const terms = automatic ?? selfSelected
+  const terms =
+    automatic ??
+    selfSelected ??
+    (review && policy.data?.effective_month ? policy.data : undefined)
   const paused = Boolean(
     !automatic && (policy.data?.effective_month || selfSelected)
   )
   const manual = policy.isSuccess && !terms && !paused
+  const showPreview = !paused || Boolean(selfSelected) || review
+  const canPreview = policy.isSuccess && showPreview
   const params = {
     header: { "X-CSRF-Token": csrfToken },
     path: { group_kind: membership.group_kind, membership_id: membership.id },
@@ -892,7 +910,7 @@ export function WorkgroupPayrollPanel({
     paid: "已发放",
     eligible: automatic
       ? "达标，待自动发放"
-      : selfSelected
+      : paused
         ? "达标，发放已暂停"
         : "达标，待确认发放",
     pending_evidence: "待审核或补证",
@@ -909,7 +927,7 @@ export function WorkgroupPayrollPanel({
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!policy.isSuccess || (paused && !selfSelected)) return
+            if (!canPreview) return
             setPreview(undefined)
             mutation.mutate({ body: input })
           }}
@@ -975,15 +993,15 @@ export function WorkgroupPayrollPanel({
                 </label>
               </>
             ) : null}
-            {paused && !selfSelected ? null : (
+            {showPreview ? (
               <Button
                 type="submit"
                 variant="outline"
-                disabled={mutation.isPending || !policy.isSuccess}
+                disabled={mutation.isPending || !canPreview}
               >
                 预览工资
               </Button>
-            )}
+            ) : null}
           </div>
         </form>
         <ErrorMessage error={policy.error ?? mutation.error} />
@@ -996,7 +1014,7 @@ export function WorkgroupPayrollPanel({
             重试
           </Button>
         ) : null}
-        {preview && !paused ? (
+        {preview ? (
           <div className="grid gap-2 rounded-md border p-3 text-sm">
             <p className="font-medium">
               {preview.month} · {preview.username} · {state[preview.state]}
@@ -1007,7 +1025,9 @@ export function WorkgroupPayrollPanel({
                 ? ` · 达标体积 ${formatBytes(preview.qualified_bytes)}`
                 : ""}
             </p>
-            {preview.pending_count || preview.missing_hours ? (
+            {preview.review_quality ? (
+              <ReviewPayrollQualitySummary quality={preview.review_quality} />
+            ) : preview.pending_count || preview.missing_hours ? (
               <p>
                 待审核 {preview.pending_count} 个 · 缺证 {preview.missing_hours}{" "}
                 小时
@@ -1033,7 +1053,271 @@ export function WorkgroupPayrollPanel({
             ) : null}
           </div>
         ) : null}
+        {review ? (
+          <ReviewPayrollAuditPanel
+            key={month}
+            membershipId={membership.id}
+            month={month}
+            csrfToken={csrfToken}
+            canAudit={canAuditReview}
+            onSaved={() => setPreview(undefined)}
+          />
+        ) : null}
       </CardContent>
     </Card>
+  )
+}
+
+function ReviewPayrollQualitySummary({
+  quality,
+}: {
+  quality: components["schemas"]["WorkgroupReviewPayrollQuality"]
+}) {
+  const percent = quality.evaluated
+    ? ((100 * quality.correct) / quality.evaluated).toLocaleString("zh-CN", {
+        maximumFractionDigits: 2,
+      })
+    : undefined
+  return (
+    <div className="grid gap-1">
+      <p>
+        准确率{" "}
+        {percent === undefined
+          ? "暂无可判定票"
+          : `${percent}%（${quality.correct}/${quality.evaluated} 票）`}
+        {" · "}门槛 {quality.required_percent}%
+      </p>
+      <p>
+        待复核 {quality.pending} 票 · 无法核实 {quality.unverifiable} 票
+      </p>
+      <p>
+        超额奖励 {quality.bonus_votes} / 50 票 ·{" "}
+        {formatInteger(quality.bonus_amount)} 魔力
+      </p>
+    </div>
+  )
+}
+
+const reviewVerdictLabels: Record<string, string> = {
+  approve: "应通过",
+  reject: "应拒绝",
+  unverifiable: "无法核实",
+}
+
+function ReviewPayrollAuditPanel({
+  membershipId,
+  month,
+  csrfToken,
+  canAudit,
+  onSaved,
+}: {
+  membershipId: string
+  month: string
+  csrfToken: string
+  canAudit: boolean
+  onSaved: () => void
+}) {
+  type Audit = components["schemas"]["WorkgroupReviewPayrollAudit"]
+  type Verdict =
+    components["schemas"]["SaveWorkgroupReviewPayrollAuditRequest"]["verdict"]
+  const client = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [target, setTarget] = useState<Audit>()
+  const [verdict, setVerdict] = useState<Verdict | "">("")
+  const [reason, setReason] = useState("")
+  const route =
+    "/api/v1/admin/workgroups/review-payroll/memberships/{membership_id}/audits"
+  const key = ["workgroup-monthly", "review-audits", membershipId, month]
+  const path = { membership_id: membershipId }
+  const audits = useQuery({
+    queryKey: [...key, offset],
+    queryFn: async () =>
+      read(
+        await apiClient.GET(route, {
+          params: { path, query: { month, limit: pageSize, offset } },
+        })
+      ),
+    enabled: open,
+    retry: false,
+  })
+  const mutation = useMutation({
+    mutationFn: async (
+      body: components["schemas"]["SaveWorkgroupReviewPayrollAuditRequest"]
+    ) =>
+      completed(
+        await apiClient.POST(route, {
+          params: {
+            path,
+            query: { month },
+            header: { "X-CSRF-Token": csrfToken },
+          },
+          body,
+        })
+      ),
+    onSuccess: async () => {
+      setTarget(undefined)
+      setOffset(0)
+      onSaved()
+      await client.invalidateQueries({ queryKey: key })
+    },
+  })
+  const begin = (item: Audit) => {
+    setTarget(item)
+    setReason("")
+    setVerdict("")
+    mutation.reset()
+  }
+  return (
+    <section aria-label="种审计薪复核" className="grid gap-2">
+      <Button
+        className="justify-self-start"
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "收起种审计薪复核" : "查看种审计薪复核"}
+      </Button>
+      {open ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            独立终审可直接作为复核结论。其余已结束的轮次可补录，同一轮的复核会用于该轮全部投票。
+          </p>
+          <ErrorMessage error={audits.error} />
+          {audits.isPending ? (
+            <p role="status" className="text-sm">
+              正在读取复核记录…
+            </p>
+          ) : null}
+          {audits.data?.items.map((item) => (
+            <div
+              className="grid gap-1 rounded-md border p-3 text-sm"
+              key={item.round_id}
+            >
+              <Link
+                className="break-all text-link"
+                target="_blank"
+                rel="noopener"
+                to={
+                  item.state === "published"
+                    ? `/torrents/${item.torrent_id}`
+                    : `/staff/content/torrents?query=${item.torrent_id}`
+                }
+              >
+                {item.title}
+              </Link>
+              <p className="text-muted-foreground">
+                {formatDateTime(item.voted_at)}
+              </p>
+              {item.verdict ? (
+                <p>
+                  投票{item.vote === "approve" ? "通过" : "拒绝"} · 复核
+                  {reviewVerdictLabels[item.verdict]}
+                  {item.reason ? `（${item.reason}）` : ""}
+                </p>
+              ) : item.can_record && canAudit ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="justify-self-start"
+                  onClick={() => begin(item)}
+                >
+                  录入独立复核
+                </Button>
+              ) : (
+                <p>{item.can_record ? "待独立复核" : "等待审核结束"}</p>
+              )}
+            </div>
+          ))}
+          {audits.data?.items.length === 0 ? (
+            <p className="text-sm">该月没有种审票。</p>
+          ) : null}
+          <PageButtons
+            offset={offset}
+            next={audits.data?.items.length === pageSize}
+            setOffset={setOffset}
+          />
+        </>
+      ) : null}
+      <Dialog
+        open={Boolean(target)}
+        onOpenChange={(value) => {
+          if (!value) setTarget(undefined)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>录入种审独立复核</DialogTitle>
+            <DialogDescription>
+              {target?.title}
+              {target?.has_original
+                ? null
+                : " · 送审版本已变化。缺少原资料时请选择无法核实。"}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (target && verdict && [...reason.trim()].length >= 10) {
+                mutation.mutate({
+                  round_id: target.round_id,
+                  verdict,
+                  reason: reason.trim(),
+                })
+              }
+            }}
+          >
+            <label className="grid gap-1 text-sm">
+              复核结论
+              <select
+                className="rounded-md border bg-background p-2"
+                required
+                value={verdict}
+                onChange={(event) =>
+                  setVerdict(event.target.value as Verdict | "")
+                }
+              >
+                <option value="" disabled>
+                  请选择结论
+                </option>
+                <option value="approve">应通过</option>
+                <option value="reject">应拒绝</option>
+                <option value="unverifiable">无法核实</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm">
+              理由（至少 10 个字符）
+              <Textarea
+                required
+                minLength={10}
+                maxLength={1000}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            <ErrorMessage error={mutation.error} />
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                取消
+              </DialogClose>
+              <Button
+                type="submit"
+                disabled={
+                  mutation.isPending ||
+                  !verdict ||
+                  [...reason.trim()].length < 10
+                }
+              >
+                保存复核
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </section>
   )
 }

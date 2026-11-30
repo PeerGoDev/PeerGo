@@ -217,7 +217,7 @@ func (service *Service) ContributionPolicies(ctx context.Context, actor authz.St
 	return service.repository.ListContributionPolicies(ctx, kind, limit, offset, now)
 }
 
-func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz.StaffActor, requestID uuid.UUID, kind GroupKind, targetValue int64, effectiveFrom time.Time, reason string) (ContributionPolicy, error) {
+func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz.StaffActor, requestID uuid.UUID, kind GroupKind, targetValue int64, effectiveFrom time.Time, reason string, reviewPayroll *ReviewPayrollTerms) (ContributionPolicy, error) {
 	now := canonicalTime(service.now())
 	effectiveFrom = canonicalTime(effectiveFrom)
 	reason = strings.TrimSpace(reason)
@@ -225,16 +225,24 @@ func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz
 	maximumEffectiveFrom := calendarMonthStart(now).AddDate(0, maximumPolicyLeadMonths, 0)
 	if requestID == uuid.Nil || !validGroupKind(kind) || !validContributionTarget(kind, targetValue) ||
 		!effectiveFrom.Equal(calendarMonthStart(effectiveFrom)) || effectiveFrom.Before(minimumEffectiveFrom) ||
-		effectiveFrom.After(maximumEffectiveFrom) || !validReason(reason) {
+		effectiveFrom.After(maximumEffectiveFrom) || !validReason(reason) ||
+		(reviewPayroll != nil && (kind != GroupReview || !reviewPayroll.valid())) {
 		return ContributionPolicy{}, ErrInput
 	}
 	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionWorkgroupContributionPolicyIssue, authz.SiteScope(), now, "workgroup-contribution-policy-issue")
 	if err != nil {
 		return ContributionPolicy{}, err
 	}
+	if reviewPayroll != nil {
+		decision, err = authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionWorkgroupPayrollIssue, authz.SiteScope(), now, "workgroup-review-payroll-terms")
+		if err != nil {
+			return ContributionPolicy{}, err
+		}
+	}
 	return service.repository.IssueContributionPolicy(ctx, IssueContributionPolicyCommand{
 		RequestID: requestID, GroupKind: kind, TargetValue: targetValue,
 		EffectiveFrom: effectiveFrom, ActorID: actor.Subject.ID, Reason: reason,
+		ReviewPayroll:           reviewPayroll,
 		AuthorizationDecisionID: decision.ID, OccurredAt: now,
 	})
 }

@@ -206,6 +206,7 @@ const (
 )
 
 type ContributionPolicy struct {
+	ReviewPayrollTerms
 	GroupKind       GroupKind
 	Revision        int64
 	Metric          ContributionMetric
@@ -463,6 +464,7 @@ type ChangeMembershipCommand struct {
 }
 
 type IssueContributionPolicyCommand struct {
+	ReviewPayroll           *ReviewPayrollTerms
 	RequestID               uuid.UUID
 	GroupKind               GroupKind
 	TargetValue             int64

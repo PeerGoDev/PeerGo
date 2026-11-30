@@ -52,6 +52,13 @@ describe("TorrentReviewDetailPage", () => {
       votes_cast: 2,
       required_votes: 3,
       maximum_votes: 4,
+      similar_releases: [
+        {
+          id: 17,
+          title: "Existing Review Release",
+          reasons: ["title", "release_group", "screenshot"],
+        },
+      ],
       anonymous: false,
       facets: [
         {
@@ -122,6 +129,11 @@ AUDIO.1........: Chinese AAC 2 channels`,
     )
     expect(screen.getByText("2/4 票")).toBeVisible()
     expect(screen.getByText("投票前隐藏立场分布")).toBeVisible()
+    expect(screen.getByText("疑似重复种子")).toBeVisible()
+    expect(screen.getByText("标题相近、制作组相同、截图相同")).toBeVisible()
+    expect(
+      screen.getByRole("link", { name: "Existing Review Release" })
+    ).toHaveAttribute("href", "/torrents/17")
     expect(screen.queryByText(/同意 2 票/)).not.toBeInTheDocument()
     expect(screen.queryByText(/拒绝 0 票/)).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "提交同意票" })).toBeEnabled()

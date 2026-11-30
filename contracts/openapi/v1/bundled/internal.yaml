@@ -3688,6 +3688,81 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/workgroups/review-payroll/memberships/{membership_id}/audits:
+    parameters:
+      - name: membership_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: month
+        in: query
+        schema:
+          $ref: '#/components/schemas/WorkgroupMonth'
+    get:
+      operationId: listStaffReviewPayrollAudits
+      summary: 查看成员种审计薪复核记录
+      tags:
+        - workgroups
+      x-audience:
+        - staff
+      x-owner: core-workgroups
+      x-permission: workgroup.manage.read
+      x-credential-audience: staff-session
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+      responses:
+        '200':
+          description: 当前月份的复核记录及完成状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkgroupReviewPayrollAuditPage'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    post:
+      operationId: saveStaffReviewPayrollAudit
+      summary: 记录一轮种审的独立复核结论
+      tags:
+        - workgroups
+      x-audience:
+        - staff
+      x-owner: core-workgroups
+      x-permission: torrent.review
+      x-credential-audience: staff-session
+      parameters:
+        - $ref: '#/components/parameters/StaffCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveWorkgroupReviewPayrollAuditRequest'
+      responses:
+        '204':
+          description: 复核结论已保存。
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/admin/workgroups/{group_kind}/memberships/{membership_id}/payroll/preview:
     post:
       operationId: previewStaffWorkgroupPayroll
@@ -14408,6 +14483,15 @@ components:
             - scheduled
         replayed:
           type: boolean
+        review_accuracy_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        review_bonus_per_vote:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
     WorkgroupContributionPolicyPage:
       type: object
       additionalProperties: false
@@ -15101,6 +15185,15 @@ components:
           type: string
           minLength: 10
           maxLength: 1000
+        review_accuracy_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        review_bonus_per_vote:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
     IssueWorkgroupContributionReminderRequest:
       type: object
       additionalProperties: false
@@ -25658,6 +25751,74 @@ components:
           type: integer
           format: int64
           minimum: 0
+    WorkgroupReviewPayrollAudit:
+      type: object
+      additionalProperties: false
+      required:
+        - round_id
+        - torrent_id
+        - title
+        - state
+        - voted_at
+        - vote
+        - can_record
+        - has_original
+      properties:
+        round_id:
+          type: string
+          format: uuid
+        torrent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+        state:
+          type: string
+        voted_at:
+          type: string
+          format: date-time
+        vote:
+          type: string
+        verdict:
+          type: string
+        reason:
+          type: string
+        can_record:
+          type: boolean
+        has_original:
+          type: boolean
+    WorkgroupReviewPayrollAuditPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkgroupReviewPayrollAudit'
+    SaveWorkgroupReviewPayrollAuditRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - round_id
+        - verdict
+        - reason
+      properties:
+        round_id:
+          type: string
+          format: uuid
+        verdict:
+          type: string
+          enum:
+            - approve
+            - reject
+            - unverifiable
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 1000
     WorkgroupPayrollRequest:
       type: object
       additionalProperties: false
@@ -25679,6 +25840,43 @@ components:
           minimum: 0
         minimum_bytes:
           $ref: '#/components/schemas/UnsignedIntegerText'
+    WorkgroupReviewPayrollQuality:
+      type: object
+      additionalProperties: false
+      required:
+        - required_percent
+        - correct
+        - evaluated
+        - pending
+        - unverifiable
+        - bonus_votes
+        - bonus_amount
+      properties:
+        required_percent:
+          type: integer
+          minimum: 1
+          maximum: 100
+        correct:
+          type: integer
+          minimum: 0
+        evaluated:
+          type: integer
+          minimum: 0
+        pending:
+          type: integer
+          minimum: 0
+        unverifiable:
+          type: integer
+          minimum: 0
+        bonus_votes:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 50
+        bonus_amount:
+          type: integer
+          format: int64
+          minimum: 0
     WorkgroupPayrollPreview:
       type: object
       additionalProperties: false
@@ -25729,6 +25927,8 @@ components:
         missing_hours:
           type: integer
           minimum: 0
+        review_quality:
+          $ref: '#/components/schemas/WorkgroupReviewPayrollQuality'
         paid_at:
           type: string
           format: date-time
@@ -27993,6 +28193,30 @@ components:
           format: date-time
         already_read:
           type: boolean
+    SimilarTorrentReviewRelease:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - reasons
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+        reasons:
+          type: array
+          items:
+            type: string
+            enum:
+              - title
+              - release_group
+              - screenshot
+              - size
+              - resolution
     MyTorrentReviewAssignment:
       allOf:
         - $ref: '#/components/schemas/PendingTorrentReview'
@@ -28016,6 +28240,11 @@ components:
               type: integer
               enum:
                 - 4
+            similar_releases:
+              type: array
+              maxItems: 3
+              items:
+                $ref: '#/components/schemas/SimilarTorrentReviewRelease'
     MyTorrentReviewAssignmentPage:
       type: object
       additionalProperties: false

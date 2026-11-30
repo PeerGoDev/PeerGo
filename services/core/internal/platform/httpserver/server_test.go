@@ -583,8 +583,16 @@ func (unavailableWorkgroupService) ContributionPolicies(context.Context, authz.S
 	return workgroups.ContributionPolicyPage{}, authz.ErrForbidden
 }
 
-func (unavailableWorkgroupService) IssueContributionPolicy(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, time.Time, string) (workgroups.ContributionPolicy, error) {
+func (unavailableWorkgroupService) IssueContributionPolicy(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, time.Time, string, *workgroups.ReviewPayrollTerms) (workgroups.ContributionPolicy, error) {
 	return workgroups.ContributionPolicy{}, authz.ErrForbidden
+}
+
+func (unavailableWorkgroupService) ReviewPayrollAudits(context.Context, authz.StaffActor, uuid.UUID, string, int, int) (workgroups.ReviewPayrollAuditPage, error) {
+	return workgroups.ReviewPayrollAuditPage{}, identity.ErrStaffSessionNotFound
+}
+
+func (unavailableWorkgroupService) SaveReviewPayrollAudit(context.Context, authz.StaffActor, uuid.UUID, string, uuid.UUID, string, string) error {
+	return identity.ErrStaffSessionNotFound
 }
 
 func (unavailableWorkgroupService) IssueContributionReminder(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, uuid.UUID, time.Time, string) (workgroups.ContributionReminder, error) {

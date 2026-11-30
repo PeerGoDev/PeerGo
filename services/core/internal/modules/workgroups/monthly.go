@@ -77,12 +77,15 @@ type PayrollPreview struct {
 	QualifiedBytes int64
 	PendingCount   int
 	MissingHours   int
+	ReviewQuality  *ReviewPayrollQuality `json:",omitempty"`
 	PaidAt         *time.Time
 	TransactionID  *uuid.UUID
 	Digest         string
 }
 
 type monthlyRepository interface {
+	ReviewPayrollAudits(context.Context, uuid.UUID, time.Time, time.Time, int, int) (ReviewPayrollAuditPage, error)
+	SaveReviewPayrollAudit(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, string, string, time.Time, time.Time, time.Time) error
 	RetentionChoices(context.Context, uuid.UUID, int64, string, int, int, time.Time) (RetentionChoices, error)
 	ChangeRetentionChoice(context.Context, uuid.UUID, int64, int64, uuid.UUID, time.Time) error
 	RetentionTargets(context.Context, uuid.UUID, int, int) ([]RetentionTarget, error)

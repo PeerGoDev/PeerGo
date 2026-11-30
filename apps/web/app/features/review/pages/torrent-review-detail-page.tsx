@@ -1,6 +1,7 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useParams } from "react-router"
+import { SimilarTorrentReleases } from "~/features/review/components/similar-torrent-releases"
 import {
   ArrowLeftIcon,
   CircleAlertIcon,
@@ -174,6 +175,7 @@ export function TorrentReviewDetailPage() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <main className="min-w-0 space-y-5">
           <ReviewEvidenceSummary detail={detail.data} />
+          <SimilarTorrentReleases items={detail.data.similar_releases} />
           <TorrentRichContentView
             torrentId={detail.data.id}
             screenshotCount={detail.data.screenshot_count}

@@ -101,6 +101,7 @@ func (repository *PostgresRepository) ListAssignments(ctx context.Context, revie
 		return ReviewAssignmentPage{}, fmt.Errorf("query torrent review assignments: %w", err)
 	}
 	page := ReviewAssignmentPage{Items: make([]ReviewAssignment, 0, len(rows))}
+	torrentIDs := make([]int64, 0, len(rows))
 	for _, row := range rows {
 		pending, conversionErr := pendingTorrentFromValues(
 			row.ID, row.UploaderID, row.UploaderDisplayName, row.CategoryID, row.CategoryName,
@@ -115,8 +116,40 @@ func (repository *PostgresRepository) ListAssignments(ctx context.Context, revie
 			RequiredVotes: int(row.RequiredVotes), MaximumVotes: int(row.MaximumVotes),
 		})
 		page.Total = row.TotalCount
+		torrentIDs = append(torrentIDs, row.ID)
+	}
+	if len(torrentIDs) > 0 {
+		releases, err := repository.SimilarReleases(ctx, torrentIDs)
+		if err != nil {
+			return ReviewAssignmentPage{}, err
+		}
+		for index := range page.Items {
+			page.Items[index].SimilarReleases = releases[int64(page.Items[index].ID)]
+		}
 	}
 	return page, nil
+}
+
+func (repository *PostgresRepository) SimilarReleases(ctx context.Context, torrentIDs []int64) (map[int64][]SimilarRelease, error) {
+	rows, err := repository.pool.Query(ctx, `
+SELECT target.torrent_id, candidate.id, candidate.title, candidate.reasons
+FROM unnest($1::bigint[]) AS target(torrent_id)
+CROSS JOIN LATERAL review.similar_releases(target.torrent_id) AS candidate
+ORDER BY target.torrent_id, candidate.score DESC, candidate.id DESC`, torrentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("query similar review releases: %w", err)
+	}
+	defer rows.Close()
+	releases := make(map[int64][]SimilarRelease, len(torrentIDs))
+	for rows.Next() {
+		var torrentID int64
+		var release SimilarRelease
+		if err := rows.Scan(&torrentID, &release.ID, &release.Title, &release.Reasons); err != nil {
+			return nil, err
+		}
+		releases[torrentID] = append(releases[torrentID], release)
+	}
+	return releases, rows.Err()
 }
 
 func (repository *PostgresRepository) GetAssignment(ctx context.Context, reviewerID uuid.UUID, torrentID torrents.TorrentID) (ReviewAssignment, error) {

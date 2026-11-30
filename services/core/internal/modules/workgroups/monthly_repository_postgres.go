@@ -277,10 +277,10 @@ func (repository *PostgresRepository) PreviewPayroll(ctx context.Context, input 
 	if err != nil {
 		return PayrollPreview{}, err
 	}
-	if policy.ID > 0 && policy.Amount == 0 && !policy.SelfSelected {
+	if policy.ID > 0 && policy.Amount == 0 && !policy.SelfSelected && input.Group != GroupReview {
 		return PayrollPreview{}, ErrPayrollPolicyPaused
 	}
-	if input.Amount == 0 && policy.Amount == 0 && !policy.SelfSelected {
+	if input.Amount == 0 && policy.Amount == 0 && !policy.SelfSelected && !(input.Group == GroupReview && policy.ID > 0) {
 		return PayrollPreview{}, ErrInput
 	}
 	preview, _, err := repository.payrollPreview(ctx, tx, input, policy, now)
@@ -296,7 +296,7 @@ type payrollEvidence struct {
 
 func (repository *PostgresRepository) payrollPreview(ctx context.Context, tx pgx.Tx, input PayrollInput, policy PayrollPolicy, now time.Time) (PayrollPreview, []byte, error) {
 	automatic := policy.Amount > 0
-	if automatic || policy.SelfSelected {
+	if automatic || policy.SelfSelected || (input.Group == GroupReview && policy.ID > 0) {
 		input.Amount, input.MinimumCount, input.MinimumBytes = policy.Amount, policy.MinimumCount, policy.MinimumBytes
 	}
 	preview := PayrollPreview{Input: input, State: "below_target"}
@@ -375,9 +375,24 @@ WHERE contribution_status='counted' ORDER BY torrent_id`, input.MembershipID, in
 				return preview, nil, err
 			}
 			preview.Contribution = values[input.MembershipID]
+			if policy.AccuracyPercent > 0 {
+				quality, err := readReviewPayrollQuality(ctx, tx, input, minTime(end, now), policy.AccuracyPercent)
+				if err != nil {
+					return preview, nil, err
+				}
+				preview.ReviewQuality = quality
+				if preview.Contribution >= preview.Target {
+					preview.PendingCount = quality.Pending
+					if quality.passes() && policy.BonusPerVote > 0 && input.Amount > 0 {
+						quality.BonusVotes = min(preview.Contribution-preview.Target, maximumReviewBonusVotes)
+						quality.BonusAmount = quality.BonusVotes * policy.BonusPerVote
+						preview.Input.Amount += quality.BonusAmount
+					}
+				}
+			}
 		}
 	}
-	preview.State = payrollPreviewState(preview, end, now, automatic || policy.SelfSelected)
+	preview.State = payrollPreviewState(preview, end, now, automatic || policy.SelfSelected || preview.ReviewQuality != nil)
 	evidence := payrollEvidence{Preview: preview, Retention: items, Publications: countedIDs}
 	if automatic {
 		evidence.PayrollPolicy = policy.ID
@@ -398,6 +413,8 @@ func payrollPreviewState(preview PayrollPreview, end, now time.Time, automatic b
 		return "in_progress"
 	case automatic && pending:
 		return "pending_evidence"
+	case preview.ReviewQuality != nil && !preview.ReviewQuality.passes():
+		return "below_target"
 	case preview.Contribution >= preview.Target && preview.QualifiedBytes >= preview.Input.MinimumBytes:
 		return "eligible"
 	case pending:

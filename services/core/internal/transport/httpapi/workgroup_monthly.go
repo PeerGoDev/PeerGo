@@ -391,10 +391,17 @@ func reseedPublicationPageDTO(page workgroups.ReseedPublications) generated.Rese
 }
 
 func workgroupPayrollDTO(item workgroups.PayrollPreview) generated.WorkgroupPayrollPreview {
-	return generated.WorkgroupPayrollPreview{
+	result := generated.WorkgroupPayrollPreview{
 		Month: item.Input.Month.Format("2006-01"), Username: item.Username, GroupKind: generated.WorkgroupKind(item.Input.Group),
 		Amount: item.Input.Amount, State: generated.WorkgroupPayrollPreviewState(item.State), Contribution: item.Contribution,
 		Target: item.Target, QualifiedBytes: strconv.FormatInt(item.QualifiedBytes, 10), PendingCount: item.PendingCount,
 		MissingHours: item.MissingHours, PaidAt: item.PaidAt, TransactionId: item.TransactionID, PreviewDigest: item.Digest,
 	}
+	if quality := item.ReviewQuality; quality != nil {
+		result.ReviewQuality = &generated.WorkgroupReviewPayrollQuality{
+			RequiredPercent: quality.RequiredPercent, Correct: quality.Correct, Evaluated: quality.Evaluated,
+			Pending: quality.Pending, Unverifiable: quality.Unverifiable, BonusVotes: quality.BonusVotes, BonusAmount: quality.BonusAmount,
+		}
+	}
+	return result
 }

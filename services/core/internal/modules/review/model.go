@@ -104,9 +104,16 @@ const (
 // voting; staff can inspect the immutable votes when resolving an escalation.
 type ReviewAssignment struct {
 	PendingTorrent
-	VotesCast     int
-	RequiredVotes int
-	MaximumVotes  int
+	VotesCast       int
+	RequiredVotes   int
+	MaximumVotes    int
+	SimilarReleases []SimilarRelease
+}
+
+type SimilarRelease struct {
+	ID      int64
+	Title   string
+	Reasons []string
 }
 
 type ReviewAssignmentPage struct {

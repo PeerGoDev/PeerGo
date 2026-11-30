@@ -88,6 +88,7 @@ import {
   type WorkgroupKind,
   type WorkgroupMembership,
   type WorkgroupContributionPolicyPage,
+  type WorkgroupContributionPolicyRevision,
   type WorkgroupContributionCycle,
   type WorkgroupContributionSummary,
   adminWorkgroupContributionCyclesQueryOptions,
@@ -114,6 +115,7 @@ import { hasCapability } from "~/features/staff/model/capability"
 import { requestErrorDescription } from "~/shared/api/problem"
 import { formatBytes } from "~/shared/formatters/bytes"
 import { formatDateTime } from "~/shared/formatters/date-time"
+import { formatInteger } from "~/shared/formatters/integer"
 import {
   contributionMetricLabel,
   formatContributionValue,
@@ -169,6 +171,7 @@ export function StaffWorkgroupsPage() {
           canPublishTask={hasCapability(capabilities, "workgroup.task.publish")}
           canReviewTask={hasCapability(capabilities, "workgroup.task.review")}
           canPay={hasCapability(capabilities, "workgroup.payroll.issue")}
+          canAuditReview={hasCapability(capabilities, "torrent.review")}
         />
       )}
     </StaffAccessGate>
@@ -185,6 +188,7 @@ function WorkgroupsContent({
   canPublishTask,
   canReviewTask,
   canPay,
+  canAuditReview,
 }: {
   csrfToken: string
   userId: string
@@ -195,6 +199,7 @@ function WorkgroupsContent({
   canPublishTask: boolean
   canReviewTask: boolean
   canPay: boolean
+  canAuditReview: boolean
 }) {
   const [groupKind, setGroupKind] = React.useState<WorkgroupKind>("review")
   const [applicationDialog, setApplicationDialog] =
@@ -394,6 +399,7 @@ function WorkgroupsContent({
         csrfToken={csrfToken}
         canIssueReminder={canIssueReminder}
         canPay={canPay}
+        canAuditReview={canAuditReview}
         onOpenChange={(open) => !open && setHistoryMembership(undefined)}
       />
       <GrantMembershipDialog
@@ -408,6 +414,7 @@ function WorkgroupsContent({
           groupKind={groupKind}
           page={policies.data}
           csrfToken={csrfToken}
+          canPay={canPay}
           onOpenChange={setPolicyOpen}
         />
       ) : null}
@@ -473,6 +480,11 @@ function ContributionPolicyPanel({
               ? formatContributionValue(current.metric, current.target_value)
               : "尚未设置"}
           </div>
+          {current?.group_kind === "review" ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {reviewPayrollTermsText(current)}
+            </p>
+          ) : null}
         </div>
         <div>
           <div className="text-xs text-muted-foreground">统计方式</div>
@@ -527,6 +539,11 @@ function ContributionPolicyPanel({
                       policy.metric,
                       policy.target_value
                     )}
+                    {policy.group_kind === "review" ? (
+                      <p className="mt-1 text-xs font-normal text-muted-foreground">
+                        {reviewPayrollTermsText(policy)}
+                      </p>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     {policy.enforcement_mode === "miss_limit"
@@ -565,17 +582,28 @@ function ContributionPolicyPanel({
   )
 }
 
+function reviewPayrollTermsText(policy: WorkgroupContributionPolicyRevision) {
+  const accuracy = policy.review_accuracy_percent || 0
+  const bonus = policy.review_bonus_per_vote || 0
+  if (!accuracy) return "未设准确率门槛"
+  return bonus
+    ? `准确率 ≥ ${accuracy}%，每超一票 +${formatInteger(bonus)} 魔力，最多 50 票`
+    : `准确率 ≥ ${accuracy}%`
+}
+
 function ContributionPolicyDialog({
   open,
   groupKind,
   page,
   csrfToken,
+  canPay,
   onOpenChange,
 }: {
   open: boolean
   groupKind: WorkgroupKind
   page: WorkgroupContributionPolicyPage
   csrfToken: string
+  canPay: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const mutation = useIssueWorkgroupContributionPolicy()
@@ -583,6 +611,12 @@ function ContributionPolicyDialog({
   const [effectiveMonth, setEffectiveMonth] = React.useState(minimumMonth)
   const [target, setTarget] = React.useState("")
   const [reason, setReason] = React.useState("")
+  const [accuracy, setAccuracy] = React.useState("")
+  const [bonus, setBonus] = React.useState("")
+  const reviewSettings = groupKind === "review" && canPay
+  const bonusWithoutAccuracy =
+    reviewSettings && Number(bonus) > 0 && !Number(accuracy)
+  const latest = page.items[0] ?? page.current
   const targetNumber = Number(target)
   const targetValidationError = contributionTargetError(
     groupKind,
@@ -598,7 +632,17 @@ function ContributionPolicyDialog({
   React.useEffect(() => {
     if (!open) return
     setEffectiveMonth(minimumMonth)
-    setTarget("")
+    setTarget(
+      groupKind === "review" && latest ? String(latest.target_value) : ""
+    )
+    setAccuracy(
+      latest?.review_accuracy_percent
+        ? String(latest.review_accuracy_percent)
+        : ""
+    )
+    setBonus(
+      latest?.review_bonus_per_vote ? String(latest.review_bonus_per_vote) : ""
+    )
     setReason("")
     mutation.reset()
     // Reset only when the dialog opens for a new group or policy page.
@@ -607,7 +651,7 @@ function ContributionPolicyDialog({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (targetValidationError || reasonError) return
+    if (targetValidationError || reasonError || bonusWithoutAccuracy) return
     try {
       await mutation.mutateAsync({
         csrfToken,
@@ -616,6 +660,8 @@ function ContributionPolicyDialog({
         targetValue: contributionTargetValue(groupKind, targetNumber),
         effectiveFrom: monthToEffectiveFrom(effectiveMonth),
         reason: reason.trim(),
+        reviewAccuracyPercent: reviewSettings ? Number(accuracy) : undefined,
+        reviewBonusPerVote: reviewSettings ? Number(bonus) : undefined,
       })
       onOpenChange(false)
     } catch {
@@ -672,6 +718,47 @@ function ContributionPolicyDialog({
               </FieldDescription>
               <FieldError>{targetError}</FieldError>
             </Field>
+            {reviewSettings ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="review-accuracy">
+                    最低准确率（%，选填）
+                  </FieldLabel>
+                  <Input
+                    id="review-accuracy"
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={accuracy}
+                    onChange={(event) => setAccuracy(event.target.value)}
+                  />
+                  <FieldDescription>
+                    以管理员终审或独立复核判断。设置后，基础工资和超额奖励都要求达标。
+                  </FieldDescription>
+                </Field>
+                <Field data-invalid={bonusWithoutAccuracy}>
+                  <FieldLabel htmlFor="review-bonus">
+                    达标后每超一票奖励（魔力，选填）
+                  </FieldLabel>
+                  <Input
+                    id="review-bonus"
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    step={1}
+                    value={bonus}
+                    onChange={(event) => setBonus(event.target.value)}
+                  />
+                  <FieldDescription>
+                    最多计 50 张超额票。留空或填 0 时不发额外奖励。
+                  </FieldDescription>
+                  <FieldError>
+                    {bonusWithoutAccuracy ? "请同时设置最低准确率。" : null}
+                  </FieldError>
+                </Field>
+              </>
+            ) : null}
             <Field data-invalid={Boolean(reasonError)}>
               <FieldLabel htmlFor="contribution-policy-reason">
                 设置理由
@@ -700,6 +787,7 @@ function ContributionPolicyDialog({
                 !target ||
                 Boolean(targetValidationError) ||
                 Boolean(reasonError) ||
+                bonusWithoutAccuracy ||
                 mutation.isPending
               }
             >
@@ -990,6 +1078,7 @@ function StaffContributionHistorySheet({
   csrfToken,
   canIssueReminder,
   canPay,
+  canAuditReview,
   onOpenChange,
 }: {
   membership?: WorkgroupMembership
@@ -997,6 +1086,7 @@ function StaffContributionHistorySheet({
   csrfToken: string
   canIssueReminder: boolean
   canPay: boolean
+  canAuditReview: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const [reminderCycle, setReminderCycle] =
@@ -1078,6 +1168,7 @@ function StaffContributionHistorySheet({
                 userKey={userKey}
                 csrfToken={csrfToken}
                 canPay={canPay}
+                canAuditReview={canAuditReview}
               />
             ) : null}
             {panel === "history" ? (
