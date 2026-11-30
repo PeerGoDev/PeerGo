@@ -240,14 +240,14 @@ func (r *PostgresRepository) CreateSession(ctx context.Context, session SessionR
 	}
 	address := session.ClientAddress.Unmap()
 	if !address.IsValid() || address.Zone() != "" || (!address.Is4() && !address.Is6()) {
-		return r.queries.CreateWebSession(ctx, parameters)
+		return createActiveWebSession(ctx, r.queries, parameters)
 	}
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin web session with network observation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := r.queries.WithTx(tx).CreateWebSession(ctx, parameters); err != nil {
+	if err := createActiveWebSession(ctx, r.queries.WithTx(tx), parameters); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -279,6 +279,17 @@ WHERE observation.user_id = $1
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit web session with network observation: %w", err)
+	}
+	return nil
+}
+
+func createActiveWebSession(ctx context.Context, queries *identitydb.Queries, parameters identitydb.CreateWebSessionParams) error {
+	created, err := queries.CreateWebSession(ctx, parameters)
+	if err != nil {
+		return err
+	}
+	if !created {
+		return ErrInvalidCredentials
 	}
 	return nil
 }

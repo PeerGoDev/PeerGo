@@ -38,8 +38,34 @@ type VaultClient struct {
 	emailRegistrationURL        string
 	emailOperationsURL          string
 	emailOperationsTestURL      string
+	accountInactivityEmailURL   string
 	serviceToken                string
 	httpClient                  *http.Client
+}
+
+func (c *VaultClient) SendAccountRetentionReminder(ctx context.Context, credentialRef uuid.UUID) error {
+	body, err := json.Marshal(struct {
+		CredentialRef uuid.UUID `json:"credential_ref"`
+	}{CredentialRef: credentialRef})
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.accountInactivityEmailURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+c.serviceToken)
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return errors.New("Vault inactivity reminder request failed")
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, vaultResponseLimit))
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("Vault inactivity reminder returned status %d", response.StatusCode)
+	}
+	return nil
 }
 
 // NewVaultClient validates the endpoint once at startup. Redirects are blocked
@@ -88,6 +114,8 @@ func NewVaultClient(baseURL, serviceToken string, timeout time.Duration) (*Vault
 	emailOperationsURL.Path = basePath + "/internal/v1/operations/email"
 	emailOperationsTestURL := *parsed
 	emailOperationsTestURL.Path = basePath + "/internal/v1/operations/email/test"
+	accountInactivityEmailURL := *parsed
+	accountInactivityEmailURL.Path = basePath + "/internal/v1/operations/email/account-inactivity"
 	return &VaultClient{
 		verifyURL:                   verifyURL.String(),
 		verifyAccountAppealURL:      verifyAccountAppealURL.String(),
@@ -103,6 +131,7 @@ func NewVaultClient(baseURL, serviceToken string, timeout time.Duration) (*Vault
 		emailRegistrationURL:        emailRegistrationURL.String(),
 		emailOperationsURL:          emailOperationsURL.String(),
 		emailOperationsTestURL:      emailOperationsTestURL.String(),
+		accountInactivityEmailURL:   accountInactivityEmailURL.String(),
 		serviceToken:                serviceToken,
 		httpClient: &http.Client{
 			Timeout: timeout,

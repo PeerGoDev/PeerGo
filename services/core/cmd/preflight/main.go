@@ -302,6 +302,9 @@ func emailDeliveryCheck(ctx context.Context, client *http.Client, vaultOrigin, s
 		"peergo-password-recovery-v1":  false,
 	}
 	for _, template := range status.Templates {
+		if template == "peergo-account-inactivity-v1" {
+			continue
+		}
 		if _, exists := expectedTemplates[template]; !exists {
 			return failed("email_delivery", "Privacy Vault reports an unexpected email template")
 		}

@@ -61,6 +61,13 @@ export const staffSettingsNavigationGroups: StaffSettingsNavigationGroup[] = [
         action: "site.registration.manage.read",
       },
       {
+        label: "账号保留",
+        description: "不活跃提醒、扣费、停用与账号保护。",
+        to: "/staff/settings/account-retention",
+        icon: ShieldCheckIcon,
+        action: "account.retention.manage.read",
+      },
+      {
         label: "邮件设置",
         description: "SMTP、发件身份、模板连通性与测试邮件。",
         to: "/staff/settings/email",

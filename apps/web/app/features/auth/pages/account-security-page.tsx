@@ -60,6 +60,7 @@ import {
 } from "~/features/auth/api/session-security.queries"
 import { useWebSession } from "~/features/auth/api/session.mutations"
 import { AccountSettingsLayout } from "~/features/auth/components/account-settings-layout"
+import { AccountProtectionCard } from "~/features/auth/components/account-protection-card"
 import { TwoFactorCard } from "~/features/auth/components/two-factor-card"
 import { formatDateTime } from "~/shared/formatters/date-time"
 
@@ -189,6 +190,11 @@ export function AccountSecurityPage() {
           csrfToken={activeSession.csrf_token}
         />
       ) : null}
+
+      <AccountProtectionCard
+        userId={activeSession.user.id}
+        csrfToken={activeSession.csrf_token}
+      />
 
       <Card className="gap-0 py-0">
         <CardHeader className="border-b px-6 py-5">

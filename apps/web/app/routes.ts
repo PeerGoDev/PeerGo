@@ -110,6 +110,10 @@ export default [
   route("staff/settings/torrents", "routes/staff.settings.torrents.tsx"),
   route("staff/settings/seedbox", "routes/staff.settings.seedbox.tsx"),
   route("staff/settings/ratio-hnr", "routes/staff.settings.ratio-hnr.tsx"),
+  route(
+    "staff/settings/account-retention",
+    "routes/staff.settings.account-retention.tsx"
+  ),
   route("staff/settings/promotions", "routes/staff.settings.promotions.tsx"),
   route("staff/operations/tracker", "routes/staff.operations.tracker.tsx"),
   route("staff/operations/workers", "routes/staff.operations.workers.tsx"),

@@ -24,6 +24,8 @@ const (
 	TransactionSeedingReward        TransactionType = "seeding_reward"
 	TransactionReseedReward         TransactionType = "reseed_reward"
 	TransactionWorkgroupPayroll     TransactionType = "workgroup_payroll"
+	TransactionAccountRetentionFee  TransactionType = "account_inactivity_penalty"
+	TransactionAccountProtection    TransactionType = "account_protection_purchase"
 	TransactionHaremReward          TransactionType = "harem_reward"
 	TransactionActivityReward       TransactionType = "activity_reward"
 	TransactionTorrentBuy           TransactionType = "torrent_purchase"
@@ -51,6 +53,7 @@ var (
 	seedingMintAccountID             = uuid.MustParse("00000000-0000-7000-8000-000000000002")
 	reseedMintAccountID              = uuid.MustParse("00000000-0000-7000-8000-000000000015")
 	workgroupPayrollMintAccountID    = uuid.MustParse("00000000-0000-7000-8000-000000000016")
+	accountRetentionSinkID           = uuid.MustParse("00000000-0000-7000-8000-000000000017")
 	activityMintAccountID            = uuid.MustParse("00000000-0000-7000-8000-000000000003")
 	torrentPurchaseSinkID            = uuid.MustParse("00000000-0000-7000-8000-000000000004")
 	feeSinkAccountID                 = uuid.MustParse("00000000-0000-7000-8000-000000000005")
@@ -87,6 +90,8 @@ func SeedingMintAccountID() uuid.UUID { return seedingMintAccountID }
 func ReseedMintAccountID() uuid.UUID { return reseedMintAccountID }
 
 func WorkgroupPayrollMintAccountID() uuid.UUID { return workgroupPayrollMintAccountID }
+
+func AccountRetentionSinkID() uuid.UUID { return accountRetentionSinkID }
 
 // ActivityMintAccountID returns the system account that issues activity rewards.
 func ActivityMintAccountID() uuid.UUID { return activityMintAccountID }

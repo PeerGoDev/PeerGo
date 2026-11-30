@@ -2219,6 +2219,67 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/account-retention:
+    get:
+      operationId: getMyAccountRetention
+      summary: 查看自己的保号规则、计时和保护状态
+      tags:
+        - identity
+      x-audience:
+        - member
+      x-owner: core-identity
+      x-permission: account.retention.read.self
+      x-credential-audience: web-session
+      responses:
+        '200':
+          description: 当前账户的保号状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRetentionStatus'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/account-retention/protection:
+    post:
+      operationId: buyMyAccountProtection
+      summary: 购买一次不活跃保护
+      tags:
+        - identity
+      x-audience:
+        - member
+      x-owner: core-identity
+      x-permission: account.retention.protection.purchase.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuyAccountProtectionRequest'
+      responses:
+        '201':
+          description: 扣款和保护已生效，重试返回同一购买回执。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProtectionReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/me/ratio-watch:
     get:
       operationId: getMyRatioWatch
@@ -11379,6 +11440,65 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/settings/account-retention:
+    get:
+      operationId: getStaffAccountRetention
+      summary: 查看账号保留规则
+      tags:
+        - identity
+      x-audience:
+        - staff
+      x-owner: core-identity
+      x-permission: account.retention.manage.read
+      x-credential-audience: staff-session
+      responses:
+        '200':
+          description: 当前生效或待启用的规则。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRetentionPolicy'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    put:
+      operationId: updateStaffAccountRetention
+      summary: 保存账号保留规则
+      tags:
+        - identity
+      x-audience:
+        - staff
+      x-owner: core-identity
+      x-permission: account.retention.update
+      x-credential-audience: staff-session
+      parameters:
+        - $ref: '#/components/parameters/StaffCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAccountRetentionPolicyRequest'
+      responses:
+        '200':
+          description: 规则已保存。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRetentionPolicy'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/admin/settings/ratio-watch:
     get:
       operationId: listRatioWatchPolicyRevisions
@@ -13417,6 +13537,10 @@ components:
       type: string
       enum:
         - account.email.verify.self
+        - account.retention.manage.read
+        - account.retention.protection.purchase.self
+        - account.retention.read.self
+        - account.retention.update
         - account.totp.manage.self
         - announcement.comment.create.self
         - announcement.create
@@ -20370,6 +20494,8 @@ components:
             - harem_reward
             - reseed_reward
             - workgroup_payroll
+            - account_inactivity_penalty
+            - account_protection_purchase
             - activity_reward
             - torrent_purchase
             - promotion_product_purchase
@@ -21099,6 +21225,7 @@ components:
             enum:
               - peergo-email-verification-v1
               - peergo-password-recovery-v1
+              - peergo-account-inactivity-v1
         stats:
           $ref: '#/components/schemas/EmailDeliveryStats'
     TestEmailDeliveryRequest:
@@ -23107,6 +23234,97 @@ components:
           type: boolean
           description: H&R 完成事实或累计原始下载量已达到种子体积。
         last_settled_at:
+          type: string
+          format: date-time
+    AccountRetentionRule:
+      type: object
+      required:
+        - enabled
+        - reminder_days
+        - penalty_days
+        - daily_magic
+        - disable_at_zero
+        - protection_price
+        - protection_days
+      properties:
+        enabled:
+          type: boolean
+        reminder_days:
+          type: integer
+          minimum: 1
+          maximum: 3649
+        penalty_days:
+          type: integer
+          minimum: 2
+          maximum: 3650
+        daily_magic:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000
+        disable_at_zero:
+          type: boolean
+        protection_price:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000000
+        protection_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+    AccountRetentionPolicy:
+      allOf:
+        - $ref: '#/components/schemas/AccountRetentionRule'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              format: int64
+              minimum: 1
+            enabled_since:
+              type: string
+              format: date-time
+    AccountRetentionStatus:
+      type: object
+      required:
+        - policy
+        - magic_balance
+      properties:
+        policy:
+          $ref: '#/components/schemas/AccountRetentionPolicy'
+        magic_balance:
+          type: string
+          pattern: ^-?[0-9]+$
+        last_active_at:
+          type: string
+          format: date-time
+        reminder_at:
+          type: string
+          format: date-time
+        next_penalty_at:
+          type: string
+          format: date-time
+        protected_until:
+          type: string
+          format: date-time
+    BuyAccountProtectionRequest:
+      type: object
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int64
+          minimum: 1
+    AccountProtectionReceipt:
+      type: object
+      required:
+        - protected_until
+      properties:
+        protected_until:
           type: string
           format: date-time
     MyRatioWatchRestrictionSource:
@@ -28977,6 +29195,17 @@ components:
           type: string
           minLength: 10
           maxLength: 1000
+    UpdateAccountRetentionPolicyRequest:
+      allOf:
+        - $ref: '#/components/schemas/AccountRetentionRule'
+        - type: object
+          required:
+            - expected_version
+          properties:
+            expected_version:
+              type: integer
+              format: int64
+              minimum: 1
     RatioWatchPolicyInput:
       type: object
       additionalProperties: false

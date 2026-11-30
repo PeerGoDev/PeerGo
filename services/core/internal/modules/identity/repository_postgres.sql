@@ -880,8 +880,12 @@ WHERE lower(username) = lower(sqlc.arg(username))
   )
 FOR UPDATE;
 
--- name: CreateWebSession :exec
-WITH observed AS (
+-- name: CreateWebSession :one
+WITH active_user AS MATERIALIZED (
+    SELECT candidate.id FROM identity.users AS candidate
+    WHERE candidate.id = sqlc.arg(user_id)::uuid AND candidate.status = 'active'
+    FOR SHARE
+), observed AS (
 INSERT INTO identity.sessions (
     token_hash,
     user_id,
@@ -889,23 +893,25 @@ INSERT INTO identity.sessions (
     created_at,
     last_seen_at,
     expires_at
-) VALUES (
+) SELECT
     sqlc.arg(token_hash),
-    sqlc.arg(user_id),
+    active_user.id,
     'web',
     sqlc.arg(created_at),
     sqlc.arg(created_at),
     sqlc.arg(expires_at)
-)
+FROM active_user
 RETURNING user_id,last_seen_at
-)
+), projection AS (
 INSERT INTO identity.user_activity AS activity (user_id,last_active_at,version,updated_at)
 SELECT user_id,last_seen_at,1,last_seen_at FROM observed WHERE true
 ON CONFLICT (user_id) DO UPDATE
 SET last_active_at=EXCLUDED.last_active_at,
     version=activity.version+1,updated_at=GREATEST(activity.updated_at,EXCLUDED.updated_at)
 WHERE activity.last_active_at IS NULL
-   OR activity.last_active_at<=EXCLUDED.last_active_at-interval '5 minutes';
+   OR activity.last_active_at<=EXCLUDED.last_active_at-interval '5 minutes'
+)
+SELECT EXISTS (SELECT 1 FROM observed);
 
 -- name: GetActiveWebSession :one
 SELECT
@@ -938,13 +944,25 @@ WHERE session.token_hash = sqlc.arg(token_hash)
 -- name: TouchActiveWebSession :exec
 -- Record real authenticated web activity in the shared current projection.
 -- Both writes are atomic and coalesced; no per-request history is created.
-WITH observed AS (
+WITH active_user AS MATERIALIZED (
+    SELECT users.id
+    FROM identity.sessions AS session
+    JOIN identity.users AS users ON users.id = session.user_id
+    WHERE session.token_hash = sqlc.arg(token_hash)
+      AND session.audience = 'web'
+      AND session.revoked_at IS NULL
+      AND session.expires_at > sqlc.arg(seen_at)
+      AND session.last_seen_at <= sqlc.arg(seen_at)::timestamptz - interval '5 minutes'
+      AND users.status = 'active'
+    FOR SHARE OF users
+), observed AS (
 -- Activity writes are coalesced to five-minute buckets. This keeps the user
 -- projection useful without turning every authenticated request into a row
 -- update or collecting a detailed browsing timeline.
 UPDATE identity.sessions
 SET last_seen_at = sqlc.arg(seen_at)
 WHERE token_hash = sqlc.arg(token_hash)
+  AND user_id IN (SELECT id FROM active_user)
   AND audience = 'web'
   AND revoked_at IS NULL
   AND expires_at > sqlc.arg(seen_at)

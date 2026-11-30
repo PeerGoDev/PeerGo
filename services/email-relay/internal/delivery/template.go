@@ -17,6 +17,7 @@ const (
 	TemplateVerification     Template = "peergo-email-verification-v1"
 	TemplatePasswordRecovery Template = "peergo-password-recovery-v1"
 	TemplateDeliveryTest     Template = "peergo-delivery-test-v1"
+	TemplateInactivity       Template = "peergo-account-inactivity-v1"
 )
 
 type Request struct {
@@ -72,6 +73,13 @@ func (renderer *Renderer) Render(request Request) (Message, error) {
 		subject = fmt.Sprintf("重置你的 %s 密码", renderer.siteName)
 		textSource = "有人请求重置你的 {{.SiteName}} 账户密码。\n\n打开链接：{{.ActionURL}}\n\n链接有效至 {{.ExpiresAt}}。如果不是你本人操作，请忽略此邮件。"
 		htmlSource = `<h1>重置密码</h1><p>有人请求重置你的 <strong>{{.SiteName}}</strong> 账户密码。</p><p><a href="{{.ActionURL}}">重置密码</a></p><p>链接有效至 {{.ExpiresAt}}。如果不是你本人操作，请忽略此邮件。</p>`
+	case TemplateInactivity:
+		if request.ActionURL != "" || !request.ExpiresAt.IsZero() {
+			return Message{}, errors.New("an inactivity reminder must not carry an action link")
+		}
+		subject = fmt.Sprintf("%s 账号保留提醒", renderer.siteName)
+		textSource = "你的 {{.SiteName}} 账号已有一段时间未登录。请访问站点登录，并在账户安全中查看扣费时间和保护选项。"
+		htmlSource = `<h1>账号保留提醒</h1><p>你的 <strong>{{.SiteName}}</strong> 账号已有一段时间未登录。请访问站点登录，并在账户安全中查看扣费时间和保护选项。</p>`
 	case TemplateDeliveryTest:
 		if request.ActionURL != "" || !request.ExpiresAt.IsZero() {
 			return Message{}, errors.New("delivery test must not carry an action link")

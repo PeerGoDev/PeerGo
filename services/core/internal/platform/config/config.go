@@ -61,29 +61,9 @@ func Load() (Config, error) {
 	if err := validateCoreDatabaseURL(databaseURL, environment); err != nil {
 		return Config{}, err
 	}
-	vaultURL, err := required("PEERGO_VAULT_URL")
+	vaultURL, vaultServiceToken, err := LoadVaultConnection(environment)
 	if err != nil {
 		return Config{}, err
-	}
-	parsedVaultURL, err := url.Parse(vaultURL)
-	if err != nil || parsedVaultURL.Scheme == "" || parsedVaultURL.Host == "" || parsedVaultURL.User != nil {
-		return Config{}, errors.New("PEERGO_VAULT_URL must be an absolute URL without user info")
-	}
-	if environment == "production" && parsedVaultURL.Scheme != "https" {
-		singleServer, modeErr := isSingleServerDeployment()
-		if modeErr != nil {
-			return Config{}, modeErr
-		}
-		if !singleServer || parsedVaultURL.Scheme != "http" || parsedVaultURL.Host != "vault-api:8081" {
-			return Config{}, errors.New("PEERGO_VAULT_URL must use https, except http://vault-api:8081 in single-server production")
-		}
-	}
-	vaultServiceToken, err := required("PEERGO_VAULT_SERVICE_TOKEN")
-	if err != nil {
-		return Config{}, err
-	}
-	if len(vaultServiceToken) < 32 {
-		return Config{}, errors.New("PEERGO_VAULT_SERVICE_TOKEN must contain at least 32 bytes")
 	}
 	csrfKey, err := required("PEERGO_SESSION_CSRF_KEY")
 	if err != nil {
@@ -331,6 +311,34 @@ func Load() (Config, error) {
 		SeedingEvidenceClosureDelay: seedingEvidenceClosureDelay,
 		TurnstileSecretKey:          turnstileSecretKey,
 	}, nil
+}
+
+func LoadVaultConnection(environment string) (string, string, error) {
+	vaultURL, err := required("PEERGO_VAULT_URL")
+	if err != nil {
+		return "", "", err
+	}
+	parsed, err := url.Parse(vaultURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil {
+		return "", "", errors.New("PEERGO_VAULT_URL must be an absolute URL without user info")
+	}
+	if environment == "production" && parsed.Scheme != "https" {
+		singleServer, err := isSingleServerDeployment()
+		if err != nil {
+			return "", "", err
+		}
+		if !singleServer || parsed.Scheme != "http" || parsed.Host != "vault-api:8081" {
+			return "", "", errors.New("PEERGO_VAULT_URL must use https, except http://vault-api:8081 in single-server production")
+		}
+	}
+	token, err := required("PEERGO_VAULT_SERVICE_TOKEN")
+	if err != nil {
+		return "", "", err
+	}
+	if len(token) < 32 {
+		return "", "", errors.New("PEERGO_VAULT_SERVICE_TOKEN must contain at least 32 bytes")
+	}
+	return vaultURL, token, nil
 }
 
 func parseCoreTrustedProxyCIDRs() ([]netip.Prefix, error) {

@@ -22,6 +22,7 @@ const (
 	EmailTemplateVerification     TransactionalEmailTemplate = "peergo-email-verification-v1"
 	EmailTemplatePasswordRecovery TransactionalEmailTemplate = "peergo-password-recovery-v1"
 	EmailTemplateDeliveryTest     TransactionalEmailTemplate = "peergo-delivery-test-v1"
+	EmailTemplateInactivity       TransactionalEmailTemplate = "peergo-account-inactivity-v1"
 )
 
 // TransactionalEmailMessage is the shared delivery value for every Vault-owned
@@ -153,9 +154,9 @@ func validateTransactionalEmailMessage(message TransactionalEmailMessage) error 
 	if message.Recipient == "" {
 		return errors.New("transactional email delivery is missing required fields")
 	}
-	if message.Template == EmailTemplateDeliveryTest {
+	if message.Template == EmailTemplateDeliveryTest || message.Template == EmailTemplateInactivity {
 		if message.ActionURL != "" || !message.ExpiresAt.IsZero() {
-			return errors.New("transactional email delivery test must not contain an action link")
+			return errors.New("this transactional email must not contain an action link")
 		}
 		return nil
 	}

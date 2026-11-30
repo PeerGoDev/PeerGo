@@ -9,6 +9,10 @@ const (
 	ActionAccountPasswordRecoveryRequestAnonymous Action = "account.password.recovery.request.anonymous"
 	ActionAccountProfileUpdateSelf                Action = "account.profile.update.self"
 	ActionAccountRegisterAnonymous                Action = "account.register.anonymous"
+	ActionAccountRetentionManageRead              Action = "account.retention.manage.read"
+	ActionAccountRetentionProtectionPurchaseSelf  Action = "account.retention.protection.purchase.self"
+	ActionAccountRetentionReadSelf                Action = "account.retention.read.self"
+	ActionAccountRetentionUpdate                  Action = "account.retention.update"
 	ActionAccountTotpManageSelf                   Action = "account.totp.manage.self"
 	ActionAnnouncementCommentCreateSelf           Action = "announcement.comment.create.self"
 	ActionAnnouncementCreate                      Action = "announcement.create"
@@ -228,6 +232,26 @@ var permissionCatalog = []PermissionDefinition{
 	{
 		Action: ActionAccountRegisterAnonymous, Description: "按当前准入策略创建普通账户", Risk: RiskMedium,
 		Relationship: RelationshipNone, CredentialAudience: AudienceAnonymous,
+	},
+	{
+		Action: ActionAccountRetentionManageRead, Description: "查看账号保留规则", Risk: RiskLow,
+		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
+		Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionAccountRetentionProtectionPurchaseSelf, Description: "使用自己的魔力值购买账号不活跃保护", Risk: RiskMedium,
+		Relationship: RelationshipSelf, CredentialAudience: AudienceWebSession,
+		Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionAccountRetentionReadSelf, Description: "查看自己的账号保留与保护状态", Risk: RiskLow,
+		Relationship: RelationshipSelf, CredentialAudience: AudienceWebSession,
+		Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionAccountRetentionUpdate, Description: "配置账号保留、扣费与自动停用规则", Risk: RiskHigh,
+		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
+		Grantable: true, Discoverable: true,
 	},
 	{
 		Action: ActionAccountTotpManageSelf, Description: "管理自己的 TOTP 与恢复码", Risk: RiskHigh,

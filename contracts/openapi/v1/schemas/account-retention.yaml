@@ -1,0 +1,51 @@
+AccountRetentionRule:
+  type: object
+  required: [enabled, reminder_days, penalty_days, daily_magic, disable_at_zero, protection_price, protection_days]
+  properties:
+    enabled: { type: boolean }
+    reminder_days: { type: integer, minimum: 1, maximum: 3649 }
+    penalty_days: { type: integer, minimum: 2, maximum: 3650 }
+    daily_magic: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+    disable_at_zero: { type: boolean }
+    protection_price: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+    protection_days: { type: integer, minimum: 1, maximum: 3650 }
+
+AccountRetentionPolicy:
+  allOf:
+    - $ref: "#/AccountRetentionRule"
+    - type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        enabled_since: { type: string, format: date-time }
+
+UpdateAccountRetentionPolicyRequest:
+  allOf:
+    - $ref: "#/AccountRetentionRule"
+    - type: object
+      required: [expected_version]
+      properties:
+        expected_version: { type: integer, format: int64, minimum: 1 }
+
+AccountRetentionStatus:
+  type: object
+  required: [policy, magic_balance]
+  properties:
+    policy: { $ref: "#/AccountRetentionPolicy" }
+    magic_balance: { type: string, pattern: '^-?[0-9]+$' }
+    last_active_at: { type: string, format: date-time }
+    reminder_at: { type: string, format: date-time }
+    next_penalty_at: { type: string, format: date-time }
+    protected_until: { type: string, format: date-time }
+
+BuyAccountProtectionRequest:
+  type: object
+  required: [expected_version]
+  properties:
+    expected_version: { type: integer, format: int64, minimum: 1 }
+
+AccountProtectionReceipt:
+  type: object
+  required: [protected_until]
+  properties:
+    protected_until: { type: string, format: date-time }

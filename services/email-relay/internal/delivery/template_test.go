@@ -25,6 +25,10 @@ func TestRendererProducesVersionedSafeMessages(t *testing.T) {
 	if _, err := renderer.Render(Request{Template: TemplateDeliveryTest, Recipient: "member@example.test"}); err != nil {
 		t.Fatal(err)
 	}
+	reminder, err := renderer.Render(Request{Template: TemplateInactivity, Recipient: "member@example.test"})
+	if err != nil || !strings.Contains(reminder.Subject, "账号保留提醒") || strings.Contains(reminder.HTMLBody, "<a ") {
+		t.Fatalf("inactivity reminder = %+v, %v", reminder, err)
+	}
 	if _, err := renderer.Render(Request{Template: TemplateVerification, Recipient: "member@example.test", ActionURL: "http://peergo.example/#token=x", ExpiresAt: time.Now()}); err == nil {
 		t.Fatal("renderer accepted a plaintext action URL")
 	}

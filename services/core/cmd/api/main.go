@@ -17,6 +17,7 @@ import (
 	"github.com/peergo/peergo/services/core/internal/contracts/objectstorage"
 	"github.com/peergo/peergo/services/core/internal/contracts/trackerevent"
 	"github.com/peergo/peergo/services/core/internal/modules/accountadmin"
+	"github.com/peergo/peergo/services/core/internal/modules/accountretention"
 	"github.com/peergo/peergo/services/core/internal/modules/audit"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
 	"github.com/peergo/peergo/services/core/internal/modules/catalog"
@@ -1092,6 +1093,12 @@ func main() {
 		logger.Error("compose staff enrollment service", "error", err)
 		os.Exit(1)
 	}
+	accountRetentionRepository, err := accountretention.NewRepository(pool)
+	if err != nil {
+		logger.Error("compose account retention repository", "error", err)
+		os.Exit(1)
+	}
+	accountRetentionService := accountretention.NewService(accountRetentionRepository, identityService, authorizationService)
 	handler, err := httpserver.New(httpserver.Dependencies{
 		Readiness:                   pool.Ping,
 		Catalog:                     catalogService,
@@ -1111,6 +1118,7 @@ func main() {
 		AnnouncementAdministration:  announcementAdministrationService,
 		Wiki:                        wikiService,
 		SiteDisplaySettings:         siteDisplaySettingsService,
+		AccountRetention:            accountRetentionService,
 		UserAdministration:          userAdministrationService,
 		Notifications:               notificationService,
 		TrafficOverview:             trafficOverviewService,

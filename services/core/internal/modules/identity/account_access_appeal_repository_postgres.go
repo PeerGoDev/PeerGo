@@ -552,6 +552,18 @@ WHERE `+where+lockSQL, argument).Scan(
 		source.ReasonCode = "account_disabled"
 		source.ReasonSummary = "账户已被停用，请提交复核申请。"
 		source.StartsAt = updatedAt.UTC().Round(0)
+		var inactiveAt time.Time
+		retentionErr := query.QueryRow(ctx, `SELECT disabled_at FROM identity.account_retention_state
+WHERE user_id=$1 AND disabled_version=$2`, source.UserID, source.Version).Scan(&inactiveAt)
+		if retentionErr == nil {
+			source.ReasonCode = "account_inactivity"
+			source.ReasonSummary = "账户长期未登录，魔力余额归零后已自动停用。你可以提交复核申请。"
+			source.StartsAt = inactiveAt.UTC()
+			return source, nil
+		}
+		if !errors.Is(retentionErr, pgx.ErrNoRows) {
+			return currentAccountAccessSource{}, fmt.Errorf("load inactivity suspension: %w", retentionErr)
+		}
 		var legacyReason pgtype.Text
 		var bannedAt, bannedUntil pgtype.Timestamptz
 		legacyErr := query.QueryRow(ctx, `

@@ -524,8 +524,12 @@ func (q *Queries) CreateStaffWebAuthnChallenge(ctx context.Context, arg CreateSt
 	return err
 }
 
-const createWebSession = `-- name: CreateWebSession :exec
-WITH observed AS (
+const createWebSession = `-- name: CreateWebSession :one
+WITH active_user AS MATERIALIZED (
+    SELECT candidate.id FROM identity.users AS candidate
+    WHERE candidate.id = $1::uuid AND candidate.status = 'active'
+    FOR SHARE
+), observed AS (
 INSERT INTO identity.sessions (
     token_hash,
     user_id,
@@ -533,16 +537,16 @@ INSERT INTO identity.sessions (
     created_at,
     last_seen_at,
     expires_at
-) VALUES (
-    $1,
+) SELECT
     $2,
+    active_user.id,
     'web',
     $3,
     $3,
     $4
-)
+FROM active_user
 RETURNING user_id,last_seen_at
-)
+), projection AS (
 INSERT INTO identity.user_activity AS activity (user_id,last_active_at,version,updated_at)
 SELECT user_id,last_seen_at,1,last_seen_at FROM observed WHERE true
 ON CONFLICT (user_id) DO UPDATE
@@ -550,23 +554,27 @@ SET last_active_at=EXCLUDED.last_active_at,
     version=activity.version+1,updated_at=GREATEST(activity.updated_at,EXCLUDED.updated_at)
 WHERE activity.last_active_at IS NULL
    OR activity.last_active_at<=EXCLUDED.last_active_at-interval '5 minutes'
+)
+SELECT EXISTS (SELECT 1 FROM observed)
 `
 
 type CreateWebSessionParams struct {
-	TokenHash []byte
 	UserID    uuid.UUID
+	TokenHash []byte
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
 }
 
-func (q *Queries) CreateWebSession(ctx context.Context, arg CreateWebSessionParams) error {
-	_, err := q.db.Exec(ctx, createWebSession,
-		arg.TokenHash,
+func (q *Queries) CreateWebSession(ctx context.Context, arg CreateWebSessionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, createWebSession,
 		arg.UserID,
+		arg.TokenHash,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
-	return err
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const getAccountRestrictionForUpdate = `-- name: GetAccountRestrictionForUpdate :one
@@ -4396,14 +4404,26 @@ func (q *Queries) SetRegistrationCredential(ctx context.Context, arg SetRegistra
 }
 
 const touchActiveWebSession = `-- name: TouchActiveWebSession :exec
-WITH observed AS (
+WITH active_user AS MATERIALIZED (
+    SELECT users.id
+    FROM identity.sessions AS session
+    JOIN identity.users AS users ON users.id = session.user_id
+    WHERE session.token_hash = $1
+      AND session.audience = 'web'
+      AND session.revoked_at IS NULL
+      AND session.expires_at > $2
+      AND session.last_seen_at <= $2::timestamptz - interval '5 minutes'
+      AND users.status = 'active'
+    FOR SHARE OF users
+), observed AS (
 UPDATE identity.sessions
-SET last_seen_at = $1
-WHERE token_hash = $2
+SET last_seen_at = $2
+WHERE token_hash = $1
+  AND user_id IN (SELECT id FROM active_user)
   AND audience = 'web'
   AND revoked_at IS NULL
-  AND expires_at > $1
-  AND last_seen_at <= $1::timestamptz - interval '5 minutes'
+  AND expires_at > $2
+  AND last_seen_at <= $2::timestamptz - interval '5 minutes'
 RETURNING user_id,last_seen_at
 )
 INSERT INTO identity.user_activity AS activity (user_id,last_active_at,version,updated_at)
@@ -4416,8 +4436,8 @@ WHERE activity.last_active_at IS NULL
 `
 
 type TouchActiveWebSessionParams struct {
-	SeenAt    pgtype.Timestamptz
 	TokenHash []byte
+	SeenAt    pgtype.Timestamptz
 }
 
 // Record real authenticated web activity in the shared current projection.
@@ -4426,7 +4446,7 @@ type TouchActiveWebSessionParams struct {
 // projection useful without turning every authenticated request into a row
 // update or collecting a detailed browsing timeline.
 func (q *Queries) TouchActiveWebSession(ctx context.Context, arg TouchActiveWebSessionParams) error {
-	_, err := q.db.Exec(ctx, touchActiveWebSession, arg.SeenAt, arg.TokenHash)
+	_, err := q.db.Exec(ctx, touchActiveWebSession, arg.TokenHash, arg.SeenAt)
 	return err
 }
 

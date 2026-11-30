@@ -4,10 +4,17 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type emailOperationsRepositoryStub struct {
-	at time.Time
+	at        time.Time
+	addresses []EmailRecord
+}
+
+func (stub *emailOperationsRepositoryStub) ListEmails(context.Context, []uuid.UUID) ([]EmailRecord, error) {
+	return stub.addresses, nil
 }
 
 type emailOperationsSenderStub struct {
@@ -67,5 +74,22 @@ func TestEmailOperationsTestNormalizesAndDoesNotCreateBearerLink(t *testing.T) {
 	if acceptedAt != now.UTC() || sender.message.Template != EmailTemplateDeliveryTest ||
 		sender.message.Recipient != "admin@example.com" || sender.message.ActionURL != "" || !sender.message.ExpiresAt.IsZero() {
 		t.Fatalf("accepted at = %s, message = %+v", acceptedAt, sender.message)
+	}
+}
+
+func TestAccountRetentionReminderUsesStoredRecipient(t *testing.T) {
+	t.Parallel()
+	ref := uuid.New()
+	repository := &emailOperationsRepositoryStub{addresses: []EmailRecord{
+		{CredentialRef: ref, Email: "member@example.test"},
+	}}
+	sender := &emailOperationsSenderStub{}
+	service := &EmailOperationsService{repository: repository, sender: sender}
+	if err := service.SendAccountRetentionReminder(t.Context(), ref); err != nil {
+		t.Fatal(err)
+	}
+	if sender.message.Template != EmailTemplateInactivity || sender.message.Recipient != "member@example.test" ||
+		sender.message.ActionURL != "" || !sender.message.ExpiresAt.IsZero() {
+		t.Fatalf("unexpected reminder format: %+v", sender.message)
 	}
 }

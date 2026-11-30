@@ -102,6 +102,10 @@ paths:
     $ref: "./domains/traffic.yaml#/MyTrafficPath"
   /api/v1/me/tracker-activity:
     $ref: "./domains/profile-activity.yaml#/MyTrackerActivityPath"
+  /api/v1/me/account-retention:
+    $ref: "./domains/account-retention.yaml#/MyAccountRetentionPath"
+  /api/v1/me/account-retention/protection:
+    $ref: "./domains/account-retention.yaml#/MyAccountProtectionPath"
   /api/v1/me/ratio-watch:
     $ref: "./domains/ratio.yaml#/MyRatioWatchPath"
   /api/v1/me/newcomer-assessment:
@@ -478,6 +482,8 @@ paths:
     $ref: "./domains/traffic.yaml#/HNRAppealsPath"
   /api/v1/admin/hnr/appeals/{appeal_id}/decision:
     $ref: "./domains/traffic.yaml#/HNRAppealDecisionPath"
+  /api/v1/admin/settings/account-retention:
+    $ref: "./domains/account-retention.yaml#/StaffAccountRetentionPath"
   /api/v1/admin/settings/ratio-watch:
     $ref: "./domains/ratio.yaml#/RatioWatchPolicyPath"
   /api/v1/admin/settings/ratio-watch/preview:

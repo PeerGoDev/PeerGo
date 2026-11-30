@@ -654,6 +654,8 @@ function magicSourceLabel(value: string) {
     harem_reward: "后宫奖励",
     reseed_reward: "复活奖励",
     workgroup_payroll: "工作组工资",
+    account_inactivity_penalty: "不活跃扣费",
+    account_protection_purchase: "账号保护",
     activity_reward: "活动奖励",
     torrent_purchase: "种子购买",
     promotion_product_purchase: "种子促销",

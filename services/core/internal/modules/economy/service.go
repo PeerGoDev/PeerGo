@@ -85,7 +85,7 @@ func normalizeRecordCommand(command RecordCommand) (RecordCommand, error) {
 
 func validTransactionType(value TransactionType) bool {
 	switch value {
-	case TransactionSeedingReward, TransactionReseedReward, TransactionWorkgroupPayroll, TransactionHaremReward, TransactionActivityReward, TransactionTorrentBuy,
+	case TransactionSeedingReward, TransactionReseedReward, TransactionWorkgroupPayroll, TransactionAccountRetentionFee, TransactionAccountProtection, TransactionHaremReward, TransactionActivityReward, TransactionTorrentBuy,
 		TransactionPromotionBuy, TransactionMedalBuy, TransactionMemberGift, TransactionTip,
 		TransactionSocialRedPacketFund, TransactionSocialRedPacketClaim, TransactionRefund, TransactionAdjustment,
 		TransactionMagicShopPurchase, TransactionScratchCardPurchase, TransactionScratchCardPayout,

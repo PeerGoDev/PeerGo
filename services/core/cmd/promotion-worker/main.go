@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/peergo/peergo/services/core/internal/modules/accountretention"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/haremreward"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/magicstore"
 	"github.com/peergo/peergo/services/core/internal/modules/hnradmin"
@@ -238,10 +239,25 @@ func main() {
 		logger.Error("compose magic game runner", "error", err)
 		os.Exit(1)
 	}
+	retentionRepository, err := accountretention.NewRepository(pool)
+	if err != nil {
+		logger.Error("compose account retention repository", "error", err)
+		os.Exit(1)
+	}
+	vaultURL, vaultToken, err := config.LoadVaultConnection(settings.Environment)
+	if err != nil {
+		logger.Error("configure account retention mail", "error", err)
+		os.Exit(1)
+	}
+	vaultClient, err := identity.NewVaultClient(vaultURL, vaultToken, 8*time.Second)
+	if err != nil {
+		logger.Error("compose account retention mail client", "error", err)
+		os.Exit(1)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger.Info("Core policy worker started", "controls", []string{"promotion", "hnr_policy", "workgroup_benefit", "vip_benefit", "ratio_watch", "newcomer_assessment", "hnr_enforcement", "workgroup_contribution_enforcement", "workgroup_payroll", "harem_reward", "magic_games"})
-	errors := make(chan error, 11)
+	logger.Info("Core policy worker started", "controls", []string{"promotion", "hnr_policy", "workgroup_benefit", "vip_benefit", "ratio_watch", "newcomer_assessment", "hnr_enforcement", "workgroup_contribution_enforcement", "workgroup_payroll", "harem_reward", "magic_games", "account_retention"})
+	errors := make(chan error, 12)
 	go func() { errors <- dispatcher.Run(ctx) }()
 	go func() { errors <- hnrDispatcher.Run(ctx) }()
 	go func() { errors <- benefitDispatcher.Run(ctx) }()
@@ -255,6 +271,7 @@ func main() {
 	}()
 	go func() { errors <- haremRewardRunner.Run(ctx) }()
 	go func() { errors <- magicGameRunner.Run(ctx) }()
+	go func() { errors <- accountretention.Run(ctx, retentionRepository, vaultClient, logger) }()
 	if err := <-errors; err != nil {
 		logger.Error("Core policy worker stopped unexpectedly", "error", err)
 		os.Exit(1)

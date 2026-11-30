@@ -10,9 +10,24 @@ import {
   type UserWebSessionList,
 } from "~/features/auth/api/session-security.queries"
 import { sessionKeys } from "~/features/auth/api/session.mutations"
+import { accountRetentionStatusKey } from "~/features/auth/components/account-protection-card"
 import { AccountSecurityPage } from "~/features/auth/pages/account-security-page"
+import type { components } from "~/generated/api"
 
 const userId = "0198f20a-6da8-7e51-9c64-111111111111"
+const retention: components["schemas"]["AccountRetentionStatus"] = {
+  policy: {
+    enabled: false,
+    version: 3,
+    reminder_days: 30,
+    penalty_days: 60,
+    daily_magic: 5000,
+    disable_at_zero: true,
+    protection_price: 150000,
+    protection_days: 60,
+  },
+  magic_balance: "200000",
+}
 
 describe("AccountSecurityPage", () => {
   afterEach(() => {
@@ -181,6 +196,58 @@ describe("AccountSecurityPage", () => {
       "/login"
     )
   })
+
+  it("confirms the displayed protection price and refreshes the active protection", async () => {
+    const user = userEvent.setup()
+    const queryClient = accountSecurityQueryClient()
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Infinity },
+    })
+    const active = {
+      ...retention,
+      policy: { ...retention.policy, enabled: true },
+    }
+    queryClient.setQueryData(accountRetentionStatusKey(userId), active)
+    const protectedUntil = "2027-02-01T09:00:00Z"
+    const fetchMock = vi.fn(async (request: Request) => {
+      if (request.method === "POST") {
+        expect(new URL(request.url).pathname).toBe(
+          "/api/v1/me/account-retention/protection"
+        )
+        expect(request.headers.get("Idempotency-Key")).toMatch(
+          /^[0-9a-f-]{36}$/
+        )
+        expect(await request.json()).toEqual({ expected_version: 3 })
+        return jsonResponse({ protected_until: protectedUntil }, 201)
+      }
+      expect(new URL(request.url).pathname).toBe("/api/v1/me/account-retention")
+      return jsonResponse({
+        ...active,
+        protected_until: protectedUntil,
+        magic_balance: "50000",
+      })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={["/account/security"]}>
+        <QueryClientProvider client={queryClient}>
+          <AccountSecurityPage />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    await user.click(screen.getByRole("button", { name: "购买保护" }))
+    expect(
+      screen.getByRole("heading", { name: "购买 60 天不活跃保护" })
+    ).toBeVisible()
+    expect(screen.getByText(/确认后立即扣除 150,000/)).toBeVisible()
+    expect(fetchMock).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "确认购买" }))
+    expect(await screen.findByText(/保护生效至/)).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "购买保护" })
+    ).not.toBeInTheDocument()
+  })
 })
 
 function accountSecurityQueryClient() {
@@ -226,12 +293,13 @@ function accountSecurityQueryClient() {
     ],
   }
   queryClient.setQueryData(sessionSecurityKeys.sessions(userId), sessions)
+  queryClient.setQueryData(accountRetentionStatusKey(userId), retention)
   return queryClient
 }
 
-function jsonResponse(body: unknown) {
+function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { "Content-Type": "application/json" },
   })
 }

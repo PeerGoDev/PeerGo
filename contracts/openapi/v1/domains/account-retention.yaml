@@ -1,0 +1,92 @@
+MyAccountRetentionPath:
+  get:
+    operationId: getMyAccountRetention
+    summary: 查看自己的保号规则、计时和保护状态
+    tags: [identity]
+    x-audience: [member]
+    x-owner: core-identity
+    x-permission: account.retention.read.self
+    x-credential-audience: web-session
+    responses:
+      "200":
+        description: 当前账户的保号状态。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/account-retention.yaml#/AccountRetentionStatus" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+MyAccountProtectionPath:
+  post:
+    operationId: buyMyAccountProtection
+    summary: 购买一次不活跃保护
+    tags: [identity]
+    x-audience: [member]
+    x-owner: core-identity
+    x-permission: account.retention.protection.purchase.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "./identity.yaml#/WebCSRFHeader"
+      - $ref: "./identity.yaml#/IdempotencyKeyHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/account-retention.yaml#/BuyAccountProtectionRequest" }
+    responses:
+      "201":
+        description: 扣款和保护已生效，重试返回同一购买回执。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/account-retention.yaml#/AccountProtectionReceipt" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+StaffAccountRetentionPath:
+  get:
+    operationId: getStaffAccountRetention
+    summary: 查看账号保留规则
+    tags: [identity]
+    x-audience: [staff]
+    x-owner: core-identity
+    x-permission: account.retention.manage.read
+    x-credential-audience: staff-session
+    responses:
+      "200":
+        description: 当前生效或待启用的规则。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/account-retention.yaml#/AccountRetentionPolicy" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+  put:
+    operationId: updateStaffAccountRetention
+    summary: 保存账号保留规则
+    tags: [identity]
+    x-audience: [staff]
+    x-owner: core-identity
+    x-permission: account.retention.update
+    x-credential-audience: staff-session
+    parameters:
+      - $ref: "./authz.yaml#/StaffCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/account-retention.yaml#/UpdateAccountRetentionPolicyRequest" }
+    responses:
+      "200":
+        description: 规则已保存。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/account-retention.yaml#/AccountRetentionPolicy" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }

@@ -42,6 +42,7 @@ type passwordRecoveryService interface {
 type emailOperationsService interface {
 	Status(context.Context) (credentials.EmailOperationsStatus, error)
 	Test(context.Context, string) (time.Time, error)
+	SendAccountRetentionReminder(context.Context, uuid.UUID) error
 }
 
 type twoFactorService interface {
@@ -135,6 +136,26 @@ func New(service credentialService, emailVerification emailVerificationService, 
 			AcceptedAt time.Time `json:"accepted_at"`
 			Template   string    `json:"template"`
 		}{acceptedAt, string(credentials.EmailTemplateDeliveryTest)})
+	})))
+	mux.Handle("POST /internal/v1/operations/email/account-inactivity", requireServiceToken(serviceToken, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !requireJSON(w, r) {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxCredentialRequestBytes)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		var input struct {
+			CredentialRef uuid.UUID `json:"credential_ref"`
+		}
+		if err := decoder.Decode(&input); err != nil || ensureJSONEOF(decoder) != nil || input.CredentialRef == uuid.Nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_request"})
+			return
+		}
+		if emailOperations.SendAccountRetentionReminder(r.Context(), input.CredentialRef) != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "email_delivery_unavailable"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})))
 	mux.Handle("POST /internal/v1/identifiers/emails", requireServiceToken(serviceToken, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !requireJSON(w, r) {

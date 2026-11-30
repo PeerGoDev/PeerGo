@@ -38,6 +38,8 @@ MagicStatementEntry:
           harem_reward,
           reseed_reward,
           workgroup_payroll,
+          account_inactivity_penalty,
+          account_protection_purchase,
           activity_reward,
           torrent_purchase,
           promotion_product_purchase,

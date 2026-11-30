@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/url"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 var (
@@ -43,6 +45,7 @@ type EmailOperationsStatus struct {
 
 type EmailOperationsRepository interface {
 	EmailOperations(context.Context, time.Time) (EmailOperationsStats, error)
+	ListEmails(context.Context, []uuid.UUID) ([]EmailRecord, error)
 }
 
 type EmailOperationsService struct {
@@ -84,7 +87,7 @@ func (service *EmailOperationsService) Status(ctx context.Context) (EmailOperati
 		VerificationTTLSeconds:       int64(emailVerificationTTL / time.Second),
 		PasswordRecoveryTTLSeconds:   int64(passwordRecoveryTTL / time.Second),
 		CooldownSeconds:              int64(emailVerificationCooldown / time.Second),
-		Templates:                    []string{string(EmailTemplateVerification), string(EmailTemplatePasswordRecovery)},
+		Templates:                    []string{string(EmailTemplateVerification), string(EmailTemplatePasswordRecovery), string(EmailTemplateInactivity)},
 		Stats:                        stats,
 	}, nil
 }
@@ -105,4 +108,14 @@ func (service *EmailOperationsService) Test(ctx context.Context, rawRecipient st
 		return time.Time{}, errors.Join(ErrEmailTestDelivery, err)
 	}
 	return acceptedAt, nil
+}
+
+func (service *EmailOperationsService) SendAccountRetentionReminder(ctx context.Context, credentialRef uuid.UUID) error {
+	recipients, err := service.repository.ListEmails(ctx, []uuid.UUID{credentialRef})
+	if err != nil || len(recipients) == 0 {
+		return err
+	}
+	return service.sender.SendTransactionalEmail(ctx, TransactionalEmailMessage{
+		Template: EmailTemplateInactivity, Recipient: recipients[0].Email,
+	})
 }

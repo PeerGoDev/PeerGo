@@ -507,6 +507,7 @@ type Handler struct {
 	announcementAdministration  AnnouncementAdministrationService
 	wiki                        WikiService
 	siteDisplaySettings         SiteDisplaySettingsService
+	accountRetention            AccountRetentionService
 	userAdministration          UserAdministrationService
 	notifications               NotificationService
 	trafficOverview             TrafficOverviewService

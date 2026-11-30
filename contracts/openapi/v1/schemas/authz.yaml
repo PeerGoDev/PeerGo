@@ -2,6 +2,10 @@ CapabilityAction:
   type: string
   enum:
     - account.email.verify.self
+    - account.retention.manage.read
+    - account.retention.protection.purchase.self
+    - account.retention.read.self
+    - account.retention.update
     - account.totp.manage.self
     - announcement.comment.create.self
     - announcement.create

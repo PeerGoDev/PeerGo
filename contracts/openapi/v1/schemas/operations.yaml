@@ -897,7 +897,7 @@ EmailSettingsOverview:
       uniqueItems: true
       items:
         type: string
-        enum: [peergo-email-verification-v1, peergo-password-recovery-v1]
+        enum: [peergo-email-verification-v1, peergo-password-recovery-v1, peergo-account-inactivity-v1]
     stats: { $ref: "#/EmailDeliveryStats" }
 
 TestEmailDeliveryRequest:

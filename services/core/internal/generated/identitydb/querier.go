@@ -27,7 +27,7 @@ type Querier interface {
 	CountInvitationQuotaUsage(ctx context.Context, arg CountInvitationQuotaUsageParams) (int64, error)
 	CountManagedUsers(ctx context.Context, arg CountManagedUsersParams) (int64, error)
 	CreateStaffWebAuthnChallenge(ctx context.Context, arg CreateStaffWebAuthnChallengeParams) error
-	CreateWebSession(ctx context.Context, arg CreateWebSessionParams) error
+	CreateWebSession(ctx context.Context, arg CreateWebSessionParams) (bool, error)
 	GetAccountRestrictionForUpdate(ctx context.Context, arg GetAccountRestrictionForUpdateParams) (GetAccountRestrictionForUpdateRow, error)
 	GetAccountSecurityOverview(ctx context.Context, userID uuid.UUID) (GetAccountSecurityOverviewRow, error)
 	GetActiveStaffSession(ctx context.Context, arg GetActiveStaffSessionParams) (GetActiveStaffSessionRow, error)
