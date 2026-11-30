@@ -209,9 +209,8 @@ function WorkgroupsContent({
   const [historyMembership, setHistoryMembership] =
     React.useState<WorkgroupMembership>()
   const [grantOpen, setGrantOpen] = React.useState(false)
-  const [policyEditor, setPolicyEditor] = React.useState<
-    "new" | WorkgroupContributionPolicyRevision
-  >()
+  const [policyEditor, setPolicyEditor] =
+    React.useState<WorkgroupContributionPolicyRevision>()
   const overview = useQuery(adminWorkgroupOverviewQueryOptions)
   const applications = useQuery(
     adminWorkgroupApplicationsQueryOptions("pending")
@@ -359,15 +358,17 @@ function WorkgroupsContent({
             贡献目标 · {groupLabel(groupKind)}
           </CardTitle>
           <CardDescription>
-            {groupKind === "review"
-              ? "规则会按月沿用。已排定的种审规则可在生效前直接编辑，变更会自动留痕。"
-              : "当前目标用于本月展示；新目标只能从后续完整自然月生效，历史版本不会被覆盖。"}
+            当前规则保存后用于本月统计。已排定的规则也可编辑，每次修改都会留痕。
           </CardDescription>
           <CardAction className="flex items-center gap-2">
-            {canIssuePolicy && policies.data ? (
-              <Button size="sm" onClick={() => setPolicyEditor("new")}>
-                <CalendarClockIcon data-icon="inline-start" />
-                设置后续目标
+            {canIssuePolicy && policies.data?.current ? (
+              <Button
+                size="sm"
+                onClick={() =>
+                  setPolicyEditor(policies.data?.current ?? undefined)
+                }
+              >
+                编辑当前规则
               </Button>
             ) : null}
           </CardAction>
@@ -380,11 +381,7 @@ function WorkgroupsContent({
           ) : (
             <ContributionPolicyPanel
               page={policies.data}
-              onEditScheduled={
-                canIssuePolicy && groupKind === "review"
-                  ? setPolicyEditor
-                  : undefined
-              }
+              onEditScheduled={canIssuePolicy ? setPolicyEditor : undefined}
             />
           )}
         </CardContent>
@@ -419,11 +416,9 @@ function WorkgroupsContent({
         csrfToken={csrfToken}
         onOpenChange={setGrantOpen}
       />
-      {policies.data && policyEditor ? (
+      {policyEditor ? (
         <ContributionPolicyDialog
-          groupKind={groupKind}
-          page={policies.data}
-          scheduled={policyEditor === "new" ? undefined : policyEditor}
+          initial={policyEditor}
           csrfToken={csrfToken}
           canPay={canPay}
           onOpenChange={(open) => !open && setPolicyEditor(undefined)}
@@ -485,7 +480,7 @@ function ContributionPolicyPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 rounded-md border bg-muted/20 p-4 sm:grid-cols-3">
+      <div className="grid gap-3 rounded-md border bg-muted/20 p-4 sm:grid-cols-2">
         <div>
           <div className="text-xs text-muted-foreground">本月目标</div>
           <div className="mt-1 font-medium tabular-nums">
@@ -507,12 +502,6 @@ function ContributionPolicyPanel({
               : "自然月 · 仅观察"}
           </div>
         </div>
-        <div>
-          <div className="text-xs text-muted-foreground">最早可新增的月份</div>
-          <div className="mt-1 font-medium">
-            {formatPolicyMonth(page.minimum_effective_from)}
-          </div>
-        </div>
       </div>
 
       {page.items.length === 0 ? (
@@ -532,7 +521,7 @@ function ContributionPolicyPanel({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>版本</TableHead>
+                <TableHead>记录编号</TableHead>
                 <TableHead>目标</TableHead>
                 <TableHead>执行规则</TableHead>
                 <TableHead>生效月份</TableHead>
@@ -546,7 +535,7 @@ function ContributionPolicyPanel({
               {page.items.map((policy) => (
                 <TableRow key={policy.revision}>
                   <TableCell className="tabular-nums">
-                    第 {policy.revision} 版
+                    #{policy.revision}
                   </TableCell>
                   <TableCell className="font-medium tabular-nums">
                     {formatContributionValue(
@@ -592,8 +581,7 @@ function ContributionPolicyPanel({
                   <TableCell>{formatDateTime(policy.created_at)}</TableCell>
                   {onEditScheduled ? (
                     <TableCell>
-                      {policy.group_kind === "review" &&
-                      policy.timeline_state === "scheduled" &&
+                      {policy.timeline_state === "scheduled" &&
                       policy.effective_from ? (
                         <Button
                           type="button"
@@ -627,30 +615,24 @@ function reviewPayrollTermsText(policy: WorkgroupContributionPolicyRevision) {
 }
 
 function ContributionPolicyDialog({
-  groupKind,
-  page,
-  scheduled,
+  initial,
   csrfToken,
   canPay,
   onOpenChange,
 }: {
-  groupKind: WorkgroupKind
-  page: WorkgroupContributionPolicyPage
-  scheduled?: WorkgroupContributionPolicyRevision
+  initial: WorkgroupContributionPolicyRevision
   csrfToken: string
   canPay: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const mutation = useIssueWorkgroupContributionPolicy()
-  const minimumMonth = monthInputValue(page.minimum_effective_from)
-  const initial = scheduled ?? page.items[0] ?? page.current
-  const [effectiveMonth, setEffectiveMonth] = React.useState(
-    scheduled?.effective_from
-      ? monthInputValue(scheduled.effective_from)
-      : minimumMonth
-  )
+  const groupKind = initial.group_kind
+  const scheduledMonth =
+    initial.timeline_state === "scheduled"
+      ? (initial.effective_from ?? undefined)
+      : undefined
   const [target, setTarget] = React.useState(
-    groupKind === "review" && initial ? String(initial.target_value) : ""
+    String(initial.target_value / contributionTargetValue(groupKind, 1))
   )
   const [reason, setReason] = React.useState("")
   const [accuracy, setAccuracy] = React.useState(
@@ -691,13 +673,12 @@ function ContributionPolicyDialog({
         idempotencyKey: crypto.randomUUID(),
         groupKind,
         targetValue: contributionTargetValue(groupKind, targetNumber),
-        effectiveFrom:
-          scheduled?.effective_from ?? monthToEffectiveFrom(effectiveMonth),
+        effectiveFrom: scheduledMonth,
         reason:
-          scheduled && reasonLength < 10
-            ? `调整尚未生效的种审组规则。${reasonText}`
+          reasonLength < 10
+            ? `调整${groupLabel(groupKind)}的贡献规则。${reasonText}`
             : reasonText,
-        replacesRevision: scheduled?.revision,
+        replacesRevision: initial.revision,
         reviewAccuracyPercent: reviewSettings ? Number(accuracy) : undefined,
         reviewBonusPerVote: reviewSettings ? Number(bonus) : undefined,
       })
@@ -712,35 +693,19 @@ function ContributionPolicyDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {scheduled
-              ? "编辑已排定的种审组规则"
-              : `设置${groupLabel(groupKind)}后续贡献目标`}
+            {scheduledMonth
+              ? `编辑已排定的${groupLabel(groupKind)}规则`
+              : `编辑${groupLabel(groupKind)}当前规则`}
           </DialogTitle>
           <DialogDescription>
-            {scheduled
-              ? "保存后仍在原定月份生效，系统会自动记录这次调整。"
-              : `可从 ${formatPolicyMonth(page.minimum_effective_from)} 起安排新规则。`}
+            {scheduledMonth
+              ? `仍于 ${formatPolicyMonth(scheduledMonth)} 生效，系统会记录这次调整。`
+              : "保存后立即用于本月统计和月结，已结束的月份按当时的规则对账。"}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-5">
           <FieldGroup>
             <MutationError error={mutation.error} />
-            <Field>
-              <FieldLabel htmlFor="contribution-policy-month">
-                生效月份
-              </FieldLabel>
-              <Input
-                id="contribution-policy-month"
-                type="month"
-                min={scheduled ? undefined : minimumMonth}
-                disabled={Boolean(scheduled)}
-                value={effectiveMonth}
-                onChange={(event) => setEffectiveMonth(event.target.value)}
-              />
-              <FieldDescription>
-                从该月 1 日 00:00 UTC 开始用于整月统计。
-              </FieldDescription>
-            </Field>
             <Field data-invalid={Boolean(targetError)}>
               <FieldLabel htmlFor="contribution-policy-target">
                 每位成员目标（{contributionTargetUnit(groupKind)}）
@@ -756,8 +721,8 @@ function ContributionPolicyDialog({
                 onChange={(event) => setTarget(event.target.value)}
               />
               <FieldDescription>
-                {page.current?.enforcement_mode === "miss_limit"
-                  ? `调整后仍保留现有执行规则：前 ${page.current.allowed_misses} 次未达标标记，第 ${page.current.allowed_misses + 1} 次结束资格。`
+                {initial.enforcement_mode === "miss_limit"
+                  ? `前 ${initial.allowed_misses} 次未达标标记，第 ${initial.allowed_misses + 1} 次结束资格。`
                   : "当前阶段只展示完成情况，不会自动变更成员资格。"}
               </FieldDescription>
               <FieldError>{targetError}</FieldError>
@@ -805,7 +770,7 @@ function ContributionPolicyDialog({
             ) : null}
             <Field data-invalid={Boolean(reasonError)}>
               <FieldLabel htmlFor="contribution-policy-reason">
-                {scheduled ? "设置理由（选填）" : "设置理由"}
+                设置理由（选填）
               </FieldLabel>
               <Textarea
                 id="contribution-policy-reason"
@@ -815,7 +780,7 @@ function ContributionPolicyDialog({
                 onChange={(event) => setReason(event.target.value)}
               />
               <FieldDescription>
-                理由会和签发人、请求编号一起保存在不可变历史中。
+                系统会记录修改内容、操作人、时间和理由。
               </FieldDescription>
               <FieldError>{reasonError}</FieldError>
             </Field>
@@ -827,7 +792,6 @@ function ContributionPolicyDialog({
             <Button
               type="submit"
               disabled={
-                !effectiveMonth ||
                 !target ||
                 Boolean(targetValidationError) ||
                 Boolean(reasonError) ||
@@ -840,7 +804,7 @@ function ContributionPolicyDialog({
               ) : (
                 <CalendarClockIcon data-icon="inline-start" />
               )}
-              {scheduled ? "保存规则" : "确认设置"}
+              保存规则
             </Button>
           </DialogFooter>
         </form>
@@ -1693,16 +1657,6 @@ function OverviewSkeleton() {
 
 function groupLabel(kind: WorkgroupKind) {
   return groupOptions.find((option) => option.value === kind)?.label ?? kind
-}
-
-function monthInputValue(value: string) {
-  const date = new Date(value)
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0")
-  return date.getUTCFullYear() + "-" + month
-}
-
-function monthToEffectiveFrom(value: string) {
-  return value + "-01T00:00:00.000Z"
 }
 
 function formatPolicyMonth(value: string) {

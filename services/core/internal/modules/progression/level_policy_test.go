@@ -3,13 +3,79 @@ package progression
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
 )
+
+func TestPostgresLevelSettingsApplyOnlyLatestEditAtSameHour(t *testing.T) {
+	databaseURL := os.Getenv("PEERGO_TEST_CORE_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("PEERGO_TEST_CORE_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	staff := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO identity.users (id, credential_ref, username, display_name, status)
+VALUES ($1, $2, $3, 'Level settings test', 'active')`, staff, uuid.New(), "levels-"+staff.String()[:8]); err != nil {
+		t.Fatal(err)
+	}
+	repository, err := NewPostgresLevelPolicyRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Hour).Add(15 * time.Minute)
+	authorizer := &levelPolicyAuthorizerStub{decision: allowedLevelPolicyDecision(now)}
+	service, err := NewLevelPolicyService(repository, authorizer, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := authz.StaffActor{Subject: authz.Subject{ID: staff, Status: authz.SubjectActive}}
+	page, err := service.Overview(ctx, actor)
+	if err != nil || len(page.Items) == 0 {
+		t.Fatalf("load level settings: %+v, %v", page, err)
+	}
+	input := IssueLevelPolicyInput{
+		RequestID: uuid.New(), ExpectedSequence: page.Items[0].Sequence,
+		Reason: "editing the level requirements",
+		Levels: []LevelRule{
+			{Level: 1},
+			{Level: 2, MinimumExperience: 1_000},
+		},
+	}
+	first, err := service.IssueLevelPolicy(ctx, actor, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.RequestID = uuid.New()
+	input.ExpectedSequence = first.Sequence
+	input.Levels[1].MinimumExperience++
+	second, err := service.IssueLevelPolicy(ctx, actor, input)
+	if err != nil || !second.EffectiveAt.Equal(first.EffectiveAt) {
+		t.Fatalf("save another edit in the same slot: %+v, %v", second, err)
+	}
+	page, err = service.Overview(ctx, actor)
+	if err != nil || len(page.Items) < 2 || !page.Items[1].Superseded {
+		t.Fatalf("level history after edit: %+v, %v", page, err)
+	}
+	activated, ok, err := repository.ActivateDueLevelPolicy(ctx, second.EffectiveAt)
+	if err != nil || !ok || activated.PolicyVersion != second.PolicyVersion {
+		t.Fatalf("activate latest edit: %+v, %v, %v", activated, ok, err)
+	}
+	if _, ok, err := repository.ActivateDueLevelPolicy(ctx, second.EffectiveAt); err != nil || ok {
+		t.Fatalf("activation repeated for an outdated edit: %v, %v", ok, err)
+	}
+}
 
 type levelPolicyRepositoryStub struct {
 	overview        []LevelPolicyRevision

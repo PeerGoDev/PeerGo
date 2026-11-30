@@ -157,10 +157,22 @@ func (repository *PostgresRepository) Issue(ctx context.Context, command IssueCo
 	if err != nil {
 		return PolicyRevision{}, fmt.Errorf("lock latest newcomer policy: %w", err)
 	}
-	if !command.EffectiveAt.After(latest.EffectiveAt) {
+	immediate := command.EffectiveAt.IsZero()
+	if immediate {
+		command.EffectiveAt = command.OccurredAt.UTC().Truncate(time.Microsecond)
+	} else if !command.EffectiveAt.After(latest.EffectiveAt) {
 		return PolicyRevision{}, ErrConflict
 	}
-	if latest.PolicyInput == command.Policy {
+	previous := latest
+	if immediate && latest.EffectiveAt.After(command.EffectiveAt) {
+		previous, err = scanPolicy(tx.QueryRow(ctx, policySelect+`
+WHERE revision.effective_at <= $1
+ORDER BY revision.effective_at DESC, revision.revision DESC LIMIT 1`, command.EffectiveAt), command.OccurredAt)
+		if err != nil {
+			return PolicyRevision{}, fmt.Errorf("read current newcomer settings: %w", err)
+		}
+	}
+	if previous.PolicyInput == command.Policy {
 		return PolicyRevision{}, ErrNoChange
 	}
 	result := PolicyRevision{
@@ -169,6 +181,9 @@ func (repository *PostgresRepository) Issue(ctx context.Context, command IssueCo
 		Reason: command.Reason, ActorID: &command.ActorID,
 		AuthorizationDecisionID: &command.Authorization.ID, CreatedAt: command.OccurredAt,
 		TimelineState: "scheduled",
+	}
+	if immediate {
+		result.TimelineState = "active"
 	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO newcomer.policy_revisions (
@@ -685,7 +700,9 @@ func assessmentFilterSQL(filter AssessmentFilter) string {
 
 func sameIssue(existing PolicyRevision, command IssueCommand) bool {
 	return existing.RequestID != nil && *existing.RequestID == command.RequestID &&
-		existing.PolicyInput == command.Policy && existing.EffectiveAt.Equal(command.EffectiveAt) &&
+		existing.PolicyInput == command.Policy &&
+		(existing.EffectiveAt.Equal(command.EffectiveAt) ||
+			(command.EffectiveAt.IsZero() && existing.EffectiveAt.Equal(existing.CreatedAt))) &&
 		existing.Reason == command.Reason && existing.ActorID != nil && *existing.ActorID == command.ActorID
 }
 

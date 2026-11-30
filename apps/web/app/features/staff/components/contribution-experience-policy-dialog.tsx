@@ -45,53 +45,58 @@ export function ContributionExperiencePolicyDialog({
 }) {
   const latest = policies.items[0]
   const [open, setOpen] = React.useState(false)
-  const [draft, setDraft] = React.useState<Draft>(() => ({
+  const currentDraft = {
     uploadGiB: formatMilli(latest?.experience_per_upload_gib_milli ?? 100),
     torrent: formatMilli(latest?.experience_per_torrent_milli ?? 2_000),
     accountDay: formatMilli(latest?.experience_per_account_day_milli ?? 1_000),
-  }))
-  const [effectiveFrom, setEffectiveFrom] = React.useState(() =>
-    toDateTimeLocal(policies.minimum_effective_from)
-  )
+  }
+  const [draft, setDraft] = React.useState<Draft>(currentDraft)
   const [reason, setReason] = React.useState("")
+  const requestId = React.useRef<string | undefined>(undefined)
   const mutation = useIssueContributionExperiencePolicy()
-  const validation = validateDraft(
-    draft,
-    effectiveFrom,
-    reason,
-    policies.minimum_effective_from,
-    latest?.effective_from
-  )
+  const validation = validateDraft(draft, reason)
 
   function updateDraft(key: keyof Draft, value: string) {
     setDraft((current) => ({ ...current, [key]: value }))
+    requestId.current = undefined
     mutation.reset()
   }
 
   async function submit() {
     if (!validation.valid || !validation.values) return
-    const effective = new Date(effectiveFrom)
-    await mutation.mutateAsync({
-      csrfToken,
-      body: {
-        policy: {
-          revision: contributionRevision(effective),
-          effective_from: effective.toISOString(),
-          experience_per_upload_gib_milli: validation.values.uploadGiB,
-          experience_per_torrent_milli: validation.values.torrent,
-          experience_per_account_day_milli: validation.values.accountDay,
+    requestId.current ??= crypto.randomUUID().replaceAll("-", "")
+    const saved = await mutation
+      .mutateAsync({
+        csrfToken,
+        body: {
+          policy: {
+            apply_automatically: true,
+            revision: `peergo-contribution-${requestId.current}`,
+            effective_from: policies.minimum_effective_from,
+            experience_per_upload_gib_milli: validation.values.uploadGiB,
+            experience_per_torrent_milli: validation.values.torrent,
+            experience_per_account_day_milli: validation.values.accountDay,
+          },
+          reason: reason.trim(),
         },
-        reason: reason.trim(),
-      },
-    })
-    setOpen(false)
-    setReason("")
+      })
+      .catch(() => undefined)
+    if (saved) setOpen(false)
   }
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => !mutation.isPending && setOpen(next)}
+      onOpenChange={(next) => {
+        if (mutation.isPending) return
+        if (next) {
+          setDraft(currentDraft)
+          setReason("")
+          requestId.current = undefined
+          mutation.reset()
+        }
+        setOpen(next)
+      }}
     >
       <DialogTrigger
         render={<Button type="button" size="sm" disabled={disabled} />}
@@ -101,20 +106,20 @@ export function ContributionExperiencePolicyDialog({
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>签发经验获取规则</DialogTitle>
+          <DialogTitle>编辑经验获取规则</DialogTitle>
           <DialogDescription>
-            调整上传、发布种子与账号时长经验。做种经验和签到经验分别跟随各自的结算政策。
+            调整上传、发布种子与账号时长经验。保存后由系统安排在可结算的整点生效。
           </DialogDescription>
         </DialogHeader>
 
         {mutation.isError ? (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>经验获取规则未签发</AlertTitle>
+            <AlertTitle>经验获取规则未保存</AlertTitle>
             <AlertDescription>
               {requestErrorDescription(
                 mutation.error,
-                "请重新加载页面并核对生效时间和经验数值。"
+                "请重新加载页面并核对经验数值。"
               )}
             </AlertDescription>
           </Alert>
@@ -145,29 +150,6 @@ export function ContributionExperiencePolicyDialog({
             />
           </div>
 
-          <Field data-invalid={validation.timeError !== null}>
-            <FieldLabel htmlFor="contribution-experience-effective">
-              生效时间
-            </FieldLabel>
-            <Input
-              id="contribution-experience-effective"
-              type="datetime-local"
-              min={toDateTimeLocal(policies.minimum_effective_from)}
-              value={effectiveFrom}
-              aria-invalid={validation.timeError !== null}
-              onChange={(event) => {
-                setEffectiveFrom(event.target.value)
-                mutation.reset()
-              }}
-            />
-            <FieldDescription>
-              必须选择未来整点；历史经验账本不会按新参数回算。
-            </FieldDescription>
-            {validation.timeError ? (
-              <FieldError>{validation.timeError}</FieldError>
-            ) : null}
-          </Field>
-
           <Field data-invalid={validation.reasonError !== null}>
             <FieldLabel htmlFor="contribution-experience-reason">
               调整说明
@@ -180,6 +162,7 @@ export function ContributionExperiencePolicyDialog({
               aria-invalid={validation.reasonError !== null}
               onChange={(event) => {
                 setReason(event.target.value)
+                requestId.current = undefined
                 mutation.reset()
               }}
             />
@@ -207,7 +190,7 @@ export function ContributionExperiencePolicyDialog({
             onClick={() => void submit()}
           >
             {mutation.isPending ? <Spinner data-icon="inline-start" /> : null}
-            签发定时版本
+            保存规则
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -244,13 +227,7 @@ function ExperienceField({
   )
 }
 
-function validateDraft(
-  draft: Draft,
-  effectiveFrom: string,
-  reason: string,
-  minimumEffectiveFrom: string,
-  latestEffectiveFrom?: string
-) {
+function validateDraft(draft: Draft, reason: string) {
   const values = {
     uploadGiB: parseMilli(draft.uploadGiB),
     torrent: parseMilli(draft.torrent),
@@ -260,19 +237,6 @@ function validateDraft(
     uploadGiB: values.uploadGiB === null ? "请输入有效的非负经验值。" : null,
     torrent: values.torrent === null ? "请输入有效的非负经验值。" : null,
     accountDay: values.accountDay === null ? "请输入有效的非负经验值。" : null,
-  }
-  const effective = new Date(effectiveFrom)
-  const minimum = new Date(minimumEffectiveFrom)
-  const latest = latestEffectiveFrom ? new Date(latestEffectiveFrom) : null
-  let timeError: string | null = null
-  if (
-    Number.isNaN(effective.valueOf()) ||
-    effective.getUTCMinutes() !== 0 ||
-    effective.getUTCSeconds() !== 0
-  ) {
-    timeError = "生效时间必须选择整点。"
-  } else if (effective < minimum || (latest && effective <= latest)) {
-    timeError = "生效时间过早，或没有排在现有版本之后。"
   }
   const reasonLength = Array.from(reason.trim()).length
   const reasonError =
@@ -290,10 +254,8 @@ function validateDraft(
   return {
     values: completeValues,
     fieldErrors,
-    timeError,
     reasonError,
-    valid:
-      completeValues !== null && timeError === null && reasonError === null,
+    valid: completeValues !== null && reasonError === null,
   }
 }
 
@@ -310,15 +272,4 @@ function formatMilli(value: number) {
     useGrouping: false,
     maximumFractionDigits: 3,
   }).format(value / 1_000)
-}
-
-function toDateTimeLocal(value: string) {
-  const date = new Date(value)
-  const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
-}
-
-function contributionRevision(effective: Date) {
-  const timestamp = effective.toISOString().slice(0, 13).replaceAll(/[-T]/g, "")
-  return `peergo-contribution-${timestamp}`
 }

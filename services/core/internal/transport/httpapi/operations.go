@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
@@ -375,7 +376,7 @@ func (h *Handler) IssueTorrentUploadPolicyRevision(ctx context.Context, request 
 	}
 	issued, err := h.operations.IssueTorrentUploadPolicy(ctx, staffActor(session), torrents.IssueUploadPolicyInput{
 		RequestID: request.Params.IdempotencyKey, ExpectedSequence: request.Body.ExpectedSequence,
-		EffectiveAt: request.Body.EffectiveAt, Reason: request.Body.Reason,
+		EffectiveAt: valueOrDefault(request.Body.EffectiveAt, time.Time{}), Reason: request.Body.Reason,
 		Settings: torrents.UploadPolicySettings{
 			MetainfoMaxBytes: request.Body.Settings.MetainfoMaxBytes, MaxFiles: request.Body.Settings.MaxFiles,
 			ScreenshotMaxCount: request.Body.Settings.ScreenshotMaxCount, ScreenshotMaxBytes: request.Body.Settings.ScreenshotMaxBytes,

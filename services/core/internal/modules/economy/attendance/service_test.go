@@ -136,7 +136,7 @@ func TestAdministrationIssueOwnsRevisionAndFutureLocalBoundary(t *testing.T) {
 	if command.Policy.Revision != "attendance-"+strings.ReplaceAll(requestID.String(), "-", "") {
 		t.Fatalf("revision = %q", command.Policy.Revision)
 	}
-	wantEffective := time.Date(2026, time.August, 17, 16, 0, 0, 0, time.UTC)
+	wantEffective := latestEffective
 	if !command.Policy.EffectiveFrom.Equal(wantEffective) || command.AuthorizationDecisionID == uuid.Nil {
 		t.Fatalf("publish command = %+v", command)
 	}

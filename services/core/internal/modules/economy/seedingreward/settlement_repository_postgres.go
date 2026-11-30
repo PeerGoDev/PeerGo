@@ -148,7 +148,7 @@ FOR UPDATE`, pending.WindowStart, pending.UserID, pending.LeaseToken).Scan(&stat
 	}
 	publishedPolicy, found, err := readPolicy(ctx, tx, `
 WHERE effective_from <= $1
-ORDER BY effective_from DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT 1`, window.Start)
 	if err != nil {
 		return SettlementResult{}, err

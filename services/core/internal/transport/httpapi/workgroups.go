@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	generated "github.com/peergo/peergo/services/core/internal/generated/api"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
@@ -464,7 +465,7 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 	policy, err := h.workgroups.IssueContributionPolicy(
 		ctx, staffActor(session), request.Params.IdempotencyKey,
 		workgroups.GroupKind(request.GroupKind), request.Body.TargetValue,
-		request.Body.EffectiveFrom, request.Body.Reason, reviewPayroll, valueOrDefault(request.Body.ReplacesRevision, 0),
+		valueOrDefault(request.Body.EffectiveFrom, time.Time{}), request.Body.Reason, reviewPayroll, valueOrDefault(request.Body.ReplacesRevision, 0),
 	)
 	switch {
 	case errors.Is(err, workgroups.ErrInput):
@@ -473,12 +474,12 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 		problem := newProblemFromContext(ctx, http.StatusForbidden, "workgroup_contribution_policy_issue_denied", "无法签发贡献目标", "当前后台身份没有贡献目标签发权限。")
 		return generated.IssueAdminWorkgroupContributionPolicy403ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, workgroups.ErrContributionPolicyNoChange):
-		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_unchanged", "目标和规则没有变化", "新版本至少要修改一项设置。")
+		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_unchanged", "目标和规则没有变化", "请修改至少一项设置再保存。")
 		return generated.IssueAdminWorkgroupContributionPolicy409ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, workgroups.ErrContributionPolicyConflict), errors.Is(err, workgroups.ErrIdempotencyConflict):
 		detail := "请刷新目标历史，并选择允许的下一个自然月。"
 		if request.Body.ReplacesRevision != nil {
-			detail = "该月份的规则已更新或已生效，请刷新列表后重新核对。"
+			detail = "规则已被修改或生效月份已经变化，请刷新后重新核对。"
 		}
 		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_conflict", "贡献目标时间线已经变化", detail)
 		return generated.IssueAdminWorkgroupContributionPolicy409ApplicationProblemPlusJSONResponse(problem), nil

@@ -15,6 +15,7 @@ const (
 )
 
 type PublishCommand struct {
+	ApplyAutomatically      bool
 	Policy                  PolicyRevision
 	IssuedBy                uuid.UUID
 	AuthorizationDecisionID uuid.UUID
@@ -62,6 +63,10 @@ func (service *TimelineService) Publish(ctx context.Context, policy PolicyRevisi
 	// recorded time is owned by the service boundary; an operator cannot make a
 	// newly signed formula appear to have existed before its real publication.
 	policy.CreatedAt = canonicalTime(service.now())
+	automatic := policy.EffectiveFrom.IsZero()
+	if automatic {
+		policy.EffectiveFrom = minimumEffectiveFrom(policy.CreatedAt)
+	}
 	normalized, snapshot, err := NormalizePolicy(policy)
 	if err != nil {
 		return PublishedPolicy{}, err
@@ -73,7 +78,8 @@ func (service *TimelineService) Publish(ctx context.Context, policy PolicyRevisi
 		return PublishedPolicy{}, ErrInput
 	}
 	return service.repository.Publish(ctx, PublishCommand{
-		Policy: normalized, IssuedBy: issuedBy, AuthorizationDecisionID: authorizationDecisionID,
+		ApplyAutomatically: automatic,
+		Policy:             normalized, IssuedBy: issuedBy, AuthorizationDecisionID: authorizationDecisionID,
 		Reason: reason, SnapshotJSON: snapshot,
 	})
 }

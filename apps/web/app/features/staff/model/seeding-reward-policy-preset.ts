@@ -53,7 +53,7 @@ export function seedingRewardPolicyDraft(
   latest: SeedingRewardPolicy | undefined,
   minimumEffectiveFrom: string
 ): SeedingRewardPolicyInput {
-  const revision = recommendedRevision(minimumEffectiveFrom)
+  const revision = `peergo-seeding-${globalThis.crypto.randomUUID().replaceAll("-", "")}`
   if (!latest) {
     return recommendedSeedingRewardPolicy(revision, minimumEffectiveFrom)
   }
@@ -70,9 +70,4 @@ export function seedingRewardPolicyDraft(
     revision,
     effective_from: minimumEffectiveFrom,
   }
-}
-
-function recommendedRevision(effectiveFrom: string) {
-  const timestamp = new Date(effectiveFrom).toISOString().slice(0, 13)
-  return `peergo-seeding-${timestamp.replaceAll(/[-T]/g, "")}`
 }

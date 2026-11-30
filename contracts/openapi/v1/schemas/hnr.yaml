@@ -115,7 +115,7 @@ HNRPolicyRevisionPage:
 IssueHNRPolicyRequest:
   type: object
   additionalProperties: false
-  required: [policy, effective_at, reason]
+  required: [policy, reason]
   properties:
     policy:
       $ref: "#/HNRPolicyInput"

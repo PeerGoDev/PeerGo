@@ -69,7 +69,7 @@ func (service *Service) Issue(ctx context.Context, actor authz.StaffActor, input
 	input.EffectiveAt = input.EffectiveAt.UTC().Round(0)
 	input.Reason = strings.TrimSpace(input.Reason)
 	if input.RequestID == uuid.Nil || !validPolicy(input.Policy) || !validReason(input.Reason) ||
-		input.EffectiveAt.Before(now.Add(minimumLeadTime)) || input.EffectiveAt.After(now.Add(maximumLeadTime)) {
+		(!input.EffectiveAt.IsZero() && (input.EffectiveAt.Before(now.Add(minimumLeadTime)) || input.EffectiveAt.After(now.Add(maximumLeadTime)))) {
 		return PolicyRevision{}, ErrInput
 	}
 	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionNewcomerPolicyIssue, authz.SiteScope(), now, "newcomer-policy-issue")

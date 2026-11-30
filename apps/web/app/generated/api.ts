@@ -5503,15 +5503,18 @@ export interface components {
         IssueWorkgroupContributionPolicyRequest: {
             /** Format: int64 */
             target_value: number;
-            /** Format: date-time */
-            effective_from: string;
+            /**
+             * Format: date-time
+             * @description 待生效规则的原定月份。省略时修改当前 UTC 自然月的规则。
+             */
+            effective_from?: string;
             reason: string;
             review_accuracy_percent?: number;
             /** Format: int64 */
             review_bonus_per_vote?: number;
             /**
              * Format: int64
-             * @description 种审组可替换同一尚未生效月份的当前规则版本。
+             * @description 编辑时提交当前或待生效规则的编号，用于校验并发修改。
              */
             replaces_revision?: number;
         };
@@ -7404,6 +7407,8 @@ export interface components {
             minimum_experience: components["schemas"]["ExactExperienceText"];
         };
         SeedingRewardPolicyInput: {
+            /** @description 按服务器当前时间确定最早可结算的生效整点。 */
+            apply_automatically?: boolean;
             revision: string;
             /** @enum {string} */
             formula_version: "nexus-atan-active-v1";
@@ -7466,6 +7471,8 @@ export interface components {
             results: components["schemas"]["SeedingRewardPolicyPreviewResult"][];
         };
         ContributionExperiencePolicyInput: {
+            /** @description 按服务器当前时间确定最早可结算的生效整点。 */
+            apply_automatically?: boolean;
             revision: string;
             /** Format: date-time */
             effective_from: string;
@@ -7523,7 +7530,7 @@ export interface components {
             /** Format: date-time */
             effective_at: string;
             /** @enum {string} */
-            activation_status: "scheduled" | "applied";
+            activation_status: "scheduled" | "applied" | "superseded";
             /** Format: date-time */
             applied_at?: string | null;
             user_count: components["schemas"]["UnsignedIntegerText"];
@@ -7550,7 +7557,7 @@ export interface components {
             /** Format: int64 */
             expected_sequence: number;
             /** Format: date-time */
-            effective_at: string;
+            effective_at?: string;
             levels: components["schemas"]["LevelPolicyRuleInput"][];
             reason: string;
         };
@@ -9568,7 +9575,7 @@ export interface components {
         IssueNewcomerPolicyRequest: {
             policy: components["schemas"]["NewcomerPolicyInput"];
             /** Format: date-time */
-            effective_at: string;
+            effective_at?: string;
             reason: string;
         };
         MemberGiftPolicyPage: {
@@ -10377,7 +10384,7 @@ export interface components {
         IssueHNRPolicyRequest: {
             policy: components["schemas"]["HNRPolicyInput"];
             /** Format: date-time */
-            effective_at: string;
+            effective_at?: string;
             reason: string;
         };
         HNRPolicyPreview: {
@@ -10498,7 +10505,7 @@ export interface components {
         IssueRatioWatchPolicyRequest: {
             policy: components["schemas"]["RatioWatchPolicyInput"];
             /** Format: date-time */
-            effective_at: string;
+            effective_at?: string;
             reason: string;
         };
         RatioWatchPolicyImpactPreview: {
@@ -10920,7 +10927,7 @@ export interface components {
             /** Format: int64 */
             expected_sequence: number;
             /** Format: date-time */
-            effective_at: string;
+            effective_at?: string;
             settings: components["schemas"]["TorrentUploadPolicySettings"];
             reason: string;
         };

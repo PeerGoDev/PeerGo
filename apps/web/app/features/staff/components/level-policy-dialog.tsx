@@ -66,13 +66,23 @@ export function LevelPolicyDialog({
   const [levels, setLevels] = React.useState<EditableLevel[]>(() =>
     latest.levels.map(toEditableLevel)
   )
-  const [effectiveAt, setEffectiveAt] = React.useState(() =>
-    defaultEffectiveAt(policies)
-  )
   const [reason, setReason] = React.useState("")
   const requestId = React.useRef<string | undefined>(undefined)
+  const expectedSequence = React.useRef(latest.sequence)
   const mutation = useIssueLevelPolicy()
-  const validation = validateLevelPolicy(levels, effectiveAt, reason, policies)
+  const validation = validateLevelPolicy(levels, reason)
+
+  function changeOpen(next: boolean) {
+    if (mutation.isPending) return
+    if (next) {
+      setLevels(latest.levels.map(toEditableLevel))
+      setReason("")
+      expectedSequence.current = latest.sequence
+      requestId.current = undefined
+      mutation.reset()
+    }
+    setOpen(next)
+  }
 
   function updateLevel(index: number, patch: Partial<EditableLevel>) {
     setLevels((current) =>
@@ -107,31 +117,30 @@ export function LevelPolicyDialog({
   async function submit() {
     if (!validation.valid) return
     requestId.current ??= globalThis.crypto.randomUUID()
-    await mutation.mutateAsync({
-      csrfToken,
-      idempotencyKey: requestId.current,
-      body: {
-        expected_sequence: latest.sequence,
-        effective_at: new Date(effectiveAt).toISOString(),
-        levels: levels.map(
-          (level, index): LevelRuleInput => ({
-            level: index + 1,
-            minimum_experience: level.minimumExperience,
-            karma_bonus_bps: percentToBasisPoints(level.karmaBonusPercent) ?? 0,
-            seeding_count_bonus: Number(level.seedingCountBonus),
-          })
-        ),
-        reason: reason.trim(),
-      },
-    })
-    setOpen(false)
+    const saved = await mutation
+      .mutateAsync({
+        csrfToken,
+        idempotencyKey: requestId.current,
+        body: {
+          expected_sequence: expectedSequence.current,
+          levels: levels.map(
+            (level, index): LevelRuleInput => ({
+              level: index + 1,
+              minimum_experience: level.minimumExperience,
+              karma_bonus_bps:
+                percentToBasisPoints(level.karmaBonusPercent) ?? 0,
+              seeding_count_bonus: Number(level.seedingCountBonus),
+            })
+          ),
+          reason: reason.trim(),
+        },
+      })
+      .catch(() => undefined)
+    if (saved) setOpen(false)
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => !mutation.isPending && setOpen(next)}
-    >
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger
         render={<Button type="button" size="sm" disabled={disabled} />}
       >
@@ -140,20 +149,20 @@ export function LevelPolicyDialog({
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>签发等级规则版本</DialogTitle>
+          <DialogTitle>编辑等级规则</DialogTitle>
           <DialogDescription>
-            从最新完整版本复制后调整。生效时会按用户现有经验统一重算等级，不改动任何经验账本。
+            保存后由系统安排在可结算的整点生效，并按用户现有经验重算等级。
           </DialogDescription>
         </DialogHeader>
 
         {mutation.isError ? (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>等级规则未签发</AlertTitle>
+            <AlertTitle>等级规则未保存</AlertTitle>
             <AlertDescription>
               {requestErrorDescription(
                 mutation.error,
-                "请重新加载页面并核对生效时间和等级门槛。"
+                "请重新加载页面并核对等级门槛。"
               )}
             </AlertDescription>
           </Alert>
@@ -284,29 +293,6 @@ export function LevelPolicyDialog({
             增加一级
           </Button>
 
-          <Field data-invalid={validation.timeError !== null}>
-            <FieldLabel htmlFor="level-policy-effective-at">
-              生效时间
-            </FieldLabel>
-            <Input
-              id="level-policy-effective-at"
-              type="datetime-local"
-              value={effectiveAt}
-              aria-invalid={validation.timeError !== null}
-              onChange={(event) => {
-                setEffectiveAt(event.target.value)
-                requestId.current = undefined
-                mutation.reset()
-              }}
-            />
-            <FieldDescription>
-              必须为整点，且不早于服务器给出的最早时间；已有定时版本时还需排在其后。
-            </FieldDescription>
-            {validation.timeError ? (
-              <FieldError>{validation.timeError}</FieldError>
-            ) : null}
-          </Field>
-
           <Field data-invalid={validation.reasonError !== null}>
             <FieldLabel htmlFor="level-policy-reason">修改说明</FieldLabel>
             <Textarea
@@ -353,7 +339,7 @@ export function LevelPolicyDialog({
             onClick={() => void submit()}
           >
             {mutation.isPending ? <Spinner data-icon="inline-start" /> : null}
-            签发定时版本
+            保存规则
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -371,12 +357,7 @@ function toEditableLevel(
   }
 }
 
-function validateLevelPolicy(
-  levels: EditableLevel[],
-  effectiveAt: string,
-  reason: string,
-  policies: LevelPolicyList
-) {
+function validateLevelPolicy(levels: EditableLevel[], reason: string) {
   const invalidRows = new Set<number>()
   let previousMinimum = -1n
   let previousKarma = -1
@@ -405,26 +386,6 @@ function validateLevelPolicy(
     if (seeding !== null) previousSeeding = seeding
   }
 
-  const effectiveDate = new Date(effectiveAt)
-  const minimumDate = new Date(policies.minimum_effective_at)
-  const lastScheduled = policies.items.reduce(
-    (latest, item) => Math.max(latest, new Date(item.effective_at).getTime()),
-    0
-  )
-  let timeError: string | null = null
-  if (
-    Number.isNaN(effectiveDate.getTime()) ||
-    effectiveDate.getUTCMinutes() !== 0 ||
-    effectiveDate.getUTCSeconds() !== 0
-  ) {
-    timeError = "生效时间必须选择整点。"
-  } else if (
-    effectiveDate < minimumDate ||
-    effectiveDate.getTime() <= lastScheduled
-  ) {
-    timeError = "生效时间过早，或没有排在现有版本之后。"
-  }
-
   const reasonLength = Array.from(reason.trim()).length
   const reasonError =
     reasonLength > 1000 ? "修改说明不能超过 1000 个字符。" : null
@@ -433,14 +394,12 @@ function validateLevelPolicy(
     : null
   return {
     invalidRows,
-    timeError,
     reasonError,
     rowError,
     valid:
       levels.length >= 2 &&
       levels.length <= 99 &&
       invalidRows.size === 0 &&
-      timeError === null &&
       reasonLength <= 1000,
   }
 }
@@ -460,17 +419,4 @@ function basisPointsToPercent(value: number) {
     .padStart(2, "0")
     .replace(/0+$/, "")
   return fraction ? `${whole}.${fraction}` : String(whole)
-}
-
-function defaultEffectiveAt(policies: LevelPolicyList) {
-  const minimum = new Date(policies.minimum_effective_at).getTime()
-  const latest = policies.items.reduce(
-    (value, item) => Math.max(value, new Date(item.effective_at).getTime()),
-    0
-  )
-  const selected = new Date(Math.max(minimum, latest + 60 * 60 * 1000))
-  const local = new Date(
-    selected.getTime() - selected.getTimezoneOffset() * 60_000
-  )
-  return local.toISOString().slice(0, 16)
 }

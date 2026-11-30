@@ -711,7 +711,7 @@ func (repository *PostgresRepository) ListPolicies(ctx context.Context, limit, o
 	rows, err := repository.pool.Query(ctx, `
 SELECT `+policyColumns+`
 FROM economy.attendance_policy_revisions
-ORDER BY effective_from DESC, revision DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list attendance policies: %w", err)
@@ -744,7 +744,7 @@ LIMIT $1 OFFSET $2`, limit, offset)
 }
 
 func (repository *PostgresRepository) LatestPolicy(ctx context.Context) (PublishedPolicy, error) {
-	policy, found, err := readPolicy(ctx, repository.pool, `ORDER BY effective_from DESC LIMIT 1`)
+	policy, found, err := readPolicy(ctx, repository.pool, `ORDER BY effective_from DESC, created_at DESC, revision DESC LIMIT 1`)
 	if err != nil {
 		return PublishedPolicy{}, err
 	}
@@ -777,7 +777,7 @@ func (repository *PostgresRepository) PublishPolicy(ctx context.Context, command
 		if err != nil {
 			return PublishedPolicy{}, err
 		}
-		if !samePublishedPolicy(existing, command, snapshot) {
+		if !samePublishedPolicy(existing, command) {
 			return PublishedPolicy{}, ErrPolicyConflict
 		}
 		existing.Replayed = true
@@ -787,8 +787,8 @@ func (repository *PostgresRepository) PublishPolicy(ctx context.Context, command
 		return existing, nil
 	}
 	var latest time.Time
-	err = tx.QueryRow(ctx, `SELECT effective_from FROM economy.attendance_policy_revisions ORDER BY effective_from DESC LIMIT 1`).Scan(&latest)
-	if err == nil && !normalized.EffectiveFrom.After(latest) {
+	err = tx.QueryRow(ctx, `SELECT effective_from FROM economy.attendance_policy_revisions ORDER BY effective_from DESC, created_at DESC, revision DESC LIMIT 1`).Scan(&latest)
+	if err == nil && normalized.EffectiveFrom.Before(latest) {
 		return PublishedPolicy{}, ErrPolicyConflict
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -831,7 +831,7 @@ type rowQuerier interface {
 }
 
 func resolvePolicy(ctx context.Context, querier rowQuerier, effectiveAt time.Time) (PublishedPolicy, bool, error) {
-	policy, found, err := readPolicy(ctx, querier, `WHERE effective_from <= $1 ORDER BY effective_from DESC LIMIT 1`, effectiveAt)
+	policy, found, err := readPolicy(ctx, querier, `WHERE effective_from <= $1 ORDER BY effective_from DESC, created_at DESC, revision DESC LIMIT 1`, effectiveAt)
 	if err != nil || !found {
 		return PublishedPolicy{}, found, err
 	}
@@ -955,14 +955,19 @@ func scanRecord(scanner rowScanner) (Record, error) {
 	return result, nil
 }
 
-func samePublishedPolicy(existing PublishedPolicy, command PublishCommand, snapshot []byte) bool {
+func samePublishedPolicy(existing PublishedPolicy, command PublishCommand) bool {
 	if existing.IssuedBy == nil || existing.AuthorizationDecisionID == nil {
 		return false
 	}
-	normalized, existingSnapshot, err := NormalizePolicy(existing.Policy)
-	return err == nil && normalized.SnapshotSHA256 == command.Policy.SnapshotSHA256 &&
-		bytes.Equal(existingSnapshot, snapshot) && *existing.IssuedBy == command.IssuedBy &&
-		*existing.AuthorizationDecisionID == command.AuthorizationDecisionID && existing.Reason == command.Reason
+	// Effective time is assigned by the service. An identical retry must
+	// return the saved schedule even if midnight passed in the meantime.
+	policy := command.Policy
+	policy.EffectiveFrom = existing.Policy.EffectiveFrom
+	policy.CreatedAt = existing.Policy.CreatedAt
+	policy.SnapshotSHA256 = [32]byte{}
+	normalized, _, err := NormalizePolicy(policy)
+	return err == nil && normalized.SnapshotSHA256 == existing.Policy.SnapshotSHA256 &&
+		*existing.IssuedBy == command.IssuedBy && existing.Reason == command.Reason
 }
 
 func secureRandomInt(minimum, maximum int64) (int64, error) {
@@ -981,9 +986,9 @@ func classifyDatabaseError(operation string, err error) error {
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) {
 		switch postgresError.Code {
-		case "23505":
+		case "23505", "P0001":
 			return fmt.Errorf("%w: %s: %v", ErrPolicyConflict, operation, err)
-		case "P0001", "23514", "23503", "40001":
+		case "23514", "23503", "40001":
 			return fmt.Errorf("%w: %s: %v", ErrInvariant, operation, err)
 		}
 	}

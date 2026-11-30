@@ -130,11 +130,10 @@ export function NewcomerPolicySettingsCard({
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
               <DialogTrigger render={<Button size="sm" />}>
                 <PlusIcon data-icon="inline-start" />
-                签发新版本
+                编辑规则
               </DialogTrigger>
               <NewcomerPolicyDialogContent
                 current={current}
-                minimumEffectiveFrom={policies.data.minimum_effective_from}
                 csrfToken={csrfToken}
                 onSaved={() => setDialogOpen(false)}
               />
@@ -248,12 +247,10 @@ export function NewcomerPolicySettingsCard({
 
 function NewcomerPolicyDialogContent({
   current,
-  minimumEffectiveFrom,
   csrfToken,
   onSaved,
 }: {
   current: NewcomerPolicyPage["current"]
-  minimumEffectiveFrom: string
   csrfToken: string
   onSaved: () => void
 }) {
@@ -273,9 +270,6 @@ function NewcomerPolicyDialogContent({
       current?.enabled ? current.minimum_seeding_active_seconds / 3600 : 72
     )
   )
-  const [effectiveAt, setEffectiveAt] = React.useState(() =>
-    localDateTimeValue(new Date(Date.parse(minimumEffectiveFrom) + 60_000))
-  )
   const [reason, setReason] = React.useState("")
   const [idempotencyKey] = React.useState(() => crypto.randomUUID())
   const mutation = useIssueNewcomerPolicy()
@@ -286,8 +280,7 @@ function NewcomerPolicyDialogContent({
     Number(uploadGiB) >= 0 &&
     Number(seedingHours) >= 0 &&
     (!enabled || Number(uploadGiB) > 0 || Number(seedingHours) > 0) &&
-    reasonLength <= 1000 &&
-    Date.parse(effectiveAt) >= Date.parse(minimumEffectiveFrom)
+    reasonLength <= 1000
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -306,7 +299,6 @@ function NewcomerPolicyDialogContent({
             ? Math.round(Number(seedingHours) * 3600)
             : 0,
         },
-        effectiveAt: new Date(effectiveAt).toISOString(),
         reason: reason.trim(),
       })
       onSaved()
@@ -319,7 +311,7 @@ function NewcomerPolicyDialogContent({
     <DialogContent className="sm:max-w-xl">
       <form onSubmit={handleSubmit}>
         <DialogHeader>
-          <DialogTitle>签发新人考核规则</DialogTitle>
+          <DialogTitle>编辑新人考核规则</DialogTitle>
           <DialogDescription>
             新版本只影响生效后完成注册的用户，已有考核继续使用原规则。
           </DialogDescription>
@@ -395,18 +387,6 @@ function NewcomerPolicyDialogContent({
               </Button>
             </div>
           ) : null}
-          <Field>
-            <FieldLabel htmlFor="newcomer-effective-at">生效时间</FieldLabel>
-            <Input
-              id="newcomer-effective-at"
-              type="datetime-local"
-              value={effectiveAt}
-              onChange={(event) => setEffectiveAt(event.target.value)}
-            />
-            <FieldDescription>
-              至少提前 5 分钟，最长可排期一年。
-            </FieldDescription>
-          </Field>
           <Field
             data-invalid={reasonLength > 1000 || mutation.isError || undefined}
           >
@@ -427,7 +407,7 @@ function NewcomerPolicyDialogContent({
               <FieldError>
                 {requestErrorDescription(
                   mutation.error,
-                  "规则签发失败，请刷新当前版本后重试。"
+                  "规则未保存，请刷新当前设置后重试。"
                 )}
               </FieldError>
             ) : null}
@@ -441,7 +421,7 @@ function NewcomerPolicyDialogContent({
             ) : (
               <PlusIcon data-icon="inline-start" />
             )}
-            签发未来版本
+            保存规则
           </Button>
         </DialogFooter>
       </form>
@@ -456,9 +436,4 @@ function PolicyFact({ label, value }: { label: string; value: string }) {
       <span className="font-medium tabular-nums">{value}</span>
     </div>
   )
-}
-
-function localDateTimeValue(date: Date) {
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }

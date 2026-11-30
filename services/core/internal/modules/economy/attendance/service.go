@@ -163,7 +163,7 @@ func (service *AdministrationService) Issue(ctx context.Context, actor authz.Sta
 	if err != nil {
 		return PublishedPolicy{}, err
 	}
-	if err == nil && !latest.Policy.EffectiveFrom.IsZero() && !effectiveFrom.After(latest.Policy.EffectiveFrom) {
+	if effectiveFrom.Before(latest.Policy.EffectiveFrom) {
 		effectiveFrom, err = nextLocalMidnight(latest.Policy.EffectiveFrom, settings.DayBoundaryTimezone)
 		if err != nil {
 			return PublishedPolicy{}, err
@@ -191,7 +191,7 @@ func minimumEffectiveFrom(items []PublishedPolicy, now time.Time) (time.Time, er
 	if err != nil {
 		return time.Time{}, err
 	}
-	if len(items) > 0 && !minimum.After(items[0].Policy.EffectiveFrom) {
+	if len(items) > 0 && minimum.Before(items[0].Policy.EffectiveFrom) {
 		minimum, err = nextLocalMidnight(items[0].Policy.EffectiveFrom, timezone)
 	}
 	if err != nil {

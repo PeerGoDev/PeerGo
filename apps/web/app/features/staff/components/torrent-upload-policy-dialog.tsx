@@ -59,9 +59,9 @@ export function TorrentUploadPolicyDialog({
   const [formats, setFormats] = React.useState<string[]>(
     active.settings.screenshot_formats
   )
-  const [effectiveAt, setEffectiveAt] = React.useState(defaultEffectiveAt)
   const [reason, setReason] = React.useState("")
   const requestId = React.useRef<string | undefined>(undefined)
+  const expectedSequence = React.useRef(active.sequence)
   const mutation = useIssueTorrentUploadPolicyRevision()
   const reasonLength = Array.from(reason.trim()).length
   const valid =
@@ -81,40 +81,54 @@ export function TorrentUploadPolicyDialog({
     maxPixels >= 65_536 &&
     maxPixels <= 25_000_000 &&
     formats.length > 0 &&
-    reasonLength <= 1000 &&
-    new Date(effectiveAt).getTime() >= Date.now() + 60_000
+    reasonLength <= 1000
+
+  function changeOpen(next: boolean) {
+    if (mutation.isPending) return
+    if (next) {
+      setMetainfoMiB(active.settings.metainfo_max_bytes / MiB)
+      setMaxFiles(active.settings.max_files)
+      setMaxCount(active.settings.screenshot_max_count)
+      setScreenshotMiB(active.settings.screenshot_max_bytes / MiB)
+      setMaxPixels(active.settings.screenshot_max_pixels)
+      setFormats(active.settings.screenshot_formats)
+      setReason("")
+      expectedSequence.current = Math.max(
+        active.sequence,
+        ...settings.scheduled_upload_policies.map((item) => item.sequence)
+      )
+      requestId.current = undefined
+      mutation.reset()
+    }
+    setOpen(next)
+  }
 
   async function submit() {
     if (!valid) return
     requestId.current ??= globalThis.crypto.randomUUID()
-    await mutation.mutateAsync({
-      csrfToken,
-      idempotencyKey: requestId.current,
-      body: {
-        expected_sequence: Math.max(
-          active.sequence,
-          ...settings.scheduled_upload_policies.map((item) => item.sequence)
-        ),
-        effective_at: new Date(effectiveAt).toISOString(),
-        reason: reason.trim(),
-        settings: {
-          metainfo_max_bytes: metainfoMiB * MiB,
-          max_files: maxFiles,
-          screenshot_max_count: maxCount,
-          screenshot_max_bytes: screenshotMiB * MiB,
-          screenshot_max_pixels: maxPixels,
-          screenshot_formats: formats as Array<"jpeg" | "png" | "webp">,
+    const saved = await mutation
+      .mutateAsync({
+        csrfToken,
+        idempotencyKey: requestId.current,
+        body: {
+          expected_sequence: expectedSequence.current,
+          reason: reason.trim(),
+          settings: {
+            metainfo_max_bytes: metainfoMiB * MiB,
+            max_files: maxFiles,
+            screenshot_max_count: maxCount,
+            screenshot_max_bytes: screenshotMiB * MiB,
+            screenshot_max_pixels: maxPixels,
+            screenshot_formats: formats as Array<"jpeg" | "png" | "webp">,
+          },
         },
-      },
-    })
-    setOpen(false)
+      })
+      .catch(() => undefined)
+    if (saved) setOpen(false)
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => !mutation.isPending && setOpen(next)}
-    >
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger
         render={<Button type="button" size="sm" disabled={disabled} />}
       >
@@ -123,19 +137,19 @@ export function TorrentUploadPolicyDialog({
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>签发上传规则版本</DialogTitle>
+          <DialogTitle>编辑上传规则</DialogTitle>
           <DialogDescription>
-            规则不会覆盖历史记录；到达生效时间后，新种子上传和已发布截图修改共同绑定该版本。
+            保存后立即用于新上传的种子和修改后的截图，系统会记录本次调整。
           </DialogDescription>
         </DialogHeader>
         {mutation.isError ? (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>规则未签发</AlertTitle>
+            <AlertTitle>规则未保存</AlertTitle>
             <AlertDescription>
               {requestErrorDescription(
                 mutation.error,
-                "请核对版本和限制后重试。"
+                "请刷新设置并核对限制后重试。"
               )}
             </AlertDescription>
           </Alert>
@@ -185,21 +199,6 @@ export function TorrentUploadPolicyDialog({
               max={25000000}
               onChange={setMaxPixels}
             />
-            <Field>
-              <FieldLabel htmlFor="upload-policy-effective-at">
-                生效时间
-              </FieldLabel>
-              <Input
-                id="upload-policy-effective-at"
-                type="datetime-local"
-                value={effectiveAt}
-                onChange={(event) => {
-                  setEffectiveAt(event.target.value)
-                  requestId.current = undefined
-                }}
-              />
-              <FieldDescription>至少晚于当前时间 1 分钟</FieldDescription>
-            </Field>
           </div>
           <Field data-invalid={formats.length === 0}>
             <FieldLabel>允许的截图格式</FieldLabel>
@@ -257,7 +256,7 @@ export function TorrentUploadPolicyDialog({
             disabled={!valid || mutation.isPending}
             onClick={() => void submit()}
           >
-            {mutation.isPending ? <Spinner /> : null}签发定时版本
+            {mutation.isPending ? <Spinner /> : null}保存规则
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -296,10 +295,4 @@ function NumberField({
       </FieldDescription>
     </Field>
   )
-}
-
-function defaultEffectiveAt() {
-  const value = new Date(Date.now() + 5 * 60_000)
-  value.setSeconds(0, 0)
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}T${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`
 }

@@ -106,11 +106,43 @@ VALUES (
 		t.Fatal("non-append policy unexpectedly accepted direct insert")
 	}
 
+	before, err := service.Resolve(ctx, first.EffectiveFrom.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	automatic := first
+	automatic.Revision += "-automatic"
+	automatic.EffectiveFrom = time.Time{}
+	automatic.CurveHourlyCapMilli++
+	clock := created.Policy.CreatedAt.Add(time.Microsecond)
+	automaticService, err := NewTimelineService(repository, func() time.Time { return clock })
+	if err != nil {
+		t.Fatal(err)
+	}
+	const reason = "同一有效窗口直接保存最新的奖励设置"
+	updated, err := automaticService.Publish(ctx, automatic, issuerID, uuid.New(), reason)
+	if err != nil || !updated.Policy.EffectiveFrom.Equal(first.EffectiveFrom) {
+		t.Fatalf("automatic save = %+v, %v", updated, err)
+	}
+	clock = clock.Add(time.Hour)
+	retry, err := automaticService.Publish(ctx, automatic, issuerID, uuid.New(), reason)
+	if err != nil || !retry.Replayed || !retry.Policy.EffectiveFrom.Equal(updated.Policy.EffectiveFrom) {
+		t.Fatalf("automatic save replay = %+v, %v", retry, err)
+	}
+	resolved, err := service.Resolve(ctx, updated.Policy.EffectiveFrom)
+	if err != nil || resolved.Policy.Revision != updated.Policy.Revision {
+		t.Fatalf("resolve updated settings = %+v, %v", resolved, err)
+	}
+	prior, err := service.Resolve(ctx, first.EffectiveFrom.Add(-time.Minute))
+	if err != nil || prior.Policy.Revision != before.Policy.Revision {
+		t.Fatalf("resolve prior settings = %+v, %v", prior, err)
+	}
+
 	var count int64
 	if err := pool.QueryRow(ctx, `
 SELECT count(*)::bigint
 FROM economy.seeding_reward_policy_revisions
-WHERE issued_by = $1`, issuerID).Scan(&count); err != nil || count != 2 {
+WHERE issued_by = $1`, issuerID).Scan(&count); err != nil || count != 3 {
 		t.Fatalf("policy count = %d, error=%v", count, err)
 	}
 }

@@ -249,19 +249,23 @@ function LevelPoliciesContent({
                   <CardDescription>
                     {policy.activation_status === "scheduled"
                       ? `${formatDateTime(policy.effective_at)} 自动生效，届时全站重算等级`
-                      : `${formatInteger(policy.user_count)} 名用户当前使用，生效于 ${formatDateTime(policy.effective_at)}`}
+                      : policy.activation_status === "superseded"
+                        ? `原定于 ${formatDateTime(policy.effective_at)} 生效`
+                        : `${formatInteger(policy.user_count)} 名用户当前使用，生效于 ${formatDateTime(policy.effective_at)}`}
                   </CardDescription>
                 </div>
                 <Badge
                   variant={
-                    policy.activation_status === "scheduled"
-                      ? "secondary"
-                      : "outline"
+                    policy.activation_status === "applied"
+                      ? "outline"
+                      : "secondary"
                   }
                 >
                   {policy.activation_status === "scheduled"
                     ? "待生效"
-                    : "已生效"}
+                    : policy.activation_status === "superseded"
+                      ? "已替换"
+                      : "已生效"}
                 </Badge>
               </div>
               <p className="text-sm text-muted-foreground">{policy.reason}</p>

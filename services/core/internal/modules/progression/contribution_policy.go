@@ -75,6 +75,7 @@ type contributionExperiencePolicyDocument struct {
 }
 
 type contributionExperiencePolicyCommand struct {
+	ApplyAutomatically      bool
 	Policy                  ContributionExperiencePolicy
 	SnapshotJSON            []byte
 	AuthorizationDecisionID uuid.UUID
@@ -121,6 +122,10 @@ func (service *ContributionExperiencePolicyService) List(ctx context.Context, ac
 
 func (service *ContributionExperiencePolicyService) Issue(ctx context.Context, actor authz.StaffActor, input ContributionExperiencePolicyInput, reason string) (ContributionExperiencePolicy, error) {
 	now := service.now().UTC().Truncate(time.Microsecond)
+	automatic := input.EffectiveFrom.IsZero()
+	if automatic {
+		input.EffectiveFrom = minimumContributionPolicyEffectiveFrom(now)
+	}
 	reason = strings.TrimSpace(reason)
 	policy := ContributionExperiencePolicy{
 		Revision: input.Revision, EffectiveFrom: input.EffectiveFrom,
@@ -146,7 +151,8 @@ func (service *ContributionExperiencePolicyService) Issue(ctx context.Context, a
 	issuer := actor.Subject.ID
 	normalized.IssuedBy = &issuer
 	return service.repository.IssueContributionExperiencePolicy(ctx, contributionExperiencePolicyCommand{
-		Policy: normalized, SnapshotJSON: snapshot, AuthorizationDecisionID: decision.ID,
+		ApplyAutomatically: automatic,
+		Policy:             normalized, SnapshotJSON: snapshot, AuthorizationDecisionID: decision.ID,
 	})
 }
 
@@ -206,7 +212,7 @@ SELECT revision, effective_from,
        experience_per_account_day_milli, snapshot_json, snapshot_sha256,
        issued_by, authorization_decision_id, reason, created_at
 FROM progression.contribution_experience_policy_revisions
-ORDER BY effective_from DESC, revision DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list contribution experience policies: %w", err)
@@ -244,9 +250,30 @@ func (repository *PostgresContributionExperiencePolicyRepository) IssueContribut
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('peergo-contribution-experience-policy-v1', 0))`); err != nil {
 		return ContributionExperiencePolicy{}, fmt.Errorf("lock contribution experience policy timeline: %w", err)
 	}
+	if command.ApplyAutomatically {
+		previous, err := scanContributionExperiencePolicy(tx.QueryRow(ctx, `
+SELECT revision, effective_from, experience_per_upload_gib_milli,
+       experience_per_torrent_milli, experience_per_account_day_milli,
+       snapshot_json, snapshot_sha256, issued_by, authorization_decision_id, reason, created_at
+FROM progression.contribution_experience_policy_revisions
+WHERE revision = $1 AND automatic_activation`, policy.Revision))
+		if err == nil {
+			if previous.IssuedBy == nil || *previous.IssuedBy != *policy.IssuedBy ||
+				previous.Reason != policy.Reason ||
+				previous.ExperiencePerUploadGiBMilli != policy.ExperiencePerUploadGiBMilli ||
+				previous.ExperiencePerTorrentMilli != policy.ExperiencePerTorrentMilli ||
+				previous.ExperiencePerAccountDayMilli != policy.ExperiencePerAccountDayMilli {
+				return ContributionExperiencePolicy{}, ErrContributionPolicyConflict
+			}
+			return previous, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return ContributionExperiencePolicy{}, fmt.Errorf("read automatic experience policy replay: %w", err)
+		}
+	}
 	var latest time.Time
-	err = tx.QueryRow(ctx, `SELECT effective_from FROM progression.contribution_experience_policy_revisions ORDER BY effective_from DESC LIMIT 1`).Scan(&latest)
-	if err == nil && !policy.EffectiveFrom.After(latest) {
+	err = tx.QueryRow(ctx, `SELECT effective_from FROM progression.contribution_experience_policy_revisions ORDER BY effective_from DESC, created_at DESC, revision DESC LIMIT 1`).Scan(&latest)
+	if err == nil && !command.ApplyAutomatically && !policy.EffectiveFrom.After(latest) {
 		return ContributionExperiencePolicy{}, ErrContributionPolicyConflict
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -257,12 +284,12 @@ INSERT INTO progression.contribution_experience_policy_revisions (
     revision, effective_from,
     experience_per_upload_gib_milli, experience_per_torrent_milli,
     experience_per_account_day_milli, snapshot_json, snapshot_sha256,
-    issued_by, authorization_decision_id, reason, created_at
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    issued_by, authorization_decision_id, reason, created_at, automatic_activation
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 		policy.Revision, policy.EffectiveFrom,
 		policy.ExperiencePerUploadGiBMilli, policy.ExperiencePerTorrentMilli,
 		policy.ExperiencePerAccountDayMilli, string(snapshot), policy.SnapshotSHA256[:],
-		*policy.IssuedBy, command.AuthorizationDecisionID, policy.Reason, policy.CreatedAt)
+		*policy.IssuedBy, command.AuthorizationDecisionID, policy.Reason, policy.CreatedAt, command.ApplyAutomatically)
 	if err != nil {
 		return ContributionExperiencePolicy{}, classifyContributionPolicyDatabaseError("insert contribution experience policy", err)
 	}

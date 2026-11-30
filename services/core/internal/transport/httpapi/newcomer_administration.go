@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	generated "github.com/peergo/peergo/services/core/internal/generated/api"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
@@ -114,7 +115,7 @@ func (handler *Handler) IssueNewcomerPolicyRevision(ctx context.Context, request
 	}
 	result, err := handler.newcomerAdministration.Issue(ctx, staffActor(session), newcomer.IssueInput{
 		RequestID: request.Params.IdempotencyKey, Policy: policy,
-		EffectiveAt: request.Body.EffectiveAt, Reason: request.Body.Reason,
+		EffectiveAt: valueOrDefault(request.Body.EffectiveAt, time.Time{}), Reason: request.Body.Reason,
 	})
 	switch {
 	case errors.Is(err, newcomer.ErrInput):

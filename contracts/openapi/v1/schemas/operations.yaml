@@ -406,7 +406,7 @@ TorrentUploadPolicyRevision:
 IssueTorrentUploadPolicyRequest:
   type: object
   additionalProperties: false
-  required: [expected_sequence, effective_at, settings, reason]
+  required: [expected_sequence, settings, reason]
   properties:
     expected_sequence:
       { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }

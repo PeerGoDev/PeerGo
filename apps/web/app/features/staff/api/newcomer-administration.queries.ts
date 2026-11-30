@@ -71,7 +71,7 @@ export function useIssueNewcomerPolicy() {
       csrfToken: string
       idempotencyKey: string
       policy: NewcomerPolicyInput
-      effectiveAt: string
+      effectiveAt?: string
       reason: string
     }): Promise<NewcomerPolicyRevision> => {
       const { data, error, response } = await apiClient.POST(

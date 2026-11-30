@@ -219,13 +219,17 @@ func (service *Service) ContributionPolicies(ctx context.Context, actor authz.St
 
 func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz.StaffActor, requestID uuid.UUID, kind GroupKind, targetValue int64, effectiveFrom time.Time, reason string, reviewPayroll *ReviewPayrollTerms, replacesRevision int64) (ContributionPolicy, error) {
 	now := canonicalTime(service.now())
+	editCurrent := effectiveFrom.IsZero()
 	effectiveFrom = canonicalTime(effectiveFrom)
+	if editCurrent {
+		effectiveFrom = calendarMonthStart(now)
+	}
 	reason = strings.TrimSpace(reason)
 	minimumEffectiveFrom := calendarMonthStart(now).AddDate(0, 1, 0)
 	maximumEffectiveFrom := calendarMonthStart(now).AddDate(0, maximumPolicyLeadMonths, 0)
 	if requestID == uuid.Nil || !validGroupKind(kind) || !validContributionTarget(kind, targetValue) ||
 		!effectiveFrom.Equal(calendarMonthStart(effectiveFrom)) || replacesRevision < 0 ||
-		(replacesRevision > 0 && kind != GroupReview) ||
+		(editCurrent && replacesRevision == 0) ||
 		effectiveFrom.After(maximumEffectiveFrom) || !validReason(reason) ||
 		(reviewPayroll != nil && (kind != GroupReview || !reviewPayroll.valid())) {
 		return ContributionPolicy{}, ErrInput
@@ -250,6 +254,7 @@ func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz
 		EffectiveFrom: effectiveFrom, ActorID: actor.Subject.ID, Reason: reason,
 		ReviewPayroll:           reviewPayroll,
 		ReplacesRevision:        replacesRevision,
+		EditCurrent:             editCurrent,
 		AuthorizationDecisionID: decision.ID, OccurredAt: now,
 	})
 }

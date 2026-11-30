@@ -49,14 +49,12 @@ import { formatInteger } from "~/shared/formatters/integer"
 export function RatioWatchPolicyDialog({
   open,
   current,
-  minimumEffectiveFrom,
   csrfToken,
   onOpenChange,
   onIssued,
 }: {
   open: boolean
   current: RatioWatchPolicyRevision | null
-  minimumEffectiveFrom: string
   csrfToken: string
   onOpenChange: (open: boolean) => void
   onIssued: (message: string) => void
@@ -64,36 +62,24 @@ export function RatioWatchPolicyDialog({
   const [draft, setDraft] = React.useState<RatioWatchPolicyDraft>(() =>
     ratioWatchDraftFromCurrent(current)
   )
-  const [effectiveAt, setEffectiveAt] = React.useState(() =>
-    defaultEffectiveAt(minimumEffectiveFrom)
-  )
   const [reason, setReason] = React.useState("")
   const [preview, setPreview] = React.useState<RatioWatchPolicyImpactPreview>()
   const previewMutation = usePreviewRatioWatchPolicy()
   const issueMutation = useIssueRatioWatchPolicy()
   const policy = ratioWatchPolicyFromDraft(draft)
   const reasonLength = Array.from(reason.trim()).length
-  const effectiveTimestamp = new Date(effectiveAt).getTime()
-  const validEffectiveAt =
-    Number.isFinite(effectiveTimestamp) &&
-    effectiveTimestamp >= new Date(minimumEffectiveFrom).getTime() &&
-    effectiveTimestamp <= Date.now() + 365 * 24 * 60 * 60_000
   const canIssue =
-    policy !== undefined &&
-    preview !== undefined &&
-    validEffectiveAt &&
-    reasonLength <= 1000
+    policy !== undefined && preview !== undefined && reasonLength <= 1000
 
   React.useEffect(() => {
     if (!open) return
     setDraft(ratioWatchDraftFromCurrent(current))
-    setEffectiveAt(defaultEffectiveAt(minimumEffectiveFrom))
     setReason("")
     setPreview(undefined)
     previewMutation.reset()
     issueMutation.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, current, minimumEffectiveFrom])
+  }, [open, current])
 
   function updateDraft<Key extends keyof RatioWatchPolicyDraft>(
     key: Key,
@@ -122,11 +108,10 @@ export function RatioWatchPolicyDialog({
         csrfToken,
         idempotencyKey: crypto.randomUUID(),
         policy,
-        effectiveAt: new Date(effectiveAt).toISOString(),
         reason: reason.trim(),
       })
       onIssued(
-        `长期分享率第 ${revision.rule_version} 版规则已签发，将于 ${formatCompactDateTime(revision.effective_at)} 生效。`
+        `长期分享率设置已生效（${formatCompactDateTime(revision.effective_at)}）。`
       )
       onOpenChange(false)
     } catch {
@@ -142,7 +127,7 @@ export function RatioWatchPolicyDialog({
             <DialogTitle>调整长期分享率考核</DialogTitle>
             <DialogDescription>
               采用 PtYes
-              熟悉的下载量、最低分享率、观察期和限制线；新版本不会回算旧账。
+              熟悉的下载量、最低分享率、观察期和限制线。保存后用于新进入的考核。
             </DialogDescription>
           </DialogHeader>
 
@@ -236,27 +221,6 @@ export function RatioWatchPolicyDialog({
             <FieldSet>
               <FieldLegend>生效与留痕</FieldLegend>
               <FieldGroup>
-                <Field data-invalid={!validEffectiveAt || undefined}>
-                  <FieldLabel htmlFor="ratio-effective-at">生效时间</FieldLabel>
-                  <Input
-                    id="ratio-effective-at"
-                    type="datetime-local"
-                    min={localDateTimeValue(new Date(minimumEffectiveFrom))}
-                    value={effectiveAt}
-                    aria-invalid={!validEffectiveAt || undefined}
-                    onChange={(event) => {
-                      setEffectiveAt(event.target.value)
-                      issueMutation.reset()
-                    }}
-                  />
-                  <FieldDescription>
-                    最早可于 {formatCompactDateTime(minimumEffectiveFrom)}{" "}
-                    生效。
-                  </FieldDescription>
-                  {!validEffectiveAt ? (
-                    <FieldError>请选择允许范围内的未来时间。</FieldError>
-                  ) : null}
-                </Field>
                 <Field
                   data-invalid={
                     reasonLength > 1000 || issueMutation.isError || undefined
@@ -280,7 +244,7 @@ export function RatioWatchPolicyDialog({
                     <FieldError>
                       {requestErrorDescription(
                         issueMutation.error,
-                        "规则未签发，请刷新后核对生效时间与当前版本。"
+                        "规则未保存，请刷新后核对当前设置。"
                       )}
                     </FieldError>
                   ) : null}
@@ -335,7 +299,7 @@ export function RatioWatchPolicyDialog({
               ) : (
                 <SaveIcon data-icon="inline-start" />
               )}
-              签发规则
+              保存规则
             </Button>
           </DialogFooter>
         </form>
@@ -399,15 +363,4 @@ function ImpactPreview({
       </AlertDescription>
     </Alert>
   )
-}
-
-function defaultEffectiveAt(minimum: string) {
-  const earliest = new Date(minimum)
-  const rounded = new Date(Math.ceil(earliest.getTime() / 60_000) * 60_000)
-  return localDateTimeValue(rounded)
-}
-
-function localDateTimeValue(value: Date) {
-  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
 }

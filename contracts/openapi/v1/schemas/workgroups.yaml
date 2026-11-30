@@ -922,11 +922,14 @@ ChangeWorkgroupMembershipRequest:
 IssueWorkgroupContributionPolicyRequest:
   type: object
   additionalProperties: false
-  required: [target_value, effective_from, reason]
+  required: [target_value, reason]
   properties:
     target_value:
       { type: integer, format: int64, minimum: 1, maximum: 3153600000 }
-    effective_from: { type: string, format: date-time }
+    effective_from:
+      type: string
+      format: date-time
+      description: 待生效规则的原定月份。省略时修改当前 UTC 自然月的规则。
     reason: { type: string, minLength: 10, maxLength: 1000 }
     review_accuracy_percent: { type: integer, minimum: 0, maximum: 100 }
     review_bonus_per_vote: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
@@ -934,7 +937,7 @@ IssueWorkgroupContributionPolicyRequest:
       type: integer
       format: int64
       minimum: 1
-      description: 种审组可替换同一尚未生效月份的当前规则版本。
+      description: 编辑时提交当前或待生效规则的编号，用于校验并发修改。
 
 IssueWorkgroupContributionReminderRequest:
   type: object

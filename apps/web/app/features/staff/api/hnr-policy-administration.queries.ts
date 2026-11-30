@@ -59,7 +59,7 @@ export function useIssueHNRPolicy() {
       csrfToken: string
       idempotencyKey: string
       policy: HNRPolicyInput
-      effectiveAt: string
+      effectiveAt?: string
       reason: string
     }): Promise<HNRPolicyRevision> => {
       const { data, error, response } = await apiClient.POST(

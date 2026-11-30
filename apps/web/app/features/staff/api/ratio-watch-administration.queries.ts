@@ -116,7 +116,7 @@ export function useIssueRatioWatchPolicy() {
       csrfToken: string
       idempotencyKey: string
       policy: RatioWatchPolicyInput
-      effectiveAt: string
+      effectiveAt?: string
       reason: string
     }): Promise<RatioWatchPolicyRevision> => {
       const { data, error, response } = await apiClient.POST(

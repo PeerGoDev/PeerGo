@@ -184,7 +184,6 @@ describe("StaffWorkgroupsPage", () => {
     expect(await screen.findByText("种审组 · 本月贡献")).toBeVisible()
     expect(screen.getByText("贡献目标 · 种审组")).toBeVisible()
     expect(screen.getByText("PeerGo 首版种审组观察目标")).toBeVisible()
-    expect(screen.getByText("2026 年 9 月")).toBeVisible()
     expect(screen.getByText("任务与活动 · 种审组")).toBeVisible()
     expect(screen.getByText("完成首轮种子审核")).toBeVisible()
 
@@ -195,9 +194,9 @@ describe("StaffWorkgroupsPage", () => {
     expect(screen.getByRole("button", { name: "通过" })).toBeVisible()
     await user.keyboard("{Escape}")
 
-    await user.click(screen.getByRole("button", { name: "设置后续目标" }))
+    await user.click(screen.getByRole("button", { name: "编辑当前规则" }))
     expect(
-      screen.getByRole("dialog", { name: "设置种审组后续贡献目标" })
+      screen.getByRole("dialog", { name: "编辑种审组当前规则" })
     ).toBeVisible()
     expect(screen.getByLabelText("最低准确率（%，选填）")).toBeVisible()
     await user.type(
@@ -205,8 +204,8 @@ describe("StaffWorkgroupsPage", () => {
       "500"
     )
     expect(screen.getByText("请同时设置最低准确率。")).toBeVisible()
-    expect(screen.getByRole("button", { name: "确认设置" })).toBeDisabled()
-    expect(screen.getByLabelText("生效月份")).toHaveValue("2026-09")
+    expect(screen.getByRole("button", { name: "保存规则" })).toBeDisabled()
+    expect(screen.queryByLabelText("生效月份")).not.toBeInTheDocument()
 
     await user.keyboard("{Escape}")
     await user.click(screen.getByRole("button", { name: "历史" }))
@@ -266,9 +265,8 @@ describe("StaffWorkgroupsPage", () => {
       expect(
         screen.getByRole("dialog", { name: "编辑已排定的种审组规则" })
       ).toBeVisible()
-      const month = screen.getByLabelText("生效月份")
-      expect(month).toHaveValue("2026-09")
-      expect(month).toBeDisabled()
+      expect(screen.getByText(/仍于 2026 年 9 月 生效/)).toBeVisible()
+      expect(screen.queryByLabelText("生效月份")).not.toBeInTheDocument()
       expect(screen.getByLabelText("最低准确率（%，选填）")).toHaveValue(90)
       const target = screen.getByLabelText("每位成员目标（有效审核票数）")
       await user.clear(target)
@@ -280,7 +278,7 @@ describe("StaffWorkgroupsPage", () => {
           body: {
             target_value: 24,
             effective_from: "2026-09-01T00:00:00Z",
-            reason: "调整尚未生效的种审组规则。",
+            reason: "调整种审组的贡献规则。",
             review_accuracy_percent: 90,
             review_bonus_per_vote: 500,
             replaces_revision: 3,

@@ -404,7 +404,6 @@ function RatioHNRSettingsContent({
       <RatioWatchPolicyDialog
         open={ratioDialogOpen}
         current={ratioPage.current}
-        minimumEffectiveFrom={ratioPage.minimum_effective_from}
         csrfToken={csrfToken}
         onOpenChange={setRatioDialogOpen}
         onIssued={setSuccess}
@@ -413,7 +412,6 @@ function RatioHNRSettingsContent({
       <HNRPolicyDialog
         open={dialogOpen}
         current={page.current}
-        minimumEffectiveFrom={page.minimum_effective_from}
         csrfToken={csrfToken}
         onOpenChange={setDialogOpen}
         onIssued={setSuccess}

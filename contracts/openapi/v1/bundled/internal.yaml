@@ -15175,7 +15175,6 @@ components:
       additionalProperties: false
       required:
         - target_value
-        - effective_from
         - reason
       properties:
         target_value:
@@ -15186,6 +15185,7 @@ components:
         effective_from:
           type: string
           format: date-time
+          description: 待生效规则的原定月份。省略时修改当前 UTC 自然月的规则。
         reason:
           type: string
           minLength: 10
@@ -15203,7 +15203,7 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: 种审组可替换同一尚未生效月份的当前规则版本。
+          description: 编辑时提交当前或待生效规则的编号，用于校验并发修改。
     IssueWorkgroupContributionReminderRequest:
       type: object
       additionalProperties: false
@@ -20833,6 +20833,9 @@ components:
         - maximum_hourly_reward
         - experience_per_magic_bps
       properties:
+        apply_automatically:
+          type: boolean
+          description: 按服务器当前时间确定最早可结算的生效整点。
         revision:
           type: string
           pattern: ^[a-z0-9][a-z0-9._-]{0,63}$
@@ -21018,6 +21021,9 @@ components:
         - experience_per_torrent_milli
         - experience_per_account_day_milli
       properties:
+        apply_automatically:
+          type: boolean
+          description: 按服务器当前时间确定最早可结算的生效整点。
         revision:
           type: string
           maxLength: 55
@@ -21166,6 +21172,7 @@ components:
           enum:
             - scheduled
             - applied
+            - superseded
         applied_at:
           type: string
           format: date-time
@@ -21233,7 +21240,6 @@ components:
       additionalProperties: false
       required:
         - expected_sequence
-        - effective_at
         - levels
         - reason
       properties:
@@ -26968,7 +26974,6 @@ components:
       additionalProperties: false
       required:
         - policy
-        - effective_at
         - reason
       properties:
         policy:
@@ -29454,7 +29459,6 @@ components:
       additionalProperties: false
       required:
         - policy
-        - effective_at
         - reason
       properties:
         policy:
@@ -29805,7 +29809,6 @@ components:
       additionalProperties: false
       required:
         - policy
-        - effective_at
         - reason
       properties:
         policy:
@@ -31055,7 +31058,6 @@ components:
       additionalProperties: false
       required:
         - expected_sequence
-        - effective_at
         - settings
         - reason
       properties:

@@ -113,6 +113,15 @@ LIMIT 1`, DefaultRuleID).Scan(
 		&latestVersion, &latestEffective, &latestMode, &latestSeed,
 		&latestRatio, &latestWindow, &latestGrace, &latestCredit,
 	)
+	if command.EffectiveAt.IsZero() {
+		command.EffectiveAt = command.OccurredAt.UTC().Truncate(time.Microsecond).Add(minimumLeadTime)
+		if latestEffective.Valid && !command.EffectiveAt.After(latestEffective.Time) {
+			command.EffectiveAt = latestEffective.Time.Add(time.Microsecond)
+		}
+		if command.EffectiveAt.After(command.OccurredAt.Add(maximumLeadTime)) {
+			return Revision{}, ErrConflict
+		}
+	}
 	if err == nil {
 		if !command.EffectiveAt.After(latestEffective.Time) {
 			return Revision{}, ErrConflict
@@ -254,7 +263,7 @@ WHERE revision.id = $1`, id), now)
 
 func sameRevisionRequest(existing Revision, command IssueCommand) bool {
 	return existing.ID == command.RevisionID && existing.ActorID == command.ActorID &&
-		existing.EffectiveAt.Equal(command.EffectiveAt) && existing.Reason == command.Reason &&
+		(command.EffectiveAt.IsZero() || existing.EffectiveAt.Equal(command.EffectiveAt)) && existing.Reason == command.Reason &&
 		existing.Policy.Mode == command.Policy.Mode &&
 		existing.Policy.RequiredSeedSeconds == command.Policy.RequiredSeedSeconds &&
 		existing.Policy.RequiredRatioBasisPoints == command.Policy.RequiredRatioBasisPoints &&

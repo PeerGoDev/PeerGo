@@ -633,7 +633,7 @@ function PolicyHistory({ items }: { items: AttendancePolicy[] }) {
       <CardHeader className="p-6 pb-4">
         <CardTitle>签到设置历史</CardTitle>
         <CardDescription>
-          每次保存都会追加新版本，历史结算始终使用当时版本。
+          每次保存都会记录。已结算的签到奖励按当时的设置对账。
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">

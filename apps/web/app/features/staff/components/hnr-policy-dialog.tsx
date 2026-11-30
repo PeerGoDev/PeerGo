@@ -60,14 +60,12 @@ const modeItems = [
 export function HNRPolicyDialog({
   open,
   current,
-  minimumEffectiveFrom,
   csrfToken,
   onOpenChange,
   onIssued,
 }: {
   open: boolean
   current: HNRPolicySettings
-  minimumEffectiveFrom: string
   csrfToken: string
   onOpenChange: (open: boolean) => void
   onIssued: (message: string) => void
@@ -75,31 +73,18 @@ export function HNRPolicyDialog({
   const [draft, setDraft] = React.useState<HNRPolicyDraft>(() =>
     hnrPolicyDraftFromCurrent(current)
   )
-  const [effectiveAt, setEffectiveAt] = React.useState(() =>
-    defaultEffectiveAt(minimumEffectiveFrom)
-  )
   const [reason, setReason] = React.useState("")
   const [preview, setPreview] = React.useState<HNRPolicyPreview>()
   const previewMutation = usePreviewHNRPolicy()
   const issueMutation = useIssueHNRPolicy()
   const policy = hnrPolicyFromDraft(draft)
   const reasonLength = Array.from(reason.trim()).length
-  const minimumTimestamp = new Date(minimumEffectiveFrom).getTime()
-  const effectiveTimestamp = new Date(effectiveAt).getTime()
-  const validEffectiveAt =
-    Number.isFinite(effectiveTimestamp) &&
-    effectiveTimestamp >= minimumTimestamp &&
-    effectiveTimestamp <= Date.now() + 365 * 24 * 60 * 60_000
   const canIssue =
-    policy !== undefined &&
-    preview !== undefined &&
-    validEffectiveAt &&
-    reasonLength <= 1000
+    policy !== undefined && preview !== undefined && reasonLength <= 1000
 
   React.useEffect(() => {
     if (!open) return
     setDraft(hnrPolicyDraftFromCurrent(current))
-    setEffectiveAt(defaultEffectiveAt(minimumEffectiveFrom))
     setReason("")
     setPreview(undefined)
     previewMutation.reset()
@@ -107,7 +92,7 @@ export function HNRPolicyDialog({
     // Mutation instances are stable; including them would make this reset on
     // every state transition instead of only when the dialog is reopened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, current, minimumEffectiveFrom])
+  }, [open, current])
 
   function updateDraft<Key extends keyof HNRPolicyDraft>(
     key: Key,
@@ -136,11 +121,10 @@ export function HNRPolicyDialog({
         csrfToken,
         idempotencyKey: crypto.randomUUID(),
         policy,
-        effectiveAt: new Date(effectiveAt).toISOString(),
         reason: reason.trim(),
       })
       onIssued(
-        `H&R 第 ${revision.rule_version} 版规则已签发，将于 ${formatCompactDateTime(revision.effective_at)} 生效。`
+        `H&R 设置已保存，预计于 ${formatCompactDateTime(revision.effective_at)} 生效。`
       )
       onOpenChange(false)
     } catch {
@@ -156,7 +140,7 @@ export function HNRPolicyDialog({
           <DialogHeader>
             <DialogTitle>调整 H&R 规则</DialogTitle>
             <DialogDescription>
-              新规则只影响生效后完成的下载。历史版本和已有 H&R 账目不会被回算。
+              保存后由系统同步到结算服务，并显示生效时间。新规则用于生效后完成的下载。
             </DialogDescription>
           </DialogHeader>
 
@@ -292,24 +276,6 @@ export function HNRPolicyDialog({
             <FieldSet>
               <FieldLegend>生效与留痕</FieldLegend>
               <FieldGroup>
-                <Field data-invalid={!validEffectiveAt || undefined}>
-                  <FieldLabel htmlFor="hnr-effective-at">生效时间</FieldLabel>
-                  <Input
-                    id="hnr-effective-at"
-                    type="datetime-local"
-                    min={localDateTimeValue(new Date(minimumEffectiveFrom))}
-                    value={effectiveAt}
-                    aria-invalid={!validEffectiveAt || undefined}
-                    onChange={(event) => setEffectiveAt(event.target.value)}
-                  />
-                  <FieldDescription>
-                    最早可于 {formatCompactDateTime(minimumEffectiveFrom)}{" "}
-                    生效。
-                  </FieldDescription>
-                  {!validEffectiveAt ? (
-                    <FieldError>请选择允许范围内的未来时间。</FieldError>
-                  ) : null}
-                </Field>
                 <Field
                   data-invalid={
                     reasonLength > 1000 || issueMutation.isError || undefined
@@ -339,7 +305,7 @@ export function HNRPolicyDialog({
                       <CircleAlertIcon className="mt-0.5" />
                       {requestErrorDescription(
                         issueMutation.error,
-                        "签发失败，请刷新版本记录并检查生效时间。"
+                        "规则未保存，请刷新后核对当前设置。"
                       )}
                     </FieldError>
                   ) : null}
@@ -468,17 +434,4 @@ function PolicyPreview({ preview }: { preview: HNRPolicyPreview }) {
       </AlertDescription>
     </Alert>
   )
-}
-
-function defaultEffectiveAt(minimum: string) {
-  const earliest = new Date(minimum).getTime()
-  const preferred = Date.now() + 10 * 60_000
-  const value = new Date(Math.max(earliest + 60_000, preferred))
-  value.setSeconds(0, 0)
-  return localDateTimeValue(value)
-}
-
-function localDateTimeValue(value: Date) {
-  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
 }

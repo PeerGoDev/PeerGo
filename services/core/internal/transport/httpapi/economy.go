@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -139,6 +140,9 @@ func (h *Handler) IssueContributionExperiencePolicy(ctx context.Context, request
 		return generated.IssueContributionExperiencePolicy403ApplicationProblemPlusJSONResponse(*problem), nil
 	}
 	input := request.Body.Policy
+	if valueOrDefault(input.ApplyAutomatically, false) {
+		input.EffectiveFrom = time.Time{}
+	}
 	issued, err := h.contributionExperience.Issue(ctx, staffActor(session), progression.ContributionExperiencePolicyInput{
 		Revision: input.Revision, EffectiveFrom: input.EffectiveFrom,
 		ExperiencePerUploadGiBMilli:  input.ExperiencePerUploadGibMilli,
@@ -233,7 +237,7 @@ func (h *Handler) IssueLevelPolicy(ctx context.Context, request generated.IssueL
 	}
 	issued, err := h.levelPolicyAdministration.IssueLevelPolicy(ctx, staffActor(session), progression.IssueLevelPolicyInput{
 		RequestID: request.Params.IdempotencyKey, ExpectedSequence: request.Body.ExpectedSequence,
-		EffectiveAt: request.Body.EffectiveAt, Levels: levels, Reason: request.Body.Reason,
+		EffectiveAt: valueOrDefault(request.Body.EffectiveAt, time.Time{}), Levels: levels, Reason: request.Body.Reason,
 	})
 	switch {
 	case errors.Is(err, progression.ErrLevelPolicyInput):
@@ -272,6 +276,8 @@ func levelPolicyDTO(policy progression.LevelPolicyRevision) generated.LevelPolic
 	status := generated.LevelPolicyActivationStatusScheduled
 	if policy.AppliedAt != nil {
 		status = generated.LevelPolicyActivationStatusApplied
+	} else if policy.Superseded {
+		status = generated.LevelPolicyActivationStatusSuperseded
 	}
 	return generated.LevelPolicy{
 		PolicyVersion: policy.PolicyVersion, Sequence: policy.Sequence,
@@ -359,6 +365,9 @@ func issueRewardPolicyBadRequest(ctx context.Context) generated.IssueSeedingRewa
 }
 
 func seedingRewardPolicyFromInput(input generated.SeedingRewardPolicyInput) seedingreward.PolicyRevision {
+	if valueOrDefault(input.ApplyAutomatically, false) {
+		input.EffectiveFrom = time.Time{}
+	}
 	return seedingreward.PolicyRevision{
 		Revision: input.Revision, FormulaVersion: string(input.FormulaVersion), EffectiveFrom: input.EffectiveFrom,
 		CurveHourlyCapMilli: input.CurveHourlyCapMilli, AgeSaturationSeconds: input.AgeSaturationSeconds,

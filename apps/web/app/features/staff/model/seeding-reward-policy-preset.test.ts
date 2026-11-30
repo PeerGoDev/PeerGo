@@ -43,7 +43,7 @@ describe("recommended seeding reward policy", () => {
       "2026-08-19T03:00:00+00:00"
     )
 
-    expect(draft.revision).toBe("peergo-seeding-2026081903")
+    expect(draft.revision).toMatch(/^peergo-seeding-[a-f0-9]{32}$/)
     expect(draft.base_linear_torrent_limit).toBe(60)
     expect(draft.vip_bonus_bps).toBe(2_000)
     expect(draft.experience_per_magic_bps).toBe(200)

@@ -108,7 +108,7 @@ func (service *Service) Issue(ctx context.Context, actor authz.StaffActor, input
 	input.Reason = strings.TrimSpace(input.Reason)
 	policy, err := normalizePolicy(input.Policy)
 	if err != nil || input.RevisionID == uuid.Nil ||
-		input.EffectiveAt.Before(now.Add(minimumLeadTime)) || input.EffectiveAt.After(now.Add(maximumLeadTime)) ||
+		(!input.EffectiveAt.IsZero() && (input.EffectiveAt.Before(now.Add(minimumLeadTime)) || input.EffectiveAt.After(now.Add(maximumLeadTime)))) ||
 		!validReason(input.Reason) {
 		return PolicyRevision{}, ErrInput
 	}

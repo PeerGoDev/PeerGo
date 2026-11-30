@@ -348,7 +348,7 @@ WHERE source_reference = $1`, record.SourceReference, artifactSHA256[:], windowS
 
 	policy, found, err := readPolicy(ctx, tx, `
 WHERE effective_from <= $1
-ORDER BY effective_from DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT 1`, windowStart)
 	if err != nil || !found {
 		if err != nil {

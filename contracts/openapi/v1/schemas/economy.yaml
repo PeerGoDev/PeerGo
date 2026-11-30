@@ -855,6 +855,9 @@ SeedingRewardPolicyInput:
     - maximum_hourly_reward
     - experience_per_magic_bps
   properties:
+    apply_automatically:
+      type: boolean
+      description: 按服务器当前时间确定最早可结算的生效整点。
     revision:
       type: string
       pattern: "^[a-z0-9][a-z0-9._-]{0,63}$"
@@ -981,6 +984,9 @@ ContributionExperiencePolicyInput:
     - experience_per_torrent_milli
     - experience_per_account_day_milli
   properties:
+    apply_automatically:
+      type: boolean
+      description: 按服务器当前时间确定最早可结算的生效整点。
     revision:
       type: string
       maxLength: 55
@@ -1205,7 +1211,7 @@ LevelPolicy:
       format: date-time
     activation_status:
       type: string
-      enum: [scheduled, applied]
+      enum: [scheduled, applied, superseded]
     applied_at:
       type: string
       format: date-time
@@ -1268,7 +1274,7 @@ LevelPolicyRuleInput:
 IssueLevelPolicyRequest:
   type: object
   additionalProperties: false
-  required: [expected_sequence, effective_at, levels, reason]
+  required: [expected_sequence, levels, reason]
   properties:
     expected_sequence:
       type: integer

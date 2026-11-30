@@ -85,6 +85,9 @@ func (service *AdministrationService) Preview(ctx context.Context, actor authz.S
 		return PolicyPreview{}, err
 	}
 	policy.CreatedAt = now
+	if policy.EffectiveFrom.IsZero() {
+		policy.EffectiveFrom = minimumEffectiveFrom(now)
+	}
 	if policy.EffectiveFrom.Before(minimumEffectiveFrom(now)) {
 		return PolicyPreview{}, ErrInput
 	}
@@ -128,7 +131,7 @@ func (service *AdministrationService) Preview(ctx context.Context, actor authz.S
 
 func (service *AdministrationService) Issue(ctx context.Context, actor authz.StaffActor, policy PolicyRevision, reason string) (PublishedPolicy, error) {
 	now := canonicalTime(service.now())
-	if policy.EffectiveFrom.Before(minimumEffectiveFrom(now)) {
+	if !policy.EffectiveFrom.IsZero() && policy.EffectiveFrom.Before(minimumEffectiveFrom(now)) {
 		return PublishedPolicy{}, ErrInput
 	}
 	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomySeedingRewardPolicyIssue, authz.SiteScope(), now, "seeding-reward-policy-issue")

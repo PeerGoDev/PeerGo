@@ -343,16 +343,6 @@ func (repository *PostgresRepository) Issue(ctx context.Context, command IssueCo
 	if command.RevisionID == uuid.Nil || command.ActorID == uuid.Nil || command.Authorization.ID == uuid.Nil || !command.Authorization.Allow {
 		return PolicyRevision{}, ErrInput
 	}
-	encoded, err := json.Marshal(struct {
-		SchemaVersion string      `json:"schema_version"`
-		RevisionID    uuid.UUID   `json:"revision_id"`
-		EffectiveAt   time.Time   `json:"effective_at"`
-		Policy        PolicyInput `json:"policy"`
-	}{SchemaVersion: "1.0.0", RevisionID: command.RevisionID, EffectiveAt: command.EffectiveAt, Policy: command.Policy})
-	if err != nil {
-		return PolicyRevision{}, ErrInput
-	}
-	digest := sha256.Sum256(encoded)
 	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return PolicyRevision{}, fmt.Errorf("begin ratio policy issue: %w", err)
@@ -372,21 +362,44 @@ func (repository *PostgresRepository) Issue(ctx context.Context, command IssueCo
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return PolicyRevision{}, err
 	}
+	immediate := command.EffectiveAt.IsZero()
+	if immediate {
+		command.EffectiveAt = command.OccurredAt.UTC().Truncate(time.Microsecond)
+	}
 	var latest PolicyRevision
 	latest, err = scanPolicyRevision(tx.QueryRow(ctx, policyRevisionSelect+`
 ORDER BY revision.rule_version DESC LIMIT 1`), command.OccurredAt)
 	version := int64(1)
 	if err == nil {
-		if !command.EffectiveAt.After(latest.EffectiveAt) {
+		if !immediate && !command.EffectiveAt.After(latest.EffectiveAt) {
 			return PolicyRevision{}, ErrConflict
 		}
-		if samePolicy(latest.PolicyInput, command.Policy) {
+		version = latest.RuleVersion + 1
+		previous := latest
+		if immediate && latest.EffectiveAt.After(command.EffectiveAt) {
+			previous, err = scanPolicyRevision(tx.QueryRow(ctx, policyRevisionSelect+`
+WHERE revision.effective_at <= $1
+ORDER BY revision.effective_at DESC, revision.rule_version DESC LIMIT 1`, command.EffectiveAt), command.OccurredAt)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return PolicyRevision{}, err
+			}
+		}
+		if err == nil && samePolicy(previous.PolicyInput, command.Policy) {
 			return PolicyRevision{}, ErrNoChange
 		}
-		version = latest.RuleVersion + 1
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return PolicyRevision{}, err
 	}
+	encoded, err := json.Marshal(struct {
+		SchemaVersion string      `json:"schema_version"`
+		RevisionID    uuid.UUID   `json:"revision_id"`
+		EffectiveAt   time.Time   `json:"effective_at"`
+		Policy        PolicyInput `json:"policy"`
+	}{SchemaVersion: "1.0.0", RevisionID: command.RevisionID, EffectiveAt: command.EffectiveAt, Policy: command.Policy})
+	if err != nil {
+		return PolicyRevision{}, ErrInput
+	}
+	digest := sha256.Sum256(encoded)
 	_, err = tx.Exec(ctx, `
 INSERT INTO ratio_watch.policy_revisions (
     id, rule_id, rule_version, enabled, download_threshold_bytes,
@@ -408,6 +421,9 @@ INSERT INTO ratio_watch.policy_revisions (
 		Reason: command.Reason, ActorID: command.ActorID,
 		AuthorizationDecisionID: command.Authorization.ID, CommandSHA256: digest,
 		CreatedAt: command.OccurredAt, TimelineState: TimelineScheduled,
+	}
+	if immediate {
+		result.TimelineState = TimelineActive
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return PolicyRevision{}, classifyDatabaseError("commit ratio policy revision", err)
@@ -1203,7 +1219,9 @@ func samePolicy(left, right PolicyInput) bool {
 
 func sameIssue(existing PolicyRevision, command IssueCommand) bool {
 	return existing.ID == command.RevisionID && existing.ActorID == command.ActorID &&
-		existing.EffectiveAt.Equal(command.EffectiveAt) && existing.Reason == command.Reason &&
+		(existing.EffectiveAt.Equal(command.EffectiveAt) ||
+			(command.EffectiveAt.IsZero() && existing.EffectiveAt.Equal(existing.CreatedAt))) &&
+		existing.Reason == command.Reason &&
 		samePolicy(existing.PolicyInput, command.Policy)
 }
 

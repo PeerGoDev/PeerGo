@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	generated "github.com/peergo/peergo/services/core/internal/generated/api"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
@@ -188,7 +189,7 @@ func (handler *Handler) IssueRatioWatchPolicyRevision(ctx context.Context, reque
 	}
 	revision, err := handler.ratioWatchAdministration.Issue(ctx, staffActor(session), ratiowatch.IssueInput{
 		RevisionID: request.Params.IdempotencyKey, Policy: policy,
-		EffectiveAt: request.Body.EffectiveAt, Reason: request.Body.Reason,
+		EffectiveAt: valueOrDefault(request.Body.EffectiveAt, time.Time{}), Reason: request.Body.Reason,
 	})
 	switch {
 	case errors.Is(err, ratiowatch.ErrInput):

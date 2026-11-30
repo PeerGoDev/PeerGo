@@ -54,6 +54,7 @@ type LevelPolicyRevision struct {
 	CreatedAt      time.Time
 	SnapshotSHA256 [sha256.Size]byte
 	AppliedAt      *time.Time
+	Superseded     bool
 	AffectedUsers  int64
 	ChangedLevels  int64
 }
@@ -133,7 +134,11 @@ func (service *LevelPolicyService) IssueLevelPolicy(ctx context.Context, actor a
 		return LevelPolicyRevision{}, err
 	}
 	versionSuffix := strings.ReplaceAll(normalized.RequestID.String(), "-", "")[:12]
-	policyVersion := "level-" + normalized.EffectiveAt.Format("20060102t150405z") + "-" + versionSuffix
+	effectiveAt := normalized.EffectiveAt
+	if effectiveAt.IsZero() {
+		effectiveAt = minimumLevelPolicyEffectiveAt(now)
+	}
+	policyVersion := "level-" + effectiveAt.Format("20060102t150405z") + "-" + versionSuffix
 	return service.repository.IssueLevelPolicy(ctx, issueLevelPolicyCommand{
 		IssueLevelPolicyInput: normalized,
 		PolicyVersion:         policyVersion, SnapshotJSON: snapshot, SnapshotSHA256: digest,
@@ -161,7 +166,7 @@ func normalizeIssueLevelPolicyInput(input IssueLevelPolicyInput, now time.Time) 
 	input.Reason = strings.TrimSpace(input.Reason)
 	input.EffectiveAt = input.EffectiveAt.UTC().Truncate(time.Second)
 	if input.RequestID == uuid.Nil || input.ExpectedSequence < 1 ||
-		input.EffectiveAt.Before(minimumLevelPolicyEffectiveAt(now)) || input.EffectiveAt.Minute() != 0 || input.EffectiveAt.Second() != 0 ||
+		(!input.EffectiveAt.IsZero() && (input.EffectiveAt.Before(minimumLevelPolicyEffectiveAt(now)) || input.EffectiveAt.Minute() != 0 || input.EffectiveAt.Second() != 0)) ||
 		!utf8.ValidString(input.Reason) || utf8.RuneCountInString(input.Reason) < 10 || utf8.RuneCountInString(input.Reason) > 1000 ||
 		len(input.Levels) < 2 || len(input.Levels) > maximumLevelPolicyCount {
 		return IssueLevelPolicyInput{}, nil, zero, ErrLevelPolicyInput
@@ -243,14 +248,15 @@ func (repository *PostgresLevelPolicyRepository) IssueLevelPolicy(ctx context.Co
 
 	var latestSequence int64
 	var latestEffectiveAt time.Time
-	if err := tx.QueryRow(ctx, `SELECT sequence, effective_at FROM progression.level_policy_revisions ORDER BY sequence DESC LIMIT 1`).Scan(&latestSequence, &latestEffectiveAt); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT max(sequence), max(effective_at) FROM progression.level_policy_revisions`).Scan(&latestSequence, &latestEffectiveAt); err != nil {
 		return LevelPolicyRevision{}, fmt.Errorf("read latest level policy sequence: %w", err)
 	}
-	// Sequence and time must advance together. This prevents a newer revision
-	// from being inserted before an already scheduled revision and makes the
-	// worker's effective-time order identical to the administrator's timeline.
-	if latestSequence != command.ExpectedSequence || !command.EffectiveAt.After(latestEffectiveAt) {
+	if latestSequence != command.ExpectedSequence ||
+		(!command.EffectiveAt.IsZero() && !command.EffectiveAt.After(latestEffectiveAt)) {
 		return LevelPolicyRevision{}, ErrLevelPolicyVersionConflict
+	}
+	if command.EffectiveAt.IsZero() {
+		command.EffectiveAt = minimumLevelPolicyEffectiveAt(command.OccurredAt)
 	}
 	var sequence int64
 	if err := tx.QueryRow(ctx, `
@@ -305,6 +311,11 @@ LEFT JOIN progression.level_policy_activation_runs AS run
   ON run.policy_version = revision.policy_version
 WHERE revision.effective_at <= $1
   AND run.policy_version IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM progression.level_policy_revisions AS replacement
+      WHERE replacement.effective_at = revision.effective_at
+        AND replacement.sequence > revision.sequence
+  )
 ORDER BY revision.effective_at, revision.sequence
 LIMIT 1
 FOR UPDATE OF revision`, now).Scan(&policyVersion)
@@ -383,6 +394,11 @@ SELECT
     revision.policy_version, revision.sequence, revision.effective_at,
     revision.snapshot_sha256, revision.issued_by, revision.reason,
     revision.created_at, run.applied_at,
+    EXISTS (
+        SELECT 1 FROM progression.level_policy_revisions AS replacement
+        WHERE replacement.effective_at = revision.effective_at
+          AND replacement.sequence > revision.sequence
+    ),
     COALESCE(run.affected_user_count, 0), COALESCE(run.changed_level_count, 0),
     definition.level, definition.minimum_experience::text,
     benefit.karma_bonus_bps, benefit.seeding_count_bonus,
@@ -420,10 +436,11 @@ ORDER BY revision.sequence DESC, definition.level`
 		var digest []byte
 		var issuedBy pgtype.UUID
 		var appliedAt pgtype.Timestamptz
+		var superseded bool
 		var rule LevelRule
 		if err := rows.Scan(
 			&version, &sequence, &effectiveAt, &digest, &issuedBy, &reason,
-			&createdAt, &appliedAt, &affected, &changed, &rule.Level,
+			&createdAt, &appliedAt, &superseded, &affected, &changed, &rule.Level,
 			&minimumText, &rule.KarmaBonusBPS, &rule.SeedingCountBonus, &currentUsers,
 		); err != nil {
 			return nil, fmt.Errorf("scan level policy: %w", err)
@@ -437,6 +454,7 @@ ORDER BY revision.sequence DESC, definition.level`
 			policy := LevelPolicyRevision{
 				PolicyVersion: version, Sequence: sequence, EffectiveAt: effectiveAt.UTC(),
 				Reason: reason, CreatedAt: createdAt.UTC(), AffectedUsers: affected, ChangedLevels: changed,
+				Superseded: superseded,
 			}
 			copy(policy.SnapshotSHA256[:], digest)
 			if issuedBy.Valid {
@@ -460,7 +478,7 @@ ORDER BY revision.sequence DESC, definition.level`
 }
 
 func levelPolicyMatchesCommand(policy LevelPolicyRevision, command issueLevelPolicyCommand) bool {
-	if !policy.EffectiveAt.Equal(command.EffectiveAt) || policy.Reason != command.Reason || policy.IssuedBy == nil || *policy.IssuedBy != command.ActorID || len(policy.Levels) != len(command.Levels) {
+	if (!command.EffectiveAt.IsZero() && !policy.EffectiveAt.Equal(command.EffectiveAt)) || policy.Reason != command.Reason || policy.IssuedBy == nil || *policy.IssuedBy != command.ActorID || len(policy.Levels) != len(command.Levels) {
 		return false
 	}
 	for index := range policy.Levels {

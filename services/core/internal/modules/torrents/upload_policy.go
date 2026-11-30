@@ -82,10 +82,10 @@ type UploadPolicyRepository interface {
 }
 
 type UploadPolicyService struct {
-	repository UploadPolicyRepository
-	authorizer authz.Authorizer
+	repository      UploadPolicyRepository
+	authorizer      authz.Authorizer
 	metainfoHardMax int
-	now        func() time.Time
+	now             func() time.Time
 }
 
 func NewUploadPolicyService(repository UploadPolicyRepository, authorizer authz.Authorizer, now func() time.Time, metainfoHardMax ...int) (*UploadPolicyService, error) {
@@ -153,7 +153,7 @@ func normalizeIssueUploadPolicyInput(input IssueUploadPolicyInput, now time.Time
 	input.Reason = strings.TrimSpace(input.Reason)
 	input.EffectiveAt = input.EffectiveAt.UTC().Round(0)
 	if err != nil || input.RequestID == uuid.Nil || input.ExpectedSequence < 1 ||
-		input.EffectiveAt.Before(now.Add(minimumUploadPolicyLeadTime)) ||
+		(!input.EffectiveAt.IsZero() && input.EffectiveAt.Before(now.Add(minimumUploadPolicyLeadTime))) ||
 		!utf8.ValidString(input.Reason) || utf8.RuneCountInString(input.Reason) < 10 || utf8.RuneCountInString(input.Reason) > 1000 {
 		return IssueUploadPolicyInput{}, ErrUploadPolicyInput
 	}
@@ -321,6 +321,9 @@ func (repository *PostgresUploadPolicyRepository) IssueUploadPolicy(ctx context.
 	if latestSequence != command.ExpectedSequence {
 		return UploadPolicyRevision{}, ErrUploadPolicyVersionConflict
 	}
+	if command.EffectiveAt.IsZero() {
+		command.EffectiveAt = command.OccurredAt.UTC().Truncate(time.Microsecond)
+	}
 	policyID := uuid.New()
 	policy, err := readUploadPolicyRow(tx.QueryRow(ctx, `INSERT INTO torrents.torrent_upload_policy_revisions (
 		id, request_id, effective_at, metainfo_max_bytes, max_files,
@@ -384,7 +387,8 @@ func readUploadPolicyRow(row uploadPolicyRow) (UploadPolicyRevision, error) {
 }
 
 func uploadPoliciesEqual(existing UploadPolicyRevision, command issueUploadPolicyCommand) bool {
-	return existing.EffectiveAt.Equal(command.EffectiveAt) &&
+	return (existing.EffectiveAt.Equal(command.EffectiveAt) ||
+		(command.EffectiveAt.IsZero() && existing.EffectiveAt.Equal(existing.CreatedAt))) &&
 		existing.Settings.MetainfoMaxBytes == command.Settings.MetainfoMaxBytes &&
 		existing.Settings.MaxFiles == command.Settings.MaxFiles &&
 		existing.Settings.ScreenshotMaxCount == command.Settings.ScreenshotMaxCount &&

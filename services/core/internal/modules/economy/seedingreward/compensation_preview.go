@@ -191,7 +191,7 @@ func (repository *PostgresSettlementRepository) PreviewHistoricalCompensation(
 		}
 		publishedPolicy, found, err := readPolicy(ctx, coreTx, `
 WHERE effective_from <= $1
-ORDER BY effective_from DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT 1`, window.Start)
 		if err != nil {
 			return CompensationPreviewSummary{}, err

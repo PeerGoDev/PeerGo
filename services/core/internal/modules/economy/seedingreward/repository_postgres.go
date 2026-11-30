@@ -61,6 +61,18 @@ func (repository *PostgresTimelineRepository) Publish(ctx context.Context, comma
 		return PublishedPolicy{}, err
 	}
 	if found {
+		if command.ApplyAutomatically {
+			// A retry after an hour boundary reuses the previously saved hour.
+			comparison := command.Policy
+			comparison.EffectiveFrom = existing.Policy.EffectiveFrom
+			comparison.CreatedAt = existing.Policy.CreatedAt
+			comparison.SnapshotSHA256 = [32]byte{}
+			command.Policy, snapshot, err = NormalizePolicy(comparison)
+			if err != nil {
+				return PublishedPolicy{}, err
+			}
+			command.SnapshotJSON = snapshot
+		}
 		if !samePublishedPolicy(existing, command, snapshot) {
 			return PublishedPolicy{}, ErrPolicyConflict
 		}
@@ -74,9 +86,9 @@ func (repository *PostgresTimelineRepository) Publish(ctx context.Context, comma
 	err = tx.QueryRow(ctx, `
 SELECT effective_from
 FROM economy.seeding_reward_policy_revisions
-ORDER BY effective_from DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT 1`).Scan(&latest)
-	if err == nil && !normalized.EffectiveFrom.After(latest) {
+	if err == nil && !command.ApplyAutomatically && !normalized.EffectiveFrom.After(latest) {
 		return PublishedPolicy{}, ErrPolicyConflict
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -84,11 +96,11 @@ LIMIT 1`).Scan(&latest)
 	}
 
 	_, err = tx.Exec(ctx, `
-INSERT INTO economy.seeding_reward_policy_revisions (`+policyColumns+`)
+INSERT INTO economy.seeding_reward_policy_revisions (`+policyColumns+`, automatic_activation)
 VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-    $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27
-)`, policyArguments(normalized, snapshot, command)...)
+    $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28
+)`, append(policyArguments(normalized, snapshot, command), command.ApplyAutomatically)...)
 	if err != nil {
 		return PublishedPolicy{}, classifyPolicyDatabaseError("insert seeding reward policy", err)
 	}
@@ -123,7 +135,7 @@ func (repository *PostgresTimelineRepository) Resolve(ctx context.Context, effec
 	}
 	policy, found, err := readPolicy(ctx, repository.pool, `
 WHERE effective_from <= $1
-ORDER BY effective_from DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT 1`, effectiveAt)
 	if err != nil {
 		return PublishedPolicy{}, err
@@ -141,7 +153,7 @@ func (repository *PostgresTimelineRepository) List(ctx context.Context, limit, o
 	rows, err := repository.pool.Query(ctx, `
 SELECT `+policyColumns+`
 FROM economy.seeding_reward_policy_revisions
-ORDER BY effective_from DESC, revision DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list seeding reward policies: %w", err)

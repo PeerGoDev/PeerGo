@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/peergo/peergo/contracts/go/hnrpolicyv1"
 	"github.com/peergo/peergo/contracts/go/settlementoperationsv1"
@@ -101,7 +102,7 @@ func (h *Handler) IssueHNRPolicyRevision(ctx context.Context, request generated.
 	}
 	revision, err := h.hnrPolicyAdministration.Issue(ctx, staffActor(session), hnradmin.IssueInput{
 		RevisionID: request.Params.IdempotencyKey, Policy: hnrPolicyInputFromDTO(request.Body.Policy),
-		EffectiveAt: request.Body.EffectiveAt, Reason: request.Body.Reason,
+		EffectiveAt: valueOrDefault(request.Body.EffectiveAt, time.Time{}), Reason: request.Body.Reason,
 	})
 	switch {
 	case errors.Is(err, hnradmin.ErrInput):

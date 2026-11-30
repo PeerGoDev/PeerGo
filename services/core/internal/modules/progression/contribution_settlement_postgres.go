@@ -455,7 +455,7 @@ SELECT revision, effective_from,
 FROM progression.contribution_experience_policy_revisions
 WHERE effective_from <= $1
   AND created_at <= $1
-ORDER BY effective_from DESC, revision DESC
+ORDER BY effective_from DESC, created_at DESC, revision DESC
 LIMIT 1`, at).Scan(
 		&result.Revision, &result.EffectiveFrom,
 		&result.ExperiencePerUploadGiBMilli,

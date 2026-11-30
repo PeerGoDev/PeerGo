@@ -369,7 +369,7 @@ export function useIssueWorkgroupContributionPolicy() {
       idempotencyKey: string
       groupKind: WorkgroupKind
       targetValue: number
-      effectiveFrom: string
+      effectiveFrom?: string
       reason: string
       reviewAccuracyPercent?: number
       reviewBonusPerVote?: number

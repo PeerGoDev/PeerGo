@@ -92,7 +92,7 @@ import { formatInteger } from "~/shared/formatters/integer"
 type CapabilityList = components["schemas"]["CapabilityList"]
 type NumericPolicyKey = Exclude<
   keyof SeedingRewardPolicyInput,
-  "revision" | "formula_version" | "effective_from"
+  "revision" | "formula_version" | "effective_from" | "apply_automatically"
 >
 
 type ParameterDefinition = {
@@ -409,7 +409,12 @@ function SeedingRewardPolicyEditor({
   async function handlePreview() {
     setSuccess("")
     try {
-      setPreview(await previewMutation.mutateAsync(policy))
+      setPreview(
+        await previewMutation.mutateAsync({
+          ...policy,
+          apply_automatically: true,
+        })
+      )
     } catch {
       setPreview(undefined)
     }
@@ -420,7 +425,7 @@ function SeedingRewardPolicyEditor({
     try {
       const issued = await issueMutation.mutateAsync({
         csrfToken,
-        policy,
+        policy: { ...policy, apply_automatically: true },
         reason: reason.trim(),
       })
       setSuccess(
@@ -428,6 +433,7 @@ function SeedingRewardPolicyEditor({
       )
       setPreview(undefined)
       setReason("")
+      setPolicy(seedingRewardPolicyDraft(issued, page.minimum_effective_from))
     } catch {
       // Mutation state renders the actionable error below.
     }
@@ -512,7 +518,6 @@ function SeedingRewardPolicyEditor({
               ))}
 
               <AdvancedPolicySettings
-                page={page}
                 policy={policy}
                 disabled={disabled}
                 updatePolicy={updatePolicy}
@@ -629,12 +634,10 @@ function SeedingRewardPolicyEditor({
 }
 
 function AdvancedPolicySettings({
-  page,
   policy,
   disabled,
   updatePolicy,
 }: {
-  page: components["schemas"]["SeedingRewardPolicyPage"]
   policy: SeedingRewardPolicyInput
   disabled: boolean
   updatePolicy: <K extends keyof SeedingRewardPolicyInput>(
@@ -659,42 +662,6 @@ function AdvancedPolicySettings({
       </CollapsibleTrigger>
       <CollapsibleContent className="pt-4">
         <FieldGroup>
-          <FieldSet className="rounded-lg border p-4">
-            <FieldLegend>生效安排</FieldLegend>
-            <FieldDescription>
-              系统会自动生成唯一账务标识，管理员只需要选择生效时间。
-            </FieldDescription>
-            <FieldGroup className="grid gap-4 md:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="reward-policy-effective">
-                  生效时间
-                </FieldLabel>
-                <Input
-                  id="reward-policy-effective"
-                  type="datetime-local"
-                  min={toDateTimeLocal(page.minimum_effective_from)}
-                  value={toDateTimeLocal(policy.effective_from)}
-                  disabled={disabled}
-                  onChange={(event) => {
-                    const value = new Date(event.target.value)
-                    if (!Number.isNaN(value.valueOf()))
-                      updatePolicy("effective_from", value.toISOString())
-                  }}
-                />
-                <FieldDescription>
-                  按本地时间填写，系统会对齐到可结算的整点。
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel>计算方式</FieldLabel>
-                <Input value="Rousi 兼容做种奖励曲线" readOnly disabled />
-                <FieldDescription>
-                  公式实现由系统维护，后台只调整业务参数。
-                </FieldDescription>
-              </Field>
-            </FieldGroup>
-          </FieldSet>
-
           <FieldSet className="rounded-lg border p-4">
             <FieldLegend>{advancedParameterGroup.title}</FieldLegend>
             <FieldDescription>
@@ -865,12 +832,6 @@ function PolicyTimeline({ policies }: { policies: SeedingRewardPolicy[] }) {
       </Card>
     </Collapsible>
   )
-}
-
-function toDateTimeLocal(value: string) {
-  const date = new Date(value)
-  const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
 }
 
 function formatExperienceRatio(value: number) {

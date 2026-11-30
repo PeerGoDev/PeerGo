@@ -468,6 +468,7 @@ type ChangeMembershipCommand struct {
 type IssueContributionPolicyCommand struct {
 	ReviewPayroll           *ReviewPayrollTerms
 	ReplacesRevision        int64
+	EditCurrent             bool
 	RequestID               uuid.UUID
 	GroupKind               GroupKind
 	TargetValue             int64

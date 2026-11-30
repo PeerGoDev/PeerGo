@@ -49,6 +49,7 @@ SELECT policy.group_kind, policy.revision, policy.metric, policy.period_kind,
            SELECT 1 FROM workgroups.contribution_policy_revisions replacement
            WHERE replacement.group_kind = policy.group_kind
              AND replacement.replaces_revision = policy.revision
+             AND replacement.effective_from = policy.effective_from
        ) AS superseded
 FROM workgroups.contribution_policy_revisions AS policy`
 
@@ -1059,7 +1060,8 @@ WHERE group_kind = $1`, kind).Scan(&latestFinite); err != nil {
 }
 
 func (repository *PostgresRepository) IssueContributionPolicy(ctx context.Context, command IssueContributionPolicyCommand) (ContributionPolicy, error) {
-	if command.RequestID == uuid.Nil || command.ActorID == uuid.Nil || command.AuthorizationDecisionID == uuid.Nil {
+	if command.RequestID == uuid.Nil || command.ActorID == uuid.Nil || command.AuthorizationDecisionID == uuid.Nil ||
+		(command.EditCurrent && (command.ReplacesRevision == 0 || !command.EffectiveFrom.Equal(calendarMonthStart(command.OccurredAt)))) {
 		return ContributionPolicy{}, ErrInput
 	}
 	tx, err := repository.pool.Begin(ctx)
@@ -1090,9 +1092,13 @@ WHERE policy.request_id = $1`, command.RequestID), command.OccurredAt)
 		return ContributionPolicy{}, fmt.Errorf("read workgroup contribution policy replay: %w", err)
 	}
 	latest, err := scanContributionPolicy(tx.QueryRow(ctx, contributionPolicyRevisionSelect+`
-WHERE policy.group_kind = $1 AND ($2::bigint = 0 OR policy.effective_from = $3::timestamptz)
+WHERE policy.group_kind = $1 AND (
+    $2::bigint = 0 OR
+    ($4::boolean AND policy.effective_from <= $5::timestamptz) OR
+    (NOT $4::boolean AND policy.effective_from = $3::timestamptz)
+)
 ORDER BY policy.effective_from DESC, policy.revision DESC
-LIMIT 1`, command.GroupKind, command.ReplacesRevision, command.EffectiveFrom), command.OccurredAt)
+LIMIT 1`, command.GroupKind, command.ReplacesRevision, command.EffectiveFrom, command.EditCurrent, command.OccurredAt), command.OccurredAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			if command.ReplacesRevision != 0 {
@@ -1103,8 +1109,8 @@ LIMIT 1`, command.GroupKind, command.ReplacesRevision, command.EffectiveFrom), c
 		return ContributionPolicy{}, fmt.Errorf("read latest workgroup contribution policy: %w", err)
 	}
 	if command.ReplacesRevision != 0 {
-		if command.GroupKind != GroupReview || latest.Revision != command.ReplacesRevision ||
-			latest.TimelineState != ContributionPolicyScheduled {
+		if latest.Revision != command.ReplacesRevision ||
+			(!command.EditCurrent && latest.TimelineState != ContributionPolicyScheduled) {
 			return ContributionPolicy{}, ErrContributionPolicyConflict
 		}
 	} else if latest.EffectiveFrom != nil && !command.EffectiveFrom.After(*latest.EffectiveFrom) {
@@ -1163,6 +1169,9 @@ RETURNING revision`,
 		EffectiveFrom: &effectiveFrom,
 		Reason:        command.Reason, IssuedBy: &issuedBy, RequestID: &requestID,
 		CreatedAt: command.OccurredAt, TimelineState: ContributionPolicyScheduled,
+	}
+	if command.EditCurrent {
+		policy.TimelineState = ContributionPolicyActive
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ContributionPolicy{}, fmt.Errorf("commit workgroup contribution policy: %w", err)
@@ -1873,7 +1882,9 @@ func sameContributionPolicyIssue(existing ContributionPolicy, command IssueContr
 	return existing.RequestID != nil && *existing.RequestID == command.RequestID &&
 		existing.IssuedBy != nil && *existing.IssuedBy == command.ActorID &&
 		existing.GroupKind == command.GroupKind && existing.TargetValue == command.TargetValue &&
-		existing.EffectiveFrom != nil && existing.EffectiveFrom.Equal(command.EffectiveFrom) &&
+		existing.EffectiveFrom != nil &&
+		(command.EditCurrent == existing.EffectiveFrom.Equal(calendarMonthStart(existing.CreatedAt))) &&
+		(command.EditCurrent || existing.EffectiveFrom.Equal(command.EffectiveFrom)) &&
 		existing.Reason == command.Reason &&
 		existing.ReplacesRevision == command.ReplacesRevision &&
 		(command.ReviewPayroll == nil || existing.ReviewPayrollTerms == *command.ReviewPayroll)

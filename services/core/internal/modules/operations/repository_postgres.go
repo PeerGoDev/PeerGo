@@ -432,7 +432,11 @@ SELECT
     NULL::timestamptz
 FROM progression.level_policy_revisions AS revision
 LEFT JOIN progression.level_policy_activation_runs AS run
-  ON run.policy_version = revision.policy_version`, "level_policy_activation", "等级规则生效", now)
+  ON run.policy_version = revision.policy_version
+WHERE run.policy_version IS NOT NULL OR NOT EXISTS (
+    SELECT 1 FROM progression.level_policy_revisions AS replacement
+    WHERE replacement.effective_at = revision.effective_at AND replacement.sequence > revision.sequence
+)`, "level_policy_activation", "等级规则生效", now)
 	if err != nil {
 		return WorkerOverview{}, fmt.Errorf("read level policy activation queue: %w", err)
 	}

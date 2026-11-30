@@ -89,8 +89,9 @@ func (service *Service) Issue(ctx context.Context, actor authz.StaffActor, input
 	input.EffectiveAt = input.EffectiveAt.UTC().Round(0)
 	input.Reason = strings.TrimSpace(input.Reason)
 	policy, err := normalizePolicyInput(input.Policy)
-	if err != nil || input.RevisionID == uuid.Nil || input.EffectiveAt.Before(now.Add(minimumLeadTime)) ||
-		input.EffectiveAt.After(now.Add(maximumLeadTime)) || !utf8.ValidString(input.Reason) ||
+	if err != nil || input.RevisionID == uuid.Nil ||
+		(!input.EffectiveAt.IsZero() && (input.EffectiveAt.Before(now.Add(minimumLeadTime)) || input.EffectiveAt.After(now.Add(maximumLeadTime)))) ||
+		!utf8.ValidString(input.Reason) ||
 		utf8.RuneCountInString(input.Reason) < 10 || utf8.RuneCountInString(input.Reason) > 1000 {
 		return Revision{}, ErrInput
 	}
