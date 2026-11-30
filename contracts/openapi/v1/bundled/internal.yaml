@@ -5838,7 +5838,7 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
     post:
       operationId: issueAdminWorkgroupContributionPolicy
-      summary: 签发未来自然月生效的工作组贡献目标
+      summary: 签发工作组贡献目标或编辑尚未生效的种审组规则
       tags:
         - workgroups
       x-audience:
@@ -14481,6 +14481,7 @@ components:
           enum:
             - active
             - scheduled
+            - superseded
         replayed:
           type: boolean
         review_accuracy_percent:
@@ -14492,6 +14493,10 @@ components:
           format: int64
           minimum: 0
           maximum: 1000000
+        replaces_revision:
+          type: integer
+          format: int64
+          minimum: 1
     WorkgroupContributionPolicyPage:
       type: object
       additionalProperties: false
@@ -15194,6 +15199,11 @@ components:
           format: int64
           minimum: 0
           maximum: 1000000
+        replaces_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 种审组可替换同一尚未生效月份的当前规则版本。
     IssueWorkgroupContributionReminderRequest:
       type: object
       additionalProperties: false

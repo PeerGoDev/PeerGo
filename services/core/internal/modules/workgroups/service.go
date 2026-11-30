@@ -217,16 +217,22 @@ func (service *Service) ContributionPolicies(ctx context.Context, actor authz.St
 	return service.repository.ListContributionPolicies(ctx, kind, limit, offset, now)
 }
 
-func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz.StaffActor, requestID uuid.UUID, kind GroupKind, targetValue int64, effectiveFrom time.Time, reason string, reviewPayroll *ReviewPayrollTerms) (ContributionPolicy, error) {
+func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz.StaffActor, requestID uuid.UUID, kind GroupKind, targetValue int64, effectiveFrom time.Time, reason string, reviewPayroll *ReviewPayrollTerms, replacesRevision int64) (ContributionPolicy, error) {
 	now := canonicalTime(service.now())
 	effectiveFrom = canonicalTime(effectiveFrom)
 	reason = strings.TrimSpace(reason)
 	minimumEffectiveFrom := calendarMonthStart(now).AddDate(0, 1, 0)
 	maximumEffectiveFrom := calendarMonthStart(now).AddDate(0, maximumPolicyLeadMonths, 0)
 	if requestID == uuid.Nil || !validGroupKind(kind) || !validContributionTarget(kind, targetValue) ||
-		!effectiveFrom.Equal(calendarMonthStart(effectiveFrom)) || effectiveFrom.Before(minimumEffectiveFrom) ||
+		!effectiveFrom.Equal(calendarMonthStart(effectiveFrom)) || replacesRevision < 0 ||
+		(replacesRevision > 0 && kind != GroupReview) ||
 		effectiveFrom.After(maximumEffectiveFrom) || !validReason(reason) ||
 		(reviewPayroll != nil && (kind != GroupReview || !reviewPayroll.valid())) {
+		return ContributionPolicy{}, ErrInput
+	}
+	// Resolve an edit against its stored month in the repository so a
+	// successful request can still be replayed after that month starts.
+	if effectiveFrom.Before(minimumEffectiveFrom) && replacesRevision == 0 {
 		return ContributionPolicy{}, ErrInput
 	}
 	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionWorkgroupContributionPolicyIssue, authz.SiteScope(), now, "workgroup-contribution-policy-issue")
@@ -243,6 +249,7 @@ func (service *Service) IssueContributionPolicy(ctx context.Context, actor authz
 		RequestID: requestID, GroupKind: kind, TargetValue: targetValue,
 		EffectiveFrom: effectiveFrom, ActorID: actor.Subject.ID, Reason: reason,
 		ReviewPayroll:           reviewPayroll,
+		ReplacesRevision:        replacesRevision,
 		AuthorizationDecisionID: decision.ID, OccurredAt: now,
 	})
 }

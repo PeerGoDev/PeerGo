@@ -441,6 +441,9 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 	if request.Body == nil {
 		return issueWorkgroupContributionPolicyBadRequest(ctx), nil
 	}
+	if requested := request.Body.ReplacesRevision; requested != nil && *requested < 1 {
+		return issueWorkgroupContributionPolicyBadRequest(ctx), nil
+	}
 	session, problem, err := h.authenticateStaffWrite(ctx, string(request.Params.XCSRFToken))
 	if err != nil {
 		return nil, err
@@ -461,7 +464,7 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 	policy, err := h.workgroups.IssueContributionPolicy(
 		ctx, staffActor(session), request.Params.IdempotencyKey,
 		workgroups.GroupKind(request.GroupKind), request.Body.TargetValue,
-		request.Body.EffectiveFrom, request.Body.Reason, reviewPayroll,
+		request.Body.EffectiveFrom, request.Body.Reason, reviewPayroll, valueOrDefault(request.Body.ReplacesRevision, 0),
 	)
 	switch {
 	case errors.Is(err, workgroups.ErrInput):
@@ -473,7 +476,11 @@ func (h *Handler) IssueAdminWorkgroupContributionPolicy(ctx context.Context, req
 		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_unchanged", "目标和规则没有变化", "新版本至少要修改一项设置。")
 		return generated.IssueAdminWorkgroupContributionPolicy409ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, workgroups.ErrContributionPolicyConflict), errors.Is(err, workgroups.ErrIdempotencyConflict):
-		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_conflict", "贡献目标时间线已经变化", "请刷新目标历史，并选择允许的下一个自然月。")
+		detail := "请刷新目标历史，并选择允许的下一个自然月。"
+		if request.Body.ReplacesRevision != nil {
+			detail = "该月份的规则已更新或已生效，请刷新列表后重新核对。"
+		}
+		problem := newProblemFromContext(ctx, http.StatusConflict, "workgroup_contribution_policy_conflict", "贡献目标时间线已经变化", detail)
 		return generated.IssueAdminWorkgroupContributionPolicy409ApplicationProblemPlusJSONResponse(problem), nil
 	case err != nil:
 		return nil, err
@@ -976,6 +983,9 @@ func workgroupContributionPolicyDTO(policy workgroups.ContributionPolicy) genera
 	if policy.GroupKind == workgroups.GroupReview {
 		result.ReviewAccuracyPercent = valuePointer(policy.AccuracyPercent)
 		result.ReviewBonusPerVote = valuePointer(policy.BonusPerVote)
+	}
+	if policy.ReplacesRevision > 0 {
+		result.ReplacesRevision = valuePointer(policy.ReplacesRevision)
 	}
 	return result
 }

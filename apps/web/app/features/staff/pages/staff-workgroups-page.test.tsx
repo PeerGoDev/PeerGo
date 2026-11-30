@@ -1,8 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import {
   adminWorkgroupApplicationsQueryOptions,
@@ -12,9 +12,11 @@ import {
   adminWorkgroupOverviewQueryOptions,
   adminWorkgroupTaskAssignmentsQueryOptions,
   adminWorkgroupTasksQueryOptions,
+  type WorkgroupContributionPolicyPage,
 } from "~/features/staff/api/workgroup-administration.queries"
 import { StaffWorkgroupsPage } from "~/features/staff/pages/staff-workgroups-page"
 import { createStaffPageQueryClient } from "~/features/staff/test-utils/create-staff-page-query-client"
+import { apiClient } from "~/shared/api/client"
 
 describe("StaffWorkgroupsPage", () => {
   it("shows group contribution summaries and immutable target history", async () => {
@@ -216,6 +218,82 @@ describe("StaffWorkgroupsPage", () => {
     expect(
       screen.getByText("部分小时的做种记录缺失，证据补齐后才能判定是否达标。")
     ).toBeVisible()
+    await user.keyboard("{Escape}")
+
+    const policyKey =
+      adminWorkgroupContributionPoliciesQueryOptions("review").queryKey
+    const policyPage =
+      queryClient.getQueryData<WorkgroupContributionPolicyPage>(policyKey)!
+    const scheduled = {
+      ...policyPage.items[0],
+      revision: 3,
+      replaces_revision: 2,
+      effective_from: "2026-09-01T00:00:00Z",
+      opening: false,
+      timeline_state: "scheduled" as const,
+      review_accuracy_percent: 90,
+      review_bonus_per_vote: 500,
+    }
+    act(() => {
+      queryClient.setQueryData(policyKey, {
+        ...policyPage,
+        items: [
+          scheduled,
+          policyPage.items[0],
+          { ...scheduled, revision: 2, timeline_state: "superseded" },
+        ],
+        total: 3,
+        minimum_effective_from: "2026-10-01T00:00:00Z",
+      })
+    })
+    const save = vi.spyOn(apiClient, "POST").mockResolvedValue({
+      data: {
+        ...scheduled,
+        revision: 4,
+        replaces_revision: 3,
+        target_value: 24,
+      },
+      response: new Response(null, { status: 201 }),
+    })
+    const invalidate = vi
+      .spyOn(queryClient, "invalidateQueries")
+      .mockResolvedValue(undefined)
+    try {
+      expect(await screen.findByText("已替换")).toBeVisible()
+      await user.click(
+        screen.getByRole("button", { name: "编辑 2026 年 9 月 规则" })
+      )
+      expect(
+        screen.getByRole("dialog", { name: "编辑已排定的种审组规则" })
+      ).toBeVisible()
+      const month = screen.getByLabelText("生效月份")
+      expect(month).toHaveValue("2026-09")
+      expect(month).toBeDisabled()
+      expect(screen.getByLabelText("最低准确率（%，选填）")).toHaveValue(90)
+      const target = screen.getByLabelText("每位成员目标（有效审核票数）")
+      await user.clear(target)
+      await user.type(target, "24")
+      await user.click(screen.getByRole("button", { name: "保存规则" }))
+      expect(save).toHaveBeenCalledWith(
+        "/api/v1/admin/workgroups/{group_kind}/contribution-policies",
+        expect.objectContaining({
+          body: {
+            target_value: 24,
+            effective_from: "2026-09-01T00:00:00Z",
+            reason: "调整尚未生效的种审组规则。",
+            review_accuracy_percent: 90,
+            review_bonus_per_vote: 500,
+            replaces_revision: 3,
+          },
+        })
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+    } finally {
+      save.mockRestore()
+      invalidate.mockRestore()
+    }
   })
 })
 

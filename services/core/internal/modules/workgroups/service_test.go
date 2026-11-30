@@ -240,7 +240,7 @@ func TestIssueContributionPolicyRequiresNextUTCMonthAndTypedCapability(t *testin
 	}
 	requestID := uuid.New()
 	effectiveFrom := time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)
-	_, err = service.IssueContributionPolicy(context.Background(), actor, requestID, GroupReview, 24, effectiveFrom, "九月起提高种审组月度观察目标。", nil)
+	_, err = service.IssueContributionPolicy(context.Background(), actor, requestID, GroupReview, 24, effectiveFrom, "九月起提高种审组月度观察目标。", nil, 0)
 	if err != nil {
 		t.Fatalf("IssueContributionPolicy() error = %v", err)
 	}
@@ -270,7 +270,7 @@ func TestIssueContributionPolicyRejectsCurrentMonthAndInvalidTargets(t *testing.
 		{kind: GroupReseed, target: 0, effective: time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)},
 		{kind: GroupRetention, target: 1, effective: time.Date(2026, time.September, 1, 9, 0, 0, 0, time.FixedZone("CST", 8*60*60))},
 	} {
-		_, err := service.IssueContributionPolicy(context.Background(), actor, uuid.New(), testCase.kind, testCase.target, testCase.effective, "这是满足长度要求的签发原因。", nil)
+		_, err := service.IssueContributionPolicy(context.Background(), actor, uuid.New(), testCase.kind, testCase.target, testCase.effective, "这是满足长度要求的签发原因。", nil, 0)
 		if !errors.Is(err, ErrInput) {
 			t.Fatalf("IssueContributionPolicy(%s, %d, %s) error = %v, want ErrInput", testCase.kind, testCase.target, testCase.effective, err)
 		}

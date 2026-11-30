@@ -786,7 +786,7 @@ AdminWorkgroupContributionPoliciesPath:
       default: { $ref: "../responses.yaml#/ProblemResponse" }
   post:
     operationId: issueAdminWorkgroupContributionPolicy
-    summary: 签发未来自然月生效的工作组贡献目标
+    summary: 签发工作组贡献目标或编辑尚未生效的种审组规则
     tags: [workgroups]
     x-audience: [staff]
     x-owner: core-workgroups

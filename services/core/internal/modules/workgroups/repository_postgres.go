@@ -44,7 +44,12 @@ SELECT policy.group_kind, policy.revision, policy.metric, policy.period_kind,
        policy.effective_from,
        policy.source_kind, COALESCE(policy.reason, '首版观察目标'),
        policy.issued_by, policy.request_id, policy.created_at,
-       policy.review_accuracy_percent, policy.review_bonus_per_vote
+       policy.review_accuracy_percent, policy.review_bonus_per_vote,
+       COALESCE(policy.replaces_revision, 0), EXISTS (
+           SELECT 1 FROM workgroups.contribution_policy_revisions replacement
+           WHERE replacement.group_kind = policy.group_kind
+             AND replacement.replaces_revision = policy.revision
+       ) AS superseded
 FROM workgroups.contribution_policy_revisions AS policy`
 
 const contributionReminderSelect = `
@@ -1008,7 +1013,7 @@ WHERE group_kind = $1`, kind).Scan(&page.Total); err != nil {
 	}
 	rows, err := tx.Query(ctx, contributionPolicyRevisionSelect+`
 WHERE policy.group_kind = $1
-ORDER BY policy.revision DESC
+ORDER BY superseded, policy.effective_from DESC, policy.revision DESC
 LIMIT $2 OFFSET $3`, kind, limit, offset)
 	if err != nil {
 		return ContributionPolicyPage{}, fmt.Errorf("list workgroup contribution policies: %w", err)
@@ -1057,11 +1062,18 @@ func (repository *PostgresRepository) IssueContributionPolicy(ctx context.Contex
 	if command.RequestID == uuid.Nil || command.ActorID == uuid.Nil || command.AuthorizationDecisionID == uuid.Nil {
 		return ContributionPolicy{}, ErrInput
 	}
-	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	tx, err := repository.pool.Begin(ctx)
 	if err != nil {
 		return ContributionPolicy{}, fmt.Errorf("begin workgroup contribution policy issue: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The insert trigger uses the same lock. Read the request and schedule
+	// after taking it so concurrent editors see the last committed revision.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(
+        'peergo-workgroup-contribution-policy:' || $1, 0
+    ))`, command.GroupKind); err != nil {
+		return ContributionPolicy{}, fmt.Errorf("lock workgroup contribution policy timeline: %w", err)
+	}
 	existing, err := scanContributionPolicy(tx.QueryRow(ctx, contributionPolicyRevisionSelect+`
 WHERE policy.request_id = $1`, command.RequestID), command.OccurredAt)
 	if err == nil {
@@ -1077,22 +1089,25 @@ WHERE policy.request_id = $1`, command.RequestID), command.OccurredAt)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return ContributionPolicy{}, fmt.Errorf("read workgroup contribution policy replay: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(
-        'peergo-workgroup-contribution-policy:' || $1, 0
-    ))`, command.GroupKind); err != nil {
-		return ContributionPolicy{}, fmt.Errorf("lock workgroup contribution policy timeline: %w", err)
-	}
 	latest, err := scanContributionPolicy(tx.QueryRow(ctx, contributionPolicyRevisionSelect+`
-WHERE policy.group_kind = $1
-ORDER BY policy.revision DESC
-LIMIT 1`, command.GroupKind), command.OccurredAt)
+WHERE policy.group_kind = $1 AND ($2::bigint = 0 OR policy.effective_from = $3::timestamptz)
+ORDER BY policy.effective_from DESC, policy.revision DESC
+LIMIT 1`, command.GroupKind, command.ReplacesRevision, command.EffectiveFrom), command.OccurredAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			if command.ReplacesRevision != 0 {
+				return ContributionPolicy{}, ErrContributionPolicyConflict
+			}
 			return ContributionPolicy{}, ErrGroupNotFound
 		}
 		return ContributionPolicy{}, fmt.Errorf("read latest workgroup contribution policy: %w", err)
 	}
-	if latest.EffectiveFrom != nil && !command.EffectiveFrom.After(*latest.EffectiveFrom) {
+	if command.ReplacesRevision != 0 {
+		if command.GroupKind != GroupReview || latest.Revision != command.ReplacesRevision ||
+			latest.TimelineState != ContributionPolicyScheduled {
+			return ContributionPolicy{}, ErrContributionPolicyConflict
+		}
+	} else if latest.EffectiveFrom != nil && !command.EffectiveFrom.After(*latest.EffectiveFrom) {
 		return ContributionPolicy{}, ErrContributionPolicyConflict
 	}
 	terms := latest.ReviewPayrollTerms
@@ -1106,25 +1121,29 @@ LIMIT 1`, command.GroupKind), command.OccurredAt)
 	if !ok {
 		return ContributionPolicy{}, ErrInput
 	}
-	revision := latest.Revision + 1
 	// The original revision constraint truncates effective_from in the session
 	// time zone. Staff policy months always start at midnight UTC.
 	if _, err := tx.Exec(ctx, "SET LOCAL TIME ZONE 'UTC'"); err != nil {
 		return ContributionPolicy{}, fmt.Errorf("set UTC for contribution policy write: %w", err)
 	}
-	_, err = tx.Exec(ctx, `
+	var revision int64
+	err = tx.QueryRow(ctx, `
 INSERT INTO workgroups.contribution_policy_revisions (
     group_kind, revision, metric, period_kind, target_value,
     enforcement_mode, allowed_misses, effective_from, source_kind, source_reference,
     authorization_decision_id, created_at, request_id, issued_by, reason,
-    review_accuracy_percent, review_bonus_per_vote
-) VALUES ($1, $2, $3, 'calendar_month', $4, $5, $6, $7, 'staff', $8,
-          $9, $10, $11, $12, $13, $14, $15)`,
-		command.GroupKind, revision, metric, command.TargetValue,
+    review_accuracy_percent, review_bonus_per_vote, replaces_revision
+) VALUES ($1,
+          (SELECT max(revision) + 1 FROM workgroups.contribution_policy_revisions WHERE group_kind = $1),
+          $2, 'calendar_month', $3, $4, $5, $6, 'staff', $7,
+          $8, $9, $10, $11, $12, $13, $14, NULLIF($15::bigint, 0))
+RETURNING revision`,
+		command.GroupKind, metric, command.TargetValue,
 		latest.EnforcementMode, latest.AllowedMisses,
 		command.EffectiveFrom, "staff:"+command.RequestID.String(),
 		command.AuthorizationDecisionID, command.OccurredAt, command.RequestID,
-		command.ActorID, command.Reason, terms.AccuracyPercent, terms.BonusPerVote)
+		command.ActorID, command.Reason, terms.AccuracyPercent, terms.BonusPerVote,
+		command.ReplacesRevision).Scan(&revision)
 	if err != nil {
 		var postgresError *pgconn.PgError
 		if errors.As(err, &postgresError) && (postgresError.Code == "23505" || postgresError.Code == "40001" || postgresError.Code == "40P01" || postgresError.Code == "P0001") {
@@ -1137,6 +1156,7 @@ INSERT INTO workgroups.contribution_policy_revisions (
 	requestID := command.RequestID
 	policy := ContributionPolicy{
 		ReviewPayrollTerms: terms,
+		ReplacesRevision:   command.ReplacesRevision,
 		GroupKind:          command.GroupKind, Revision: revision, Metric: metric,
 		PeriodKind: "calendar_month", TargetValue: command.TargetValue,
 		EnforcementMode: latest.EnforcementMode, AllowedMisses: latest.AllowedMisses,
@@ -1678,12 +1698,14 @@ func scanContributionPolicy(row scanner, asOf time.Time) (ContributionPolicy, er
 	var sourceKind string
 	var issuedBy pgtype.UUID
 	var requestID pgtype.UUID
+	var superseded bool
 	if err := row.Scan(
 		&policy.GroupKind, &policy.Revision, &policy.Metric, &policy.PeriodKind,
 		&policy.TargetValue, &policy.EnforcementMode, &policy.AllowedMisses,
 		&effectiveFrom,
 		&sourceKind, &policy.Reason, &issuedBy, &requestID, &policy.CreatedAt,
 		&policy.ReviewPayrollTerms.AccuracyPercent, &policy.ReviewPayrollTerms.BonusPerVote,
+		&policy.ReplacesRevision, &superseded,
 	); err != nil {
 		return ContributionPolicy{}, err
 	}
@@ -1709,7 +1731,9 @@ func scanContributionPolicy(row scanner, asOf time.Time) (ContributionPolicy, er
 	}
 	policy.CreatedAt = policy.CreatedAt.UTC().Truncate(time.Microsecond)
 	policy.TimelineState = ContributionPolicyActive
-	if policy.EffectiveFrom != nil && policy.EffectiveFrom.After(asOf) {
+	if superseded {
+		policy.TimelineState = ContributionPolicySuperseded
+	} else if policy.EffectiveFrom != nil && policy.EffectiveFrom.After(asOf) {
 		policy.TimelineState = ContributionPolicyScheduled
 	}
 	return policy, nil
@@ -1851,6 +1875,7 @@ func sameContributionPolicyIssue(existing ContributionPolicy, command IssueContr
 		existing.GroupKind == command.GroupKind && existing.TargetValue == command.TargetValue &&
 		existing.EffectiveFrom != nil && existing.EffectiveFrom.Equal(command.EffectiveFrom) &&
 		existing.Reason == command.Reason &&
+		existing.ReplacesRevision == command.ReplacesRevision &&
 		(command.ReviewPayroll == nil || existing.ReviewPayrollTerms == *command.ReviewPayroll)
 }
 

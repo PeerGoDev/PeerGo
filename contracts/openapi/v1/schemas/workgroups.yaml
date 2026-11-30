@@ -426,10 +426,11 @@ WorkgroupContributionPolicyRevision:
     opening: { type: boolean }
     reason: { type: string, minLength: 6, maxLength: 1000 }
     created_at: { type: string, format: date-time }
-    timeline_state: { type: string, enum: [active, scheduled] }
+    timeline_state: { type: string, enum: [active, scheduled, superseded] }
     replayed: { type: boolean }
     review_accuracy_percent: { type: integer, minimum: 0, maximum: 100 }
     review_bonus_per_vote: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
+    replaces_revision: { type: integer, format: int64, minimum: 1 }
 
 WorkgroupContributionPolicyPage:
   type: object
@@ -929,6 +930,11 @@ IssueWorkgroupContributionPolicyRequest:
     reason: { type: string, minLength: 10, maxLength: 1000 }
     review_accuracy_percent: { type: integer, minimum: 0, maximum: 100 }
     review_bonus_per_vote: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
+    replaces_revision:
+      type: integer
+      format: int64
+      minimum: 1
+      description: 种审组可替换同一尚未生效月份的当前规则版本。
 
 IssueWorkgroupContributionReminderRequest:
   type: object

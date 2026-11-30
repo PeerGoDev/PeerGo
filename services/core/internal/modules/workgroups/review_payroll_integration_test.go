@@ -172,6 +172,19 @@ resolved_at=$3,updated_at=$3,approve_count=3,version=2 WHERE id=$1`, roundID, fi
 	if err := pool.QueryRow(ctx, "SELECT balance FROM economy.magic_accounts WHERE id=$1", worker).Scan(&balance); err != nil || balance != 55000 {
 		t.Fatalf("payroll balance = %d, error = %v", balance, err)
 	}
+	_, err = repository.IssueContributionPolicy(ctx, IssueContributionPolicyCommand{
+		GroupKind: GroupReview, ReplacesRevision: issued.Revision, TargetValue: 5,
+		EffectiveFrom: month, OccurredAt: afterClose, RequestID: uuid.New(),
+		ActorID: staff, AuthorizationDecisionID: uuid.New(), Reason: "settled month must preserve its policy",
+	})
+	if !errors.Is(err, ErrContributionPolicyConflict) {
+		t.Fatalf("edit to the paid month = %v", err)
+	}
+	receipt, err := repository.PreviewPayroll(ctx, input, afterClose.Add(time.Hour))
+	if err != nil || receipt.State != "paid" || receipt.Input.Amount != 55000 ||
+		receipt.Target != 1 || receipt.ReviewQuality == nil || receipt.ReviewQuality.RequiredPercent != 90 {
+		t.Fatalf("paid month snapshot = %+v, error = %v", receipt, err)
+	}
 
 	pending := makeTorrent("Review.Fixture.2026.1080p.WEB-DL.H264-SAMPLE", "pending_review", 4096)
 	makeTorrent("Unrelated release 2026 1080p WEB-DL-ANOTHER", "published", 4096)

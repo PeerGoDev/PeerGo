@@ -207,28 +207,30 @@ const (
 
 type ContributionPolicy struct {
 	ReviewPayrollTerms
-	GroupKind       GroupKind
-	Revision        int64
-	Metric          ContributionMetric
-	PeriodKind      string
-	TargetValue     int64
-	EnforcementMode ContributionEnforcementMode
-	AllowedMisses   int32
-	EffectiveFrom   *time.Time
-	Opening         bool
-	Reason          string
-	IssuedBy        *uuid.UUID
-	RequestID       *uuid.UUID
-	CreatedAt       time.Time
-	TimelineState   ContributionPolicyTimelineState
-	Replayed        bool
+	GroupKind        GroupKind
+	Revision         int64
+	ReplacesRevision int64
+	Metric           ContributionMetric
+	PeriodKind       string
+	TargetValue      int64
+	EnforcementMode  ContributionEnforcementMode
+	AllowedMisses    int32
+	EffectiveFrom    *time.Time
+	Opening          bool
+	Reason           string
+	IssuedBy         *uuid.UUID
+	RequestID        *uuid.UUID
+	CreatedAt        time.Time
+	TimelineState    ContributionPolicyTimelineState
+	Replayed         bool
 }
 
 type ContributionPolicyTimelineState string
 
 const (
-	ContributionPolicyActive    ContributionPolicyTimelineState = "active"
-	ContributionPolicyScheduled ContributionPolicyTimelineState = "scheduled"
+	ContributionPolicyActive     ContributionPolicyTimelineState = "active"
+	ContributionPolicyScheduled  ContributionPolicyTimelineState = "scheduled"
+	ContributionPolicySuperseded ContributionPolicyTimelineState = "superseded"
 )
 
 type ContributionPolicyPage struct {
@@ -465,6 +467,7 @@ type ChangeMembershipCommand struct {
 
 type IssueContributionPolicyCommand struct {
 	ReviewPayroll           *ReviewPayrollTerms
+	ReplacesRevision        int64
 	RequestID               uuid.UUID
 	GroupKind               GroupKind
 	TargetValue             int64

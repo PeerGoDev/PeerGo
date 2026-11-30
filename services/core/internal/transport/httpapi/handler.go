@@ -305,7 +305,7 @@ type WorkgroupService interface {
 	GrantMembership(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, string) (workgroups.Membership, error)
 	ChangeMembership(context.Context, authz.StaffActor, uuid.UUID, uuid.UUID, workgroups.GroupKind, int64, workgroups.MembershipTransition, string) (workgroups.Membership, error)
 	ContributionPolicies(context.Context, authz.StaffActor, workgroups.GroupKind, int, int) (workgroups.ContributionPolicyPage, error)
-	IssueContributionPolicy(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, time.Time, string, *workgroups.ReviewPayrollTerms) (workgroups.ContributionPolicy, error)
+	IssueContributionPolicy(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, time.Time, string, *workgroups.ReviewPayrollTerms, int64) (workgroups.ContributionPolicy, error)
 	ReviewPayrollAudits(context.Context, authz.StaffActor, uuid.UUID, string, int, int) (workgroups.ReviewPayrollAuditPage, error)
 	SaveReviewPayrollAudit(context.Context, authz.StaffActor, uuid.UUID, string, uuid.UUID, string, string) error
 	IssueContributionReminder(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, uuid.UUID, time.Time, string) (workgroups.ContributionReminder, error)

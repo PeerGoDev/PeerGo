@@ -583,7 +583,7 @@ func (unavailableWorkgroupService) ContributionPolicies(context.Context, authz.S
 	return workgroups.ContributionPolicyPage{}, authz.ErrForbidden
 }
 
-func (unavailableWorkgroupService) IssueContributionPolicy(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, time.Time, string, *workgroups.ReviewPayrollTerms) (workgroups.ContributionPolicy, error) {
+func (unavailableWorkgroupService) IssueContributionPolicy(context.Context, authz.StaffActor, uuid.UUID, workgroups.GroupKind, int64, time.Time, string, *workgroups.ReviewPayrollTerms, int64) (workgroups.ContributionPolicy, error) {
 	return workgroups.ContributionPolicy{}, authz.ErrForbidden
 }
 

@@ -373,6 +373,7 @@ export function useIssueWorkgroupContributionPolicy() {
       reason: string
       reviewAccuracyPercent?: number
       reviewBonusPerVote?: number
+      replacesRevision?: number
     }): Promise<WorkgroupContributionPolicyRevision> => {
       const { data, error, response } = await apiClient.POST(
         "/api/v1/admin/workgroups/{group_kind}/contribution-policies",
@@ -390,6 +391,7 @@ export function useIssueWorkgroupContributionPolicy() {
             reason: input.reason,
             review_accuracy_percent: input.reviewAccuracyPercent,
             review_bonus_per_vote: input.reviewBonusPerVote,
+            replaces_revision: input.replacesRevision,
           },
         }
       )

@@ -2271,7 +2271,7 @@ export interface paths {
         /** 查询指定工作组的贡献目标时间线 */
         get: operations["listAdminWorkgroupContributionPolicies"];
         put?: never;
-        /** 签发未来自然月生效的工作组贡献目标 */
+        /** 签发工作组贡献目标或编辑尚未生效的种审组规则 */
         post: operations["issueAdminWorkgroupContributionPolicy"];
         delete?: never;
         options?: never;
@@ -5268,11 +5268,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /** @enum {string} */
-            timeline_state: "active" | "scheduled";
+            timeline_state: "active" | "scheduled" | "superseded";
             replayed: boolean;
             review_accuracy_percent?: number;
             /** Format: int64 */
             review_bonus_per_vote?: number;
+            /** Format: int64 */
+            replaces_revision?: number;
         };
         WorkgroupContributionPolicyPage: {
             items: components["schemas"]["WorkgroupContributionPolicyRevision"][];
@@ -5507,6 +5509,11 @@ export interface components {
             review_accuracy_percent?: number;
             /** Format: int64 */
             review_bonus_per_vote?: number;
+            /**
+             * Format: int64
+             * @description 种审组可替换同一尚未生效月份的当前规则版本。
+             */
+            replaces_revision?: number;
         };
         IssueWorkgroupContributionReminderRequest: {
             /** Format: date-time */
