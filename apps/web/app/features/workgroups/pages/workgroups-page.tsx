@@ -71,8 +71,8 @@ import {
 } from "~/features/workgroups/api/workgroups.queries"
 import { ContributionCycleHistory } from "~/features/workgroups/components/contribution-cycle-history"
 import {
+  RetentionChoiceList,
   RetentionProgressPanel,
-  RetentionTargetList,
 } from "~/features/workgroups/components/workgroup-monthly"
 import { WorkgroupTaskPanel } from "~/features/workgroups/components/workgroup-task-panel"
 import {
@@ -215,11 +215,7 @@ function WorkgroupContent({
 
       {retention ? <RetentionProgressPanel userKey={userId} /> : null}
       {retention?.status === "active" ? (
-        <RetentionTargetList
-          csrfToken={csrfToken}
-          staff={false}
-          userKey={userId}
-        />
+        <RetentionChoiceList csrfToken={csrfToken} userKey={userId} />
       ) : null}
       <WorkgroupTaskPanel userId={userId} csrfToken={csrfToken} />
 

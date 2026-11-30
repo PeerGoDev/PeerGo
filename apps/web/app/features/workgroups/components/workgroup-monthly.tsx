@@ -7,6 +7,16 @@ import {
 } from "@tanstack/react-query"
 import { Link } from "react-router"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog"
 import { Button } from "~/components/ui/button"
 import {
   Card,
@@ -40,6 +50,12 @@ type WorkgroupKind = Membership["group_kind"]
 
 const pageSize = 25
 const bytesPerGiB = 1_073_741_824n
+const retentionVolume = (value: string) => {
+  const bytes = BigInt(value)
+  return bytes % bytesPerGiB === 0n
+    ? `${formatInteger(bytes / bytesPerGiB)} GiB`
+    : formatBytes(value)
+}
 const currentMonth = () => new Date().toISOString().slice(0, 7)
 const previousMonth = () => {
   const now = new Date()
@@ -127,198 +143,205 @@ function PageButtons({
   )
 }
 
-export function RetentionTargetList({
+export function RetentionChoiceList({
   csrfToken,
-  staff,
-  canManage,
   userKey,
 }: {
   csrfToken: string
-  staff: boolean
-  canManage?: boolean
   userKey: string
 }) {
   const client = useQueryClient()
   const [offset, setOffset] = useState(0)
-  const [torrent, setTorrent] = useState("")
-  const [hours, setHours] = useState("168")
-  const key = [
-    "workgroup-monthly",
-    "retention",
-    staff ? "staff" : "member",
-    userKey,
-  ]
+  const [search, setSearch] = useState("")
+  const [filter, setFilter] = useState("")
+  const [release, setRelease] =
+    useState<components["schemas"]["RetentionChoice"]>()
+  const torrentId = /^[1-9]\d*$/.test(filter) ? Number(filter) : undefined
+  const exactId = Number.isSafeInteger(torrentId) ? torrentId : undefined
   const list = useQuery({
-    queryKey: [...key, "targets", offset],
-    queryFn: async () => {
-      const options = { params: { query: { limit: pageSize, offset } } }
-      return staff
-        ? read(
-            await apiClient.GET(
-              "/api/v1/admin/workgroups/retention/targets",
-              options
-            )
-          )
-        : read(
-            await apiClient.GET(
-              "/api/v1/me/workgroups/retention/targets",
-              options
-            )
-          )
-    },
+    queryKey: [
+      "workgroup-monthly",
+      "retention",
+      userKey,
+      "choices",
+      filter,
+      offset,
+    ],
+    queryFn: async () =>
+      read(
+        await apiClient.GET("/api/v1/me/workgroups/retention/choices", {
+          params: {
+            query: {
+              limit: pageSize,
+              offset,
+              torrent_id: exactId,
+              title: exactId === undefined ? filter || undefined : undefined,
+            },
+          },
+        })
+      ),
     retry: false,
   })
   const mutation = useMutation({
-    mutationFn: async (input: {
-      torrent_id: number
-      retire?: boolean
-      required_hours?: number
-    }) => {
-      const params = { header: { "X-CSRF-Token": csrfToken } }
-      if (staff) {
-        completed(
-          await apiClient.POST("/api/v1/admin/workgroups/retention/targets", {
-            params,
-            body: { ...input, retire: Boolean(input.retire) },
-          })
-        )
-      } else {
-        completed(
-          await apiClient.POST("/api/v1/me/workgroups/retention/targets", {
-            params,
-            body: { torrent_id: input.torrent_id },
-          })
-        )
-      }
-    },
-    onSuccess: async () => {
-      setTorrent("")
+    mutationFn: async (
+      body: components["schemas"]["ChangeRetentionChoiceRequest"]
+    ) =>
+      completed(
+        await apiClient.POST("/api/v1/me/workgroups/retention/choices", {
+          params: { header: { "X-CSRF-Token": csrfToken } },
+          body,
+        })
+      ),
+    onSettled: async () => {
       await client.invalidateQueries({
         queryKey: ["workgroup-monthly", "retention"],
       })
     },
   })
+  const choices = list.data
   return (
     <Card>
       <CardHeader>
-        <CardTitle>保种认领清单</CardTitle>
+        <CardTitle>自选保种</CardTitle>
+        {choices ? (
+          <CardDescription>
+            按 UTC 自然月计，每种有效做种满 {choices.required_hours} 小时， 至少{" "}
+            {formatInteger(choices.minimum_count)} 个达标种子， 合计{" "}
+            {retentionVolume(choices.minimum_bytes)}。 每种 {choices.slot_limit}{" "}
+            个计薪名额，优先推荐做种人数少的种子。
+            选种跨月保留，有效时长每月重新累计。
+          </CardDescription>
+        ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {staff && canManage ? (
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              mutation.mutate({
-                torrent_id: Number(torrent),
-                required_hours: Number(hours),
-              })
-            }}
-          >
-            <label className="grid gap-1 text-sm">
-              种子 ID
-              <Input
-                required
-                type="number"
-                min={1}
-                max={Number.MAX_SAFE_INTEGER}
-                value={torrent}
-                onChange={(event) => setTorrent(event.target.value)}
-              />
-            </label>
-            <label className="grid gap-1 text-sm">
-              每月有效时长（小时）
-              <Input
-                required
-                type="number"
-                min={1}
-                max={744}
-                value={hours}
-                onChange={(event) => setHours(event.target.value)}
-              />
-            </label>
-            <Button type="submit" disabled={mutation.isPending}>
-              加入清单
-            </Button>
-          </form>
-        ) : null}
-        <ErrorMessage error={list.error ?? mutation.error} />
-        {list.data ? (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>种子</TableHead>
-                  <TableHead>体积</TableHead>
-                  <TableHead>每月门槛</TableHead>
-                  <TableHead>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list.data.items.map((item) => (
-                  <TableRow key={item.torrent_id}>
-                    <TableCell className="max-w-96 whitespace-normal">
-                      <Link
-                        className="text-link"
-                        to={`/torrents/${item.torrent_id}`}
-                      >
-                        {item.title}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{formatBytes(item.size_bytes)}</TableCell>
-                    <TableCell>{item.required_hours} 小时</TableCell>
-                    <TableCell>
-                      {staff ? (
-                        canManage ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={mutation.isPending}
-                            onClick={() =>
-                              mutation.mutate({
-                                torrent_id: item.torrent_id,
-                                retire: true,
-                              })
-                            }
-                          >
-                            移出
-                          </Button>
-                        ) : (
-                          "—"
-                        )
-                      ) : item.claimed_at ? (
-                        "已认领"
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={mutation.isPending}
-                          onClick={() =>
-                            mutation.mutate({ torrent_id: item.torrent_id })
-                          }
-                        >
-                          认领
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {list.data.items.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                本页暂无可认领种子。
-              </p>
-            ) : null}
-            <PageButtons
-              offset={offset}
-              next={list.data.items.length === pageSize}
-              setOffset={setOffset}
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            setFilter(search.trim())
+            setOffset(0)
+          }}
+        >
+          <label className="grid gap-1 text-sm">
+            搜索种子标题或 ID
+            <Input
+              value={search}
+              maxLength={80}
+              type="search"
+              onChange={(event) => setSearch(event.target.value)}
             />
-          </>
-        ) : list.isPending ? (
-          <p role="status">正在读取清单…</p>
+          </label>
+          <Button type="submit" variant="outline">
+            搜索
+          </Button>
+        </form>
+        <ErrorMessage error={list.error ?? mutation.error} />
+        {list.isPending ? <p role="status">正在读取种子…</p> : null}
+        {list.isError ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void list.refetch()}
+          >
+            重试
+          </Button>
         ) : null}
+        {choices?.items.length ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>种子</TableHead>
+                <TableHead>体积</TableHead>
+                <TableHead>当前做种数</TableHead>
+                <TableHead>剩余名额</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {choices.items.map((item) => (
+                <TableRow key={item.torrent_id}>
+                  <TableCell className="max-w-96 whitespace-normal">
+                    <Link
+                      className="text-link"
+                      to={`/torrents/${item.torrent_id}`}
+                    >
+                      {item.title}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{formatBytes(item.size_bytes)}</TableCell>
+                  <TableCell>{item.seeders ?? "暂无数据"}</TableCell>
+                  <TableCell>
+                    {item.remaining} / {choices.slot_limit}
+                  </TableCell>
+                  <TableCell>
+                    {item.selection_id ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={mutation.isPending}
+                        onClick={() => setRelease(item)}
+                      >
+                        释放
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!item.available || mutation.isPending}
+                        onClick={() =>
+                          mutation.mutate({ torrent_id: item.torrent_id })
+                        }
+                      >
+                        {item.available ? "选择保种" : "名额已满"}
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : choices ? (
+          <p className="text-sm text-muted-foreground">
+            没有找到符合条件的种子。
+          </p>
+        ) : null}
+        <PageButtons
+          offset={offset}
+          next={choices?.items.length === pageSize}
+          setOffset={setOffset}
+        />
+        <AlertDialog
+          open={release !== undefined}
+          onOpenChange={(open) => {
+            if (!open) setRelease(undefined)
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>释放这个种子？</AlertDialogTitle>
+              <AlertDialogDescription>
+                未达标时释放会清除该种本月累计时长，并立即腾出名额。
+                已达标的贡献和名额会保留至本月结束。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={!release?.selection_id || mutation.isPending}
+                onClick={() => {
+                  if (!release?.selection_id) return
+                  mutation.mutate({
+                    torrent_id: release.torrent_id,
+                    selection_id: release.selection_id,
+                  })
+                  setRelease(undefined)
+                }}
+              >
+                确认释放
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </CardContent>
     </Card>
   )
@@ -337,7 +360,7 @@ function RetentionProgressTable({ value }: { value: RetentionProgress }) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>已认领种子</TableHead>
+            <TableHead>种子</TableHead>
             <TableHead>体积</TableHead>
             <TableHead>有效时长</TableHead>
             <TableHead>状态</TableHead>
@@ -369,7 +392,9 @@ function RetentionProgressTable({ value }: { value: RetentionProgress }) {
         </TableBody>
       </Table>
       {!value.items.length ? (
-        <p className="text-sm text-muted-foreground">该月还没有认领记录。</p>
+        <p className="text-sm text-muted-foreground">
+          该月还没有计薪保种记录。
+        </p>
       ) : null}
     </>
   )
@@ -643,13 +668,17 @@ export function WorkgroupPayrollSettings({
                 : terms.effective_month
                   ? "自动发放已暂停"
                   : "尚未设置统一月薪"}
-              {group === "retention" && terms.amount > 0
-                ? ` · 至少 ${formatInteger(terms.minimum_count)} 个达标种子，合计 ${formatBytes(terms.minimum_bytes)}`
+              {group === "retention" &&
+              (terms.amount > 0 || terms.self_selected)
+                ? ` · 至少 ${formatInteger(terms.minimum_count)} 个达标种子，合计 ${retentionVolume(terms.minimum_bytes)}`
+                : null}
+              {terms.self_selected
+                ? ` · 每种 ${terms.retention_hours} 小时，${terms.retention_slots} 个名额`
                 : null}
             </p>
             {canPay ? (
               <form
-                key={`${terms.amount}/${terms.minimum_count}/${terms.minimum_bytes}`}
+                key={JSON.stringify(terms)}
                 className="flex flex-wrap items-end gap-3"
                 onSubmit={(event) => {
                   event.preventDefault()
@@ -663,6 +692,18 @@ export function WorkgroupPayrollSettings({
                       group === "retention" && BigInt(minimumGiB) === lowerGiB
                         ? terms.minimum_bytes
                         : (BigInt(minimumGiB) * bytesPerGiB).toString(),
+                    ...(terms.self_selected
+                      ? {
+                          retention_hours: Number(form.get("retention_hours")),
+                          retention_slots: Number(form.get("retention_slots")),
+                          retention_first_id: Number(
+                            form.get("retention_first_id")
+                          ),
+                          retention_last_id: Number(
+                            form.get("retention_last_id")
+                          ),
+                        }
+                      : {}),
                   })
                 }}
               >
@@ -708,6 +749,56 @@ export function WorkgroupPayrollSettings({
                     </label>
                   </>
                 ) : null}
+                {terms.self_selected ? (
+                  <>
+                    <label className="grid gap-1 text-sm">
+                      单种月有效时长（小时）
+                      <Input
+                        name="retention_hours"
+                        type="number"
+                        required
+                        min={1}
+                        max={744}
+                        defaultValue={terms.retention_hours}
+                        disabled={mutation.isPending}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      每种计薪名额
+                      <Input
+                        name="retention_slots"
+                        type="number"
+                        required
+                        min={1}
+                        max={20}
+                        defaultValue={terms.retention_slots}
+                        disabled={mutation.isPending}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      自选起始种子 ID（选填）
+                      <Input
+                        name="retention_first_id"
+                        type="number"
+                        min={1}
+                        max={Number.MAX_SAFE_INTEGER}
+                        defaultValue={terms.retention_first_id || ""}
+                        disabled={mutation.isPending}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      自选截止种子 ID（选填）
+                      <Input
+                        name="retention_last_id"
+                        type="number"
+                        min={1}
+                        max={Number.MAX_SAFE_INTEGER}
+                        defaultValue={terms.retention_last_id || ""}
+                        disabled={mutation.isPending}
+                      />
+                    </label>
+                  </>
+                ) : null}
                 <Button type="submit" disabled={mutation.isPending}>
                   保存工资规则
                 </Button>
@@ -736,31 +827,35 @@ export function WorkgroupPayrollPanel({
   csrfToken: string
   canPay: boolean
 }) {
-  const [month, setMonth] = useState(previousMonth)
+  const retention = membership.group_kind === "retention"
+  const [month, setMonth] = useState(retention ? currentMonth : previousMonth)
   const [amount, setAmount] = useState("")
   const [minimumCount, setMinimumCount] = useState("1")
   const [minimumGiB, setMinimumGiB] = useState("0")
   const [preview, setPreview] =
     useState<components["schemas"]["WorkgroupPayrollPreview"]>()
-  const retention = membership.group_kind === "retention"
   const policy = useQuery(
     payrollPolicyQueryOptions(userKey, membership.group_kind, month)
   )
   const automatic =
     policy.data && policy.data.amount > 0 ? policy.data : undefined
-  const paused = Boolean(policy.data?.effective_month && !automatic)
-  const manual = policy.isSuccess && !automatic && !paused
+  const selfSelected = policy.data?.self_selected ? policy.data : undefined
+  const terms = automatic ?? selfSelected
+  const paused = Boolean(
+    !automatic && (policy.data?.effective_month || selfSelected)
+  )
+  const manual = policy.isSuccess && !terms && !paused
   const params = {
     header: { "X-CSRF-Token": csrfToken },
     path: { group_kind: membership.group_kind, membership_id: membership.id },
   }
   const input: PayrollRequest = {
     month,
-    amount: automatic?.amount ?? Number(amount),
+    amount: terms?.amount ?? Number(amount),
     minimum_count:
-      automatic?.minimum_count ?? (retention ? Number(minimumCount) : 0),
+      terms?.minimum_count ?? (retention ? Number(minimumCount) : 0),
     minimum_bytes:
-      automatic?.minimum_bytes ??
+      terms?.minimum_bytes ??
       (retention && /^\d+$/.test(minimumGiB)
         ? (BigInt(minimumGiB) * bytesPerGiB).toString()
         : "0"),
@@ -795,7 +890,11 @@ export function WorkgroupPayrollPanel({
   }
   const state = {
     paid: "已发放",
-    eligible: automatic ? "达标，待自动发放" : "达标，待确认发放",
+    eligible: automatic
+      ? "达标，待自动发放"
+      : selfSelected
+        ? "达标，发放已暂停"
+        : "达标，待确认发放",
     pending_evidence: "待审核或补证",
     below_target: "低于目标",
     in_progress: "月份进行中",
@@ -810,7 +909,7 @@ export function WorkgroupPayrollPanel({
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!policy.isSuccess || paused) return
+            if (!policy.isSuccess || (paused && !selfSelected)) return
             setPreview(undefined)
             mutation.mutate({ body: input })
           }}
@@ -876,7 +975,7 @@ export function WorkgroupPayrollPanel({
                 </label>
               </>
             ) : null}
-            {paused ? null : (
+            {paused && !selfSelected ? null : (
               <Button
                 type="submit"
                 variant="outline"

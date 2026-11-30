@@ -1399,6 +1399,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/workgroups/retention/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询保种自选种子和剩余计薪名额 */
+        get: operations["listMyRetentionChoices"];
+        put?: never;
+        /** 选种占位或释放本人选种 */
+        post: operations["changeMyRetentionChoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/workgroups/retention/progress": {
         parameters: {
             query?: never;
@@ -9005,6 +9023,33 @@ export interface components {
             /** Format: int64 */
             torrent_id: number;
         };
+        RetentionChoice: {
+            /** Format: int64 */
+            torrent_id: number;
+            title: string;
+            size_bytes: components["schemas"]["UnsignedIntegerText"];
+            seeders?: number;
+            remaining: number;
+            /** Format: int64 */
+            selection_id?: number;
+            available: boolean;
+        };
+        RetentionChoices: {
+            items: components["schemas"]["RetentionChoice"][];
+            required_hours: number;
+            slot_limit: number;
+            minimum_count: number;
+            minimum_bytes: components["schemas"]["UnsignedIntegerText"];
+        };
+        ChangeRetentionChoiceRequest: {
+            /** Format: int64 */
+            torrent_id: number;
+            /**
+             * Format: int64
+             * @description 省略时选种占位，提供时释放对应选种。
+             */
+            selection_id?: number;
+        };
         WorkgroupMonth: string;
         RetentionItem: {
             /** Format: int64 */
@@ -9059,12 +9104,25 @@ export interface components {
             amount: number;
             minimum_count: number;
             minimum_bytes: components["schemas"]["UnsignedIntegerText"];
+            self_selected?: boolean;
+            retention_hours?: number;
+            retention_slots?: number;
+            /** Format: int64 */
+            retention_first_id?: number;
+            /** Format: int64 */
+            retention_last_id?: number;
         };
         SaveWorkgroupPayrollPolicyRequest: {
             /** Format: int64 */
             amount: number;
             minimum_count: number;
             minimum_bytes: components["schemas"]["UnsignedIntegerText"];
+            retention_hours?: number;
+            retention_slots?: number;
+            /** Format: int64 */
+            retention_first_id?: number;
+            /** Format: int64 */
+            retention_last_id?: number;
         };
         WorkgroupPayrollRequest: {
             month: components["schemas"]["WorkgroupMonth"];
@@ -13697,6 +13755,63 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ClaimRetentionTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description 操作完成。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listMyRetentionChoices: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                torrent_id?: number;
+                title?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自选种子和当前门槛。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionChoices"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    changeMyRetentionChoice: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeRetentionChoiceRequest"];
             };
         };
         responses: {

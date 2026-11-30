@@ -2,6 +2,42 @@ WorkgroupMonth:
   type: string
   pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
 
+RetentionChoice:
+  type: object
+  additionalProperties: false
+  required: [torrent_id, title, size_bytes, remaining, available]
+  properties:
+    torrent_id: {"type":"integer","format":"int64","minimum":1}
+    title: {"type":"string"}
+    size_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
+    seeders: {"type":"integer","minimum":0}
+    remaining: {"type":"integer","minimum":0}
+    selection_id: {"type":"integer","format":"int64","minimum":1}
+    available: {"type":"boolean"}
+
+RetentionChoices:
+  type: object
+  additionalProperties: false
+  required: [items, required_hours, slot_limit, minimum_count, minimum_bytes]
+  properties:
+    items: {"type":"array","items":{"$ref":"#/RetentionChoice"}}
+    required_hours: {"type":"integer","minimum":1,"maximum":744}
+    slot_limit: {"type":"integer","minimum":1,"maximum":20}
+    minimum_count: {"type":"integer","minimum":1,"maximum":100000}
+    minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
+
+ChangeRetentionChoiceRequest:
+  type: object
+  additionalProperties: false
+  required: [torrent_id]
+  properties:
+    torrent_id: {"type":"integer","format":"int64","minimum":1}
+    selection_id:
+      type: integer
+      format: int64
+      minimum: 1
+      description: 省略时选种占位，提供时释放对应选种。
+
 RetentionTarget:
   type: object
   additionalProperties: false
@@ -93,6 +129,10 @@ SaveWorkgroupPayrollPolicyRequest:
     amount: {"type":"integer","format":"int64","minimum":0,"maximum":1000000}
     minimum_count: {"type":"integer","minimum":0,"maximum":100000}
     minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
+    retention_hours: {"type":"integer","minimum":1,"maximum":744}
+    retention_slots: {"type":"integer","minimum":1,"maximum":20}
+    retention_first_id: {"type":"integer","format":"int64","minimum":0}
+    retention_last_id: {"type":"integer","format":"int64","minimum":0}
 
 WorkgroupPayrollPolicy:
   type: object
@@ -104,6 +144,11 @@ WorkgroupPayrollPolicy:
     amount: {"type":"integer","format":"int64","minimum":0,"maximum":1000000}
     minimum_count: {"type":"integer","minimum":0,"maximum":100000}
     minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
+    self_selected: {"type":"boolean"}
+    retention_hours: {"type":"integer","minimum":1,"maximum":744}
+    retention_slots: {"type":"integer","minimum":1,"maximum":20}
+    retention_first_id: {"type":"integer","format":"int64","minimum":0}
+    retention_last_id: {"type":"integer","format":"int64","minimum":0}
 
 WorkgroupPayrollRequest:
   type: object
@@ -111,7 +156,7 @@ WorkgroupPayrollRequest:
   required: [month, amount, minimum_count, minimum_bytes]
   properties:
     month: {"$ref":"#/WorkgroupMonth"}
-    amount: {"type":"integer","format":"int64","minimum":1,"maximum":1000000}
+    amount: {"type":"integer","format":"int64","minimum":0,"maximum":1000000}
     minimum_count: {"type":"integer","minimum":0}
     minimum_bytes: {"$ref":"economy.yaml#/UnsignedIntegerText"}
 

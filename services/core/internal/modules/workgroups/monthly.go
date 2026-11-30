@@ -83,6 +83,8 @@ type PayrollPreview struct {
 }
 
 type monthlyRepository interface {
+	RetentionChoices(context.Context, uuid.UUID, int64, string, int, int, time.Time) (RetentionChoices, error)
+	ChangeRetentionChoice(context.Context, uuid.UUID, int64, int64, uuid.UUID, time.Time) error
 	RetentionTargets(context.Context, uuid.UUID, int, int) ([]RetentionTarget, error)
 	SaveRetentionTarget(context.Context, int64, int, bool, uuid.UUID, uuid.UUID, time.Time) error
 	ClaimRetentionTarget(context.Context, int64, uuid.UUID, uuid.UUID, time.Time) error
@@ -204,7 +206,7 @@ func (service *Service) MonthlyPayroll(ctx context.Context, actor authz.StaffAct
 	now := canonicalTime(service.now())
 	month, err := parseWorkgroupMonth(period, now)
 	if err != nil || period == "" || input.MembershipID == uuid.Nil || !validGroupKind(input.Group) ||
-		input.Amount < 1 || input.Amount > 1_000_000 || input.MinimumCount < 0 || input.MinimumCount > 100_000 ||
+		input.Amount < 0 || (input.Amount == 0 && digest != "") || input.Amount > 1_000_000 || input.MinimumCount < 0 || input.MinimumCount > 100_000 ||
 		input.MinimumBytes < 0 || (input.Group == GroupRetention && input.MinimumCount == 0) {
 		return PayrollPreview{}, ErrInput
 	}

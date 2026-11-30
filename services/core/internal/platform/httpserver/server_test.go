@@ -495,6 +495,14 @@ func (unavailableWorkgroupService) MyRetentionProgress(context.Context, string, 
 	return workgroups.RetentionProgress{}, identity.ErrSessionNotFound
 }
 
+func (unavailableWorkgroupService) MyRetentionChoices(context.Context, string, int64, string, int, int) (workgroups.RetentionChoices, error) {
+	return workgroups.RetentionChoices{}, identity.ErrSessionNotFound
+}
+
+func (unavailableWorkgroupService) ChangeMyRetentionChoice(context.Context, string, string, int64, int64) error {
+	return identity.ErrSessionNotFound
+}
+
 func (unavailableWorkgroupService) StaffRetentionTargets(context.Context, authz.StaffActor, int, int) ([]workgroups.RetentionTarget, error) {
 	return nil, identity.ErrStaffSessionNotFound
 }

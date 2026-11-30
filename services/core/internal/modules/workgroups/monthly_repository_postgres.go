@@ -44,6 +44,13 @@ ORDER BY target.listed_at DESC, torrent.id DESC LIMIT $2 OFFSET $3`, userID, lim
 }
 
 func (repository *PostgresRepository) SaveRetentionTarget(ctx context.Context, torrentID int64, hours int, retire bool, actorID, decisionID uuid.UUID, now time.Time) error {
+	open, err := retentionSelectionOpen(ctx, repository.pool, calendarMonthStart(now))
+	if err != nil {
+		return err
+	}
+	if open {
+		return ErrRetentionTargetClosed
+	}
 	if retire {
 		_, err := repository.pool.Exec(ctx, `
 UPDATE workgroups.retention_targets
@@ -83,6 +90,13 @@ func (repository *PostgresRepository) ClaimRetentionTarget(ctx context.Context, 
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	open, err := retentionSelectionOpen(ctx, tx, calendarMonthStart(now))
+	if err != nil {
+		return err
+	}
+	if open {
+		return ErrRetentionTargetClosed
+	}
 	var membershipID uuid.UUID
 	if err := tx.QueryRow(ctx, `
 SELECT id FROM workgroups.memberships WHERE group_kind = 'retention' AND user_id = $1 AND status = 'active'
@@ -125,7 +139,11 @@ AND CASE WHEN $1::uuid = '00000000-0000-0000-0000-000000000000' THEN user_id = $
 	if err != nil {
 		return RetentionProgress{}, err
 	}
-	return readRetentionProgress(ctx, tx, membershipID, userID, month, now)
+	policy, err := readPayrollPolicy(ctx, tx, GroupRetention, month)
+	if err != nil {
+		return RetentionProgress{}, err
+	}
+	return readRetentionProgress(ctx, tx, membershipID, userID, month, now, policy, 0)
 }
 
 // Only complete evidence contributes. On a partial boundary hour, subtract the
@@ -168,16 +186,31 @@ JOIN torrents.torrents torrent ON torrent.id = claims.torrent_id
 LEFT JOIN qualified_seconds USING (torrent_id)
 ORDER BY torrent.id`
 
-func readRetentionProgress(ctx context.Context, querier workgroupQuerier, membershipID, userID uuid.UUID, month, now time.Time) (RetentionProgress, error) {
+func readRetentionProgress(ctx context.Context, querier workgroupQuerier, membershipID, userID uuid.UUID, month, now time.Time, policy PayrollPolicy, torrentID int64) (RetentionProgress, error) {
 	end := minTime(month.AddDate(0, 1, 0), now)
 	hourEnd := end.Truncate(time.Hour)
-	progress := RetentionProgress{Month: month.Format("2006-01"), ExpectedHours: int(hourEnd.Sub(month) / time.Hour)}
-	if err := querier.QueryRow(ctx, `
+	progress := RetentionProgress{Month: month.Format("2006-01")}
+	if policy.SelfSelected && torrentID == 0 {
+		expected, complete, err := selfSelectedRetentionCoverage(ctx, querier, membershipID, month, hourEnd)
+		if err != nil {
+			return RetentionProgress{}, err
+		}
+		progress.ExpectedHours, progress.CompleteHours = expected, complete
+	} else if !policy.SelfSelected {
+		progress.ExpectedHours = int(hourEnd.Sub(month) / time.Hour)
+		if err := querier.QueryRow(ctx, `
 SELECT count(*) FROM workgroups.retention_evidence_windows
 WHERE window_start >= $1 AND window_start < $2 AND status = 'complete'`, month, hourEnd).Scan(&progress.CompleteHours); err != nil {
-		return RetentionProgress{}, err
+			return RetentionProgress{}, err
+		}
 	}
-	rows, err := querier.Query(ctx, retentionProgressSQL, membershipID, userID, month, end, hourEnd)
+	sql := retentionProgressSQL
+	args := []any{membershipID, userID, month, end, hourEnd}
+	if policy.SelfSelected {
+		sql = selfSelectedRetentionProgressSQL
+		args = append(args, policy.RetentionHours, torrentID)
+	}
+	rows, err := querier.Query(ctx, sql, args...)
 	if err != nil {
 		return RetentionProgress{}, fmt.Errorf("read retention progress: %w", err)
 	}
@@ -244,8 +277,11 @@ func (repository *PostgresRepository) PreviewPayroll(ctx context.Context, input 
 	if err != nil {
 		return PayrollPreview{}, err
 	}
-	if policy.ID > 0 && policy.Amount == 0 {
+	if policy.ID > 0 && policy.Amount == 0 && !policy.SelfSelected {
 		return PayrollPreview{}, ErrPayrollPolicyPaused
+	}
+	if input.Amount == 0 && policy.Amount == 0 && !policy.SelfSelected {
+		return PayrollPreview{}, ErrInput
 	}
 	preview, _, err := repository.payrollPreview(ctx, tx, input, policy, now)
 	return preview, err
@@ -260,7 +296,7 @@ type payrollEvidence struct {
 
 func (repository *PostgresRepository) payrollPreview(ctx context.Context, tx pgx.Tx, input PayrollInput, policy PayrollPolicy, now time.Time) (PayrollPreview, []byte, error) {
 	automatic := policy.Amount > 0
-	if automatic {
+	if automatic || policy.SelfSelected {
 		input.Amount, input.MinimumCount, input.MinimumBytes = policy.Amount, policy.MinimumCount, policy.MinimumBytes
 	}
 	preview := PayrollPreview{Input: input, State: "below_target"}
@@ -297,7 +333,7 @@ WHERE group_kind=$1 AND user_id=$2 AND period_starts_at=$3`, input.Group, previe
 	var countedIDs []int64
 	switch input.Group {
 	case GroupRetention:
-		progress, err := readRetentionProgress(ctx, tx, input.MembershipID, preview.UserID, input.Month, now)
+		progress, err := readRetentionProgress(ctx, tx, input.MembershipID, preview.UserID, input.Month, now, policy, 0)
 		if err != nil {
 			return preview, nil, err
 		}
@@ -305,7 +341,7 @@ WHERE group_kind=$1 AND user_id=$2 AND period_starts_at=$3`, input.Group, previe
 		preview.Contribution, preview.Target = int64(progress.QualifiedCount), input.MinimumCount
 		preview.QualifiedBytes = progress.QualifiedBytes
 		preview.MissingHours = progress.ExpectedHours - progress.CompleteHours
-		if automatic && preview.MissingHours > 0 {
+		if !policy.SelfSelected && automatic && preview.MissingHours > 0 {
 			preview.MissingHours, err = retentionPayrollMissingHours(ctx, tx, input, minTime(end, now))
 			if err != nil {
 				return preview, nil, err
@@ -341,7 +377,7 @@ WHERE contribution_status='counted' ORDER BY torrent_id`, input.MembershipID, in
 			preview.Contribution = values[input.MembershipID]
 		}
 	}
-	preview.State = payrollPreviewState(preview, end, now, automatic)
+	preview.State = payrollPreviewState(preview, end, now, automatic || policy.SelfSelected)
 	evidence := payrollEvidence{Preview: preview, Retention: items, Publications: countedIDs}
 	if automatic {
 		evidence.PayrollPolicy = policy.ID
@@ -421,7 +457,7 @@ func (repository *PostgresRepository) PayPayroll(ctx context.Context, input Payr
 	if policy.Amount > 0 {
 		return PayrollPreview{}, ErrPayrollAutomatic
 	}
-	if policy.ID > 0 {
+	if policy.ID > 0 || policy.SelfSelected {
 		return PayrollPreview{}, ErrPayrollPolicyPaused
 	}
 	preview, payload, err := repository.payrollPreview(ctx, tx, input, policy, now)

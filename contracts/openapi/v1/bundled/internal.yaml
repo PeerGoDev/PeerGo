@@ -3368,6 +3368,85 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/workgroups/retention/choices:
+    get:
+      operationId: listMyRetentionChoices
+      summary: 查询保种自选种子和剩余计薪名额
+      tags:
+        - workgroups
+      x-audience:
+        - web
+      x-owner: core-workgroups
+      x-permission: workgroup.read.self
+      x-credential-audience: web-session
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+        - name: torrent_id
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: title
+          in: query
+          schema:
+            type: string
+            maxLength: 80
+      responses:
+        '200':
+          description: 自选种子和当前门槛。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionChoices'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    post:
+      operationId: changeMyRetentionChoice
+      summary: 选种占位或释放本人选种
+      tags:
+        - workgroups
+      x-audience:
+        - web
+      x-owner: core-workgroups
+      x-permission: workgroup.read.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeRetentionChoiceRequest'
+      responses:
+        '204':
+          description: 操作完成。
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/me/workgroups/retention/progress:
     get:
       operationId: getMyRetentionProgress
@@ -25291,6 +25370,79 @@ components:
           type: integer
           format: int64
           minimum: 1
+    RetentionChoice:
+      type: object
+      additionalProperties: false
+      required:
+        - torrent_id
+        - title
+        - size_bytes
+        - remaining
+        - available
+      properties:
+        torrent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+        size_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        seeders:
+          type: integer
+          minimum: 0
+        remaining:
+          type: integer
+          minimum: 0
+        selection_id:
+          type: integer
+          format: int64
+          minimum: 1
+        available:
+          type: boolean
+    RetentionChoices:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - required_hours
+        - slot_limit
+        - minimum_count
+        - minimum_bytes
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RetentionChoice'
+        required_hours:
+          type: integer
+          minimum: 1
+          maximum: 744
+        slot_limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+        minimum_count:
+          type: integer
+          minimum: 1
+          maximum: 100000
+        minimum_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+    ChangeRetentionChoiceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - torrent_id
+      properties:
+        torrent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        selection_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 省略时选种占位，提供时释放对应选种。
     WorkgroupMonth:
       type: string
       pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -25453,6 +25605,24 @@ components:
           maximum: 100000
         minimum_bytes:
           $ref: '#/components/schemas/UnsignedIntegerText'
+        self_selected:
+          type: boolean
+        retention_hours:
+          type: integer
+          minimum: 1
+          maximum: 744
+        retention_slots:
+          type: integer
+          minimum: 1
+          maximum: 20
+        retention_first_id:
+          type: integer
+          format: int64
+          minimum: 0
+        retention_last_id:
+          type: integer
+          format: int64
+          minimum: 0
     SaveWorkgroupPayrollPolicyRequest:
       type: object
       additionalProperties: false
@@ -25472,6 +25642,22 @@ components:
           maximum: 100000
         minimum_bytes:
           $ref: '#/components/schemas/UnsignedIntegerText'
+        retention_hours:
+          type: integer
+          minimum: 1
+          maximum: 744
+        retention_slots:
+          type: integer
+          minimum: 1
+          maximum: 20
+        retention_first_id:
+          type: integer
+          format: int64
+          minimum: 0
+        retention_last_id:
+          type: integer
+          format: int64
+          minimum: 0
     WorkgroupPayrollRequest:
       type: object
       additionalProperties: false
@@ -25486,7 +25672,7 @@ components:
         amount:
           type: integer
           format: int64
-          minimum: 1
+          minimum: 0
           maximum: 1000000
         minimum_count:
           type: integer

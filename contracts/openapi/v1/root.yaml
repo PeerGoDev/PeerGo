@@ -162,6 +162,8 @@ paths:
     $ref: "./domains/workgroups.yaml#/MyWorkgroupsPath"
   /api/v1/me/workgroups/retention/targets:
     $ref: "./domains/workgroups.yaml#/MyRetentionTargetsPath"
+  /api/v1/me/workgroups/retention/choices:
+    $ref: "./domains/workgroups.yaml#/MyRetentionChoicesPath"
   /api/v1/me/workgroups/retention/progress:
     $ref: "./domains/workgroups.yaml#/MyRetentionProgressPath"
   /api/v1/admin/workgroups/retention/targets:

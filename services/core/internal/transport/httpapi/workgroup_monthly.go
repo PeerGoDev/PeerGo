@@ -13,6 +13,48 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/workgroups"
 )
 
+func (h *Handler) ListMyRetentionChoices(ctx context.Context, request generated.ListMyRetentionChoicesRequestObject) (generated.ListMyRetentionChoicesResponseObject, error) {
+	params := request.Params
+	choices, err := h.workgroups.MyRetentionChoices(ctx, sessionTokenFromContext(ctx),
+		valueOrDefault(params.TorrentId, 0), valueOrDefault(params.Title, ""),
+		workgroupMonthlyPageLimit(params.Limit), workgroupMonthlyPageOffset(params.Offset))
+	if err != nil {
+		problem := workgroupMonthlyProblem(ctx, err)
+		if problem == nil {
+			return nil, err
+		}
+		return generated.ListMyRetentionChoicesdefaultApplicationProblemPlusJSONResponse{Body: *problem, StatusCode: problem.Status}, nil
+	}
+	result := generated.RetentionChoices{
+		Items:         make([]generated.RetentionChoice, 0, len(choices.Items)),
+		RequiredHours: choices.RequiredHours, SlotLimit: choices.SlotLimit,
+		MinimumCount: int(choices.MinimumCount), MinimumBytes: strconv.FormatInt(choices.MinimumBytes, 10),
+	}
+	for _, item := range choices.Items {
+		result.Items = append(result.Items, generated.RetentionChoice{
+			TorrentId: item.TorrentID, Title: item.Title, SizeBytes: strconv.FormatInt(item.SizeBytes, 10),
+			Seeders: item.Seeders, Remaining: item.Remaining, SelectionId: item.SelectionID, Available: item.Available,
+		})
+	}
+	return generated.ListMyRetentionChoices200JSONResponse(result), nil
+}
+
+func (h *Handler) ChangeMyRetentionChoice(ctx context.Context, request generated.ChangeMyRetentionChoiceRequestObject) (generated.ChangeMyRetentionChoiceResponseObject, error) {
+	if request.Body == nil {
+		return generated.ChangeMyRetentionChoicedefaultApplicationProblemPlusJSONResponse{Body: invalidWorkgroupMonthlyInput(ctx), StatusCode: http.StatusBadRequest}, nil
+	}
+	err := h.workgroups.ChangeMyRetentionChoice(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken),
+		request.Body.TorrentId, valueOrDefault(request.Body.SelectionId, 0))
+	if err != nil {
+		problem := workgroupMonthlyProblem(ctx, err)
+		if problem == nil {
+			return nil, err
+		}
+		return generated.ChangeMyRetentionChoicedefaultApplicationProblemPlusJSONResponse{Body: *problem, StatusCode: problem.Status}, nil
+	}
+	return generated.ChangeMyRetentionChoice204Response{}, nil
+}
+
 func (h *Handler) ListMyRetentionTargets(ctx context.Context, request generated.ListMyRetentionTargetsRequestObject) (generated.ListMyRetentionTargetsResponseObject, error) {
 
 	items, err := h.workgroups.MyRetentionTargets(ctx, sessionTokenFromContext(ctx), workgroupMonthlyPageLimit(request.Params.Limit), workgroupMonthlyPageOffset(request.Params.Offset))
@@ -174,6 +216,8 @@ func (h *Handler) SaveStaffWorkgroupPayrollPolicy(ctx context.Context, request g
 	}
 	policy, err := h.workgroups.SaveStaffPayrollPolicy(ctx, staffActor(session), workgroups.GroupKind(request.GroupKind), workgroups.PayrollTerms{
 		Amount: request.Body.Amount, MinimumCount: int64(request.Body.MinimumCount), MinimumBytes: size,
+		RetentionHours: valueOrDefault(request.Body.RetentionHours, 0), RetentionSlots: valueOrDefault(request.Body.RetentionSlots, 0),
+		RetentionFirstID: valueOrDefault(request.Body.RetentionFirstId, 0), RetentionLastID: valueOrDefault(request.Body.RetentionLastId, 0),
 	})
 	if err != nil {
 		problem := workgroupMonthlyProblem(ctx, err)
@@ -192,6 +236,13 @@ func workgroupPayrollPolicyDTO(policy workgroups.PayrollPolicy) generated.Workgr
 	}
 	if !policy.EffectiveMonth.IsZero() {
 		result.EffectiveMonth = valuePointer(policy.EffectiveMonth.Format("2006-01"))
+	}
+	if policy.SelfSelected {
+		result.SelfSelected = valuePointer(true)
+		result.RetentionHours = valuePointer(policy.RetentionHours)
+		result.RetentionSlots = valuePointer(policy.RetentionSlots)
+		result.RetentionFirstId = valuePointer(policy.RetentionFirstID)
+		result.RetentionLastId = valuePointer(policy.RetentionLastID)
 	}
 	return result
 }
@@ -277,6 +328,10 @@ func workgroupMonthlyProblem(ctx context.Context, err error) *generated.Problem 
 		return valuePointer(newProblemFromContext(ctx, http.StatusNotFound, "workgroup_monthly_not_found", "未找到成员或种子", "请检查工作组成员与种子状态。"))
 	case errors.Is(err, workgroups.ErrRetentionTargetClosed):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_target_closed", "当前无法认领或添加", "目标已移出、已经使用不同的时长门槛，或种子已下架。"))
+	case errors.Is(err, workgroups.ErrRetentionSeatsFull):
+		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_seats_full", "该种子的计薪名额已满", "请刷新列表并选择有剩余名额的种子。"))
+	case errors.Is(err, workgroups.ErrRetentionSlotsInUse):
+		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_slots_in_use", "当前有种子占用的名额超过新上限", "请在占位减少后再降低名额上限。"))
 	case errors.Is(err, workgroups.ErrPayrollAutomatic):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "workgroup_payroll_automatic", "该月使用自动发放", "后台会在贡献和证据满足统一月薪规则后发放。"))
 	case errors.Is(err, workgroups.ErrPayrollPolicyPaused):

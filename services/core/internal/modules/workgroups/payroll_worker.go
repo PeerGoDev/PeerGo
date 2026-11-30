@@ -151,14 +151,16 @@ func (repository *PostgresRepository) settlePayrollJob(ctx context.Context, job 
 	defer func() { _ = tx.Rollback(ctx) }()
 	policy := PayrollPolicy{Group: job.Group}
 	err = tx.QueryRow(ctx, `
-SELECT policy.id, policy.amount, policy.minimum_count, policy.minimum_bytes, policy.configured_by, policy.authorization_decision_id
+SELECT policy.id, policy.amount, policy.minimum_count, policy.minimum_bytes, policy.configured_by, policy.authorization_decision_id,
+       policy.retention_hours, policy.retention_slots, policy.retention_first_id, policy.retention_last_id
 FROM workgroups.payroll_jobs AS job
 JOIN workgroups.payroll_cycles AS cycle USING (group_kind, period_starts_at)
 JOIN workgroups.payroll_policies AS policy ON policy.id = cycle.policy_id
 WHERE job.group_kind = $1 AND job.period_starts_at = $2 AND job.membership_id = $3
   AND job.state IN ('queued', 'pending_evidence') AND job.check_after <= $4
 FOR UPDATE OF job SKIP LOCKED`, job.Group, job.Month, job.MembershipID, now).
-		Scan(&policy.ID, &policy.Amount, &policy.MinimumCount, &policy.MinimumBytes, &policy.ConfiguredBy, &policy.DecisionID)
+		Scan(&policy.ID, &policy.Amount, &policy.MinimumCount, &policy.MinimumBytes, &policy.ConfiguredBy, &policy.DecisionID,
+			&policy.RetentionHours, &policy.RetentionSlots, &policy.RetentionFirstID, &policy.RetentionLastID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -167,6 +169,9 @@ FOR UPDATE OF job SKIP LOCKED`, job.Group, job.Month, job.MembershipID, now).
 	}
 	if policy.Amount <= 0 || !job.Month.Before(calendarMonthStart(now)) {
 		return "", ErrInput
+	}
+	if err := applyRetentionTerms(ctx, tx, job.Month, &policy); err != nil {
+		return "", err
 	}
 	input := PayrollInput{Group: job.Group, Month: job.Month, MembershipID: job.MembershipID}
 	key, err := lockPayrollPayment(ctx, tx, input)

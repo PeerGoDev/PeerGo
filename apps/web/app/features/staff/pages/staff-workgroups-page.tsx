@@ -107,7 +107,6 @@ import { StaffWorkgroupTaskPanel } from "~/features/staff/components/staff-workg
 import {
   ReseedPublicationPanel,
   RetentionProgressPanel,
-  RetentionTargetList,
   WorkgroupPayrollPanel,
   WorkgroupPayrollSettings,
 } from "~/features/workgroups/components/workgroup-monthly"
@@ -340,14 +339,6 @@ function WorkgroupsContent({
         csrfToken={csrfToken}
         canPay={canPay}
       />
-      {groupKind === "retention" ? (
-        <RetentionTargetList
-          csrfToken={csrfToken}
-          staff
-          canManage={canManage}
-          userKey={userId}
-        />
-      ) : null}
       <StaffWorkgroupTaskPanel
         groupKind={groupKind}
         csrfToken={csrfToken}

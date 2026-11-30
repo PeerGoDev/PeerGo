@@ -1,3 +1,57 @@
+MyRetentionChoicesPath:
+  get:
+    operationId: listMyRetentionChoices
+    summary: 查询保种自选种子和剩余计薪名额
+    tags: [workgroups]
+    x-audience: [web]
+    x-owner: core-workgroups
+    x-permission: workgroup.read.self
+    x-credential-audience: web-session
+    parameters:
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      - name: offset
+        in: query
+        schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      - name: torrent_id
+        in: query
+        schema: { type: integer, format: int64, minimum: 1 }
+      - name: title
+        in: query
+        schema: { type: string, maxLength: 80 }
+    responses:
+      "200":
+        description: 自选种子和当前门槛。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/workgroups.yaml#/RetentionChoices" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+  post:
+    operationId: changeMyRetentionChoice
+    summary: 选种占位或释放本人选种
+    tags: [workgroups]
+    x-audience: [web]
+    x-owner: core-workgroups
+    x-permission: workgroup.read.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/workgroups.yaml#/ChangeRetentionChoiceRequest" }
+    responses:
+      "204":
+        description: 操作完成。
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MyRetentionTargetsPath:
   get:
     operationId: listMyRetentionTargets
