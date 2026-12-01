@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/peergo/peergo/contracts/go/trackeroperationsv1"
 
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
 	"github.com/peergo/peergo/services/core/internal/modules/identity"
@@ -48,6 +49,7 @@ type repositoryStub struct {
 	monthlyRepository
 	applicationCommand SubmitApplicationCommand
 	grantCommand       GrantMembershipCommand
+	memberships        MembershipPage
 	policyCommand      IssueContributionPolicyCommand
 	reminderCommand    IssueContributionReminderCommand
 	publishTaskCommand PublishTaskCommand
@@ -85,7 +87,20 @@ func (stub *repositoryStub) DecideApplication(context.Context, DecideApplication
 }
 
 func (stub *repositoryStub) ListMemberships(context.Context, GroupKind, MembershipStatus, int, int, time.Time) (MembershipPage, error) {
-	return MembershipPage{}, nil
+	page := stub.memberships
+	page.Items = append([]Membership(nil), page.Items...)
+	return page, nil
+}
+
+type seedingTotalsStub struct {
+	userIDs []string
+	totals  trackeroperationsv1.UserSeedingTotals
+	err     error
+}
+
+func (stub *seedingTotalsStub) SeedingTotals(_ context.Context, userIDs []string) (trackeroperationsv1.UserSeedingTotals, error) {
+	stub.userIDs = userIDs
+	return stub.totals, stub.err
 }
 
 func (stub *repositoryStub) GrantMembership(_ context.Context, command GrantMembershipCommand) (Membership, error) {
@@ -159,6 +174,35 @@ func (stub *repositoryStub) HasEntitlementAt(_ context.Context, userID uuid.UUID
 	stub.entitlement = entitlement
 	stub.entitlementAt = at
 	return true, nil
+}
+
+func TestRetentionMembershipListIncludesLiveTrackerTotals(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	first, second := uuid.New(), uuid.New()
+	repository := &repositoryStub{memberships: MembershipPage{Items: []Membership{{UserID: first}, {UserID: first}, {UserID: second}}}}
+	service, err := NewService(&authenticatorStub{}, repository, &authorizerStub{now: now}, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	totals := &seedingTotalsStub{totals: trackeroperationsv1.UserSeedingTotals{
+		first.String(): {Count: 7, Bytes: 4096}, second.String(): {},
+	}}
+	service.SetSeedingTotalsReader(totals)
+	actor := authz.StaffActor{Subject: authz.Subject{ID: uuid.New(), Status: authz.SubjectActive}}
+	page, err := service.ListMemberships(context.Background(), actor, GroupRetention, "", 20, 0)
+	if err != nil || len(totals.userIDs) != 2 || len(page.Items) != 3 ||
+		page.Items[0].SeedingCount == nil || *page.Items[0].SeedingCount != 7 ||
+		page.Items[1].SeedingBytes == nil || *page.Items[1].SeedingBytes != 4096 ||
+		page.Items[2].SeedingCount == nil || *page.Items[2].SeedingCount != 0 {
+		t.Fatalf("retention member totals: ids=%v page=%+v error=%v", totals.userIDs, page, err)
+	}
+
+	totals.err = errors.New("Tracker unavailable")
+	page, err = service.ListMemberships(context.Background(), actor, GroupRetention, "", 20, 0)
+	if err != nil || len(page.Items) != 3 || page.Items[0].SeedingCount != nil || page.Items[0].SeedingBytes != nil {
+		t.Fatalf("membership list during Tracker outage: page=%+v error=%v", page, err)
+	}
 }
 
 func TestApplyUsesTypedSelfAuthorizationAndImmutableSnapshotTime(t *testing.T) {

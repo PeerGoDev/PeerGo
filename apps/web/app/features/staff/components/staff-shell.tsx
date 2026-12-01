@@ -145,6 +145,12 @@ const userNavigation = [
     action: "user.account.read" as const,
   },
   {
+    label: "会员反馈",
+    to: "/staff/support-feedback",
+    icon: MessageCircleMoreIcon,
+    action: "notification.feedback.read" as const,
+  },
+  {
     label: "新人考核",
     to: "/staff/assessments",
     icon: GraduationCapIcon,

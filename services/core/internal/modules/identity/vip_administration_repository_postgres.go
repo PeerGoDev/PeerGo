@@ -298,7 +298,7 @@ func validVIPTransition(value VIPTransitionKind) bool {
 
 func validVIPOrigin(value VIPTransitionOrigin) bool {
 	return value == VIPTransitionOriginLegacyMigration || value == VIPTransitionOriginSystemBackfill ||
-		value == VIPTransitionOriginStaff || value == VIPTransitionOriginShop
+		value == VIPTransitionOriginStaff || value == VIPTransitionOriginShop || value == VIPTransitionOriginScratch
 }
 
 func pgNullableTimestamp(value *time.Time) pgtype.Timestamptz {

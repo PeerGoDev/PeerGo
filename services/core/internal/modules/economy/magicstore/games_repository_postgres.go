@@ -34,11 +34,13 @@ func lockLottery(ctx context.Context, tx pgx.Tx) error {
 
 // ---------------------------------------------------------------- scratch
 
-const scratchColumns = `id, price, prize, prize_index, prize_label, purchased_at`
+const scratchColumns = `id, price, prize, prize_index, prize_label, purchased_at,
+COALESCE(reward_kind, CASE WHEN prize > 0 THEN 'magic' ELSE 'none' END), reward_days, reward_until`
 
 func scanScratch(row pgx.Row) (ScratchCard, error) {
 	var card ScratchCard
-	if err := row.Scan(&card.ID, &card.Price, &card.Prize, &card.PrizeIndex, &card.PrizeLabel, &card.PurchasedAt); err != nil {
+	if err := row.Scan(&card.ID, &card.Price, &card.Prize, &card.PrizeIndex, &card.PrizeLabel, &card.PurchasedAt,
+		&card.RewardKind, &card.RewardDays, &card.RewardUntil); err != nil {
 		return ScratchCard{}, err
 	}
 	card.PurchasedAt = card.PurchasedAt.UTC()
@@ -94,6 +96,9 @@ FROM economy.scratch_cards WHERE user_id = $1 AND request_id = $2`, userID, requ
 	if used >= game.DailyLimit {
 		return ScratchReceipt{}, ErrDailyLimit
 	}
+	if game.TicketMode {
+		return repository.drawScratchTicket(ctx, tx, requestID, userID, now)
+	}
 	index, err := drawScratchPrize(game.Prizes)
 	if err != nil {
 		return ScratchReceipt{}, fmt.Errorf("draw scratch prize: %w", err)
@@ -102,6 +107,10 @@ FROM economy.scratch_cards WHERE user_id = $1 AND request_id = $2`, userID, requ
 	card := ScratchCard{
 		ID: cardID, Price: game.Price, Prize: game.Prizes[index].Payout,
 		PrizeIndex: index, PrizeLabel: game.Prizes[index].Label, PurchasedAt: now,
+	}
+	card.RewardKind = ScratchNone
+	if card.Prize > 0 {
+		card.RewardKind = ScratchMagic
 	}
 	payload, err := payloadDigest(struct {
 		CardID  string `json:"card_id"`
@@ -970,6 +979,11 @@ FROM economy.scratch_cards WHERE user_id = $1 ORDER BY purchased_at DESC, id DES
 	if err := rows.Err(); err != nil {
 		return GamesOverview{}, fmt.Errorf("finish scratch cards: %w", err)
 	}
+	if settings.Scratch.TicketMode {
+		if err := readScratchOverview(ctx, tx, userID, &result); err != nil {
+			return GamesOverview{}, err
+		}
+	}
 
 	var current *LotteryRound
 	open, err := scanRound(tx.QueryRow(ctx, `SELECT `+roundColumns+`
@@ -1088,12 +1102,15 @@ func (repository *PostgresRepository) UpdateSettings(ctx context.Context, comman
 		return AdminOverview{}, fmt.Errorf("begin magic store settings update: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	_, version, _, err := readSettings(ctx, tx, true)
+	current, version, _, err := readSettings(ctx, tx, true)
 	if err != nil {
 		return AdminOverview{}, err
 	}
 	if version != command.ExpectedVersion {
 		return AdminOverview{}, ErrSettingsConflict
+	}
+	if current.Scratch.TicketMode && !command.Settings.Scratch.TicketMode {
+		return AdminOverview{}, ErrInput
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE economy.magic_store_settings

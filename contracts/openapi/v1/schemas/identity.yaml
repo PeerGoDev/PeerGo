@@ -2080,7 +2080,7 @@ VIPTransition:
       enum: [granted, renewed, revoked]
     origin:
       type: string
-      enum: [legacy_migration, system_backfill, staff, shop]
+      enum: [legacy_migration, system_backfill, staff, shop, scratch]
     reason_summary:
       type: string
       minLength: 10

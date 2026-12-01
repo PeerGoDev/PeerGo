@@ -82,6 +82,7 @@ const (
 	ActionNewcomerPolicyRead                      Action = "newcomer.policy.read"
 	ActionNotificationArchiveSelf                 Action = "notification.archive.self"
 	ActionNotificationFeedbackCreateSelf          Action = "notification.feedback.create.self"
+	ActionNotificationFeedbackRead                Action = "notification.feedback.read"
 	ActionNotificationReadSelf                    Action = "notification.read.self"
 	ActionNotificationReadStateWriteSelf          Action = "notification.read.state.write.self"
 	ActionOperationsEmailTest                     Action = "operations.email.test"
@@ -593,6 +594,10 @@ var permissionCatalog = []PermissionDefinition{
 	{
 		Action: ActionNotificationFeedbackCreateSelf, Description: "向站点管理员提交反馈", Risk: RiskLow,
 		Relationship: RelationshipSelf, CredentialAudience: AudienceWebSession, Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionNotificationFeedbackRead, Description: "查看会员提交的站内反馈", Risk: RiskMedium,
+		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession, Grantable: true, Discoverable: true,
 	},
 	{
 		Action: ActionNotificationReadSelf, Description: "查看自己的站内通知", Risk: RiskLow,

@@ -704,6 +704,10 @@ func (unavailableOperationsService) VIPProfile(context.Context, authz.StaffActor
 
 type unavailableNotificationService struct{}
 
+func (unavailableNotificationService) ListSupportFeedback(context.Context, authz.StaffActor, int, int) (notifications.SupportFeedbackPage, error) {
+	return notifications.SupportFeedbackPage{}, authz.ErrForbidden
+}
+
 func (unavailableNotificationService) List(context.Context, string, notifications.ListQuery) (notifications.Page, error) {
 	return notifications.Page{}, identity.ErrSessionNotFound
 }
@@ -778,6 +782,10 @@ func (service *recordingNotificationService) ArchiveAll(_ context.Context, cooki
 func (service *recordingNotificationService) CreateFeedback(_ context.Context, cookie, csrf string, input notifications.CreateFeedbackInput) (notifications.FeedbackReceipt, error) {
 	service.feedbackCookie, service.feedbackCSRF, service.feedbackInput = cookie, csrf, input
 	return service.feedbackReceipt, nil
+}
+
+func (service *recordingNotificationService) ListSupportFeedback(context.Context, authz.StaffActor, int, int) (notifications.SupportFeedbackPage, error) {
+	return notifications.SupportFeedbackPage{}, authz.ErrForbidden
 }
 
 type unavailableTorrentBookmarkService struct{}

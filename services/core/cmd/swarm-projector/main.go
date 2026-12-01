@@ -63,7 +63,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("compose Core swarm repository: %w", err)
 	}
-	snapshotRunner, err := swarmconsumer.NewSnapshotRunner(snapshotSource, projector, settings.Snapshot, settings.RetryDelay, time.Now, logger)
+	snapshotRunner, err := swarmconsumer.NewSnapshotRunner(snapshotSource, publicationExpiryProjector{projector, logger}, settings.Snapshot, settings.RetryDelay, time.Now, logger)
 	if err != nil {
 		return fmt.Errorf("compose Core swarm snapshot runner: %w", err)
 	}
@@ -81,6 +81,26 @@ func run(logger *slog.Logger) error {
 		runtimeErr = errors.Join(runtimeErr, fmt.Errorf("flush Core swarm NATS connection: %w", err))
 	}
 	return runtimeErr
+}
+
+type publicationExpiryProjector struct {
+	*swarmprojection.PostgresRepository
+	logger *slog.Logger
+}
+
+func (projector publicationExpiryProjector) ApplySnapshot(ctx context.Context, payload []byte, receivedAt time.Time) (swarmprojection.ApplyResult, error) {
+	result, err := projector.PostgresRepository.ApplySnapshot(ctx, payload, receivedAt)
+	if err != nil || !result.Applied {
+		return result, err
+	}
+	// A cleanup failure must not replay a successfully committed projection.
+	count, expirationErr := projector.ExpireUnseededPublications(ctx)
+	if expirationErr != nil {
+		projector.logger.ErrorContext(ctx, "expire unseeded torrent publications", "error", expirationErr)
+	} else if count > 0 {
+		projector.logger.InfoContext(ctx, "expired unseeded torrent publications", "count", count)
+	}
+	return result, nil
 }
 
 func runProjectors(ctx context.Context, snapshot, completion *swarmconsumer.Runner) error {

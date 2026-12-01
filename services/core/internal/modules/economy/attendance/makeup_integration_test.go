@@ -2,7 +2,6 @@ package attendance
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -13,8 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/peergo/peergo/services/core/internal/modules/economy"
-	"github.com/peergo/peergo/services/core/internal/modules/economy/magicstore"
 	platformpostgres "github.com/peergo/peergo/services/core/internal/platform/postgres"
 )
 
@@ -56,31 +53,9 @@ VALUES ($1, $2, $3, $3, 'active', $4, $4)`, userID, uuid.New(), fmt.Sprintf("mak
 	if _, err := repository.Makeup(ctx, ClaimCommand{RequestID: uuid.New(), UserID: userID, Now: now}); !errors.Is(err, ErrNoMakeupCard) {
 		t.Fatalf("Makeup(without card) error = %v, want ErrNoMakeupCard", err)
 	}
-	ledger, err := economy.NewPostgresRepository(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	creditID := uuid.New()
-	reference := "makeup-test:" + creditID.String()
-	if _, err := ledger.Record(ctx, economy.RecordCommand{
-		TransactionID: creditID, TransactionType: economy.TransactionActivityReward,
-		IdempotencyKey: reference, SourceReference: reference, PolicyRevision: "makeup-test",
-		PayloadSHA256: sha256.Sum256([]byte(reference)), OccurredAt: now, RecordedAt: now,
-		Postings: []economy.PostingInput{
-			{AccountID: economy.ActivityMintAccountID(), Amount: -2000},
-			{AccountID: userID, Amount: 2000},
-		},
-	}); err != nil {
-		t.Fatalf("fund makeup card purchase: %v", err)
-	}
-	store, err := magicstore.NewPostgresRepository(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Purchase(ctx, magicstore.PurchaseCommand{
-		RequestID: uuid.New(), UserID: userID, ItemKey: magicstore.ItemMakeupCard, Quantity: 2, Now: now,
-	}); err != nil {
-		t.Fatalf("purchase makeup cards: %v", err)
+	if _, err := pool.Exec(ctx, `INSERT INTO economy.member_item_balances
+(user_id,item_key,quantity,version,updated_at) VALUES ($1,'makeup_card',2,1,$2)`, userID, now); err != nil {
+		t.Fatalf("seed existing makeup cards: %v", err)
 	}
 
 	request := uuid.New()

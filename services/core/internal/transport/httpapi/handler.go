@@ -483,6 +483,7 @@ type NotificationService interface {
 	MarkAllRead(context.Context, string, string) (notifications.ReadAllReceipt, error)
 	ArchiveAll(context.Context, string, string) (notifications.ArchiveAllReceipt, error)
 	CreateFeedback(context.Context, string, string, notifications.CreateFeedbackInput) (notifications.FeedbackReceipt, error)
+	ListSupportFeedback(context.Context, authz.StaffActor, int, int) (notifications.SupportFeedbackPage, error)
 }
 
 // SessionCookieConfig holds deployment-specific cookie attributes.

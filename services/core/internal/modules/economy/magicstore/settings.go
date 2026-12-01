@@ -68,13 +68,16 @@ type MakeupCardItem struct {
 }
 
 type ScratchPrize struct {
-	Label  string `json:"label"`
-	Payout int64  `json:"payout"`
-	Weight int64  `json:"weight"`
+	Label  string            `json:"label"`
+	Payout int64             `json:"payout"`
+	Weight int64             `json:"weight"`
+	Kind   ScratchRewardKind `json:"kind,omitempty"`
+	Days   int               `json:"days,omitempty"`
 }
 
 type ScratchGame struct {
 	Enabled    bool           `json:"enabled"`
+	TicketMode bool           `json:"ticket_mode,omitempty"`
 	Price      int64          `json:"price"`
 	DailyLimit int            `json:"daily_limit"`
 	Prizes     []ScratchPrize `json:"prizes"`
@@ -212,6 +215,9 @@ func NormalizeSettings(settings Settings) (Settings, error) {
 	}
 	maximumPayout := new(big.Int).Mul(big.NewInt(scratch.Price), totalWeight)
 	if totalWeight.Sign() == 0 || expectedPayout.Cmp(maximumPayout) > 0 {
+		return Settings{}, ErrInput
+	}
+	if !validScratchRewards(scratch) || (scratch.TicketMode && (settings.MakeupCard.WindowDays != 7 || settings.MakeupCard.MaximumHolding != 7)) {
 		return Settings{}, ErrInput
 	}
 

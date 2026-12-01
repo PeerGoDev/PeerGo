@@ -290,6 +290,11 @@ WHERE torrent.id = $1`, approved.torrentID, audit.TorrentReviewEventType).Scan(
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM community.support_feedbacks WHERE sender_user_id = $1 AND id = $2`, uploaderID, feedbackReceipt.FeedbackID).Scan(&persistedFeedbacks); err != nil || persistedFeedbacks != 1 {
 		t.Fatalf("persisted feedback count=%d error=%v", persistedFeedbacks, err)
 	}
+	staffInbox, err := notificationRepository.ListSupportFeedback(ctx, 20, 0)
+	if err != nil || len(staffInbox.Items) == 0 || staffInbox.Items[0].ID != feedbackReceipt.FeedbackID ||
+		staffInbox.Items[0].Title != "页面使用建议" || staffInbox.Items[0].SenderNumericID < 1 {
+		t.Fatalf("feedback missing from staff inbox: %+v, %v", staffInbox, err)
+	}
 
 	resubmissionRepository, err := review.NewPostgresResubmissionRepository(
 		pool,

@@ -978,6 +978,7 @@ func main() {
 		os.Exit(1)
 	}
 	userAdministrationService.SetSeedingTotalsReader(trackerOperationsClient)
+	workgroupService.SetSeedingTotalsReader(trackerOperationsClient)
 	categoryAdministrationRepository, err := catalog.NewPostgresCategoryAdministrationRepository(
 		pool,
 		categoryChangeEventBuilder,

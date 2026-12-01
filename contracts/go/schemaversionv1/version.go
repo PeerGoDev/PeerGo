@@ -8,7 +8,7 @@ package schemaversionv1
 
 const (
 	// Core is the latest Core schema required by both Core and legacy cutover tools.
-	Core int64 = 202611300008
+	Core int64 = 202612010003
 
 	// PrivacyVault is the latest Privacy Vault schema required by the legacy cutover.
 	PrivacyVault int64 = 202608150001

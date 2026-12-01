@@ -7,6 +7,7 @@ import {
 
 import { attendanceKeys } from "~/features/economy/api/attendance.queries"
 import { economyKeys } from "~/features/economy/api/economy.queries"
+import { medalKeys } from "~/features/economy/api/medals.queries"
 import { invitationKeys } from "~/features/invitation/api/invitations.queries"
 import type { components } from "~/generated/api"
 import { apiClient } from "~/shared/api/client"
@@ -156,6 +157,7 @@ export function useSetNameStyle() {
 
 export function usePlayScratchCard() {
   const invalidate = useInvalidateMagic()
+  const queryClient = useQueryClient()
   return useMutation({
     retry: retryMagicRequest,
     mutationFn: async (input: { csrfToken: string; idempotencyKey: string }) =>
@@ -166,6 +168,53 @@ export function usePlayScratchCard() {
               "X-CSRF-Token": input.csrfToken,
               "Idempotency-Key": input.idempotencyKey,
             },
+          },
+        })
+      ),
+    onSettled: async (receipt, error) => {
+      const updates: Promise<unknown>[] = [invalidate()]
+      if (
+        receipt?.card.reward_kind === "makeup" ||
+        isMagicRequestUncertain(error)
+      ) {
+        updates.push(
+          queryClient.invalidateQueries({ queryKey: attendanceKeys.all })
+        )
+      }
+      if (
+        receipt?.card.reward_kind === "medal" ||
+        isMagicRequestUncertain(error)
+      ) {
+        updates.push(queryClient.invalidateQueries({ queryKey: medalKeys.all }))
+      }
+      await Promise.all(updates)
+    },
+  })
+}
+
+export type ScratchPackQuantity = Schemas["BuyScratchPackRequest"]["quantity"]
+
+export function useBuyScratchPack() {
+  const invalidate = useInvalidateMagic()
+  return useMutation({
+    retry: retryMagicRequest,
+    mutationFn: async (input: {
+      csrfToken: string
+      idempotencyKey: string
+      quantity: ScratchPackQuantity
+      expectedVersion: number
+    }) =>
+      unwrap(
+        await apiClient.POST("/api/v1/me/magic-games/scratch-packs", {
+          params: {
+            header: {
+              "X-CSRF-Token": input.csrfToken,
+              "Idempotency-Key": input.idempotencyKey,
+            },
+          },
+          body: {
+            quantity: input.quantity,
+            expected_version: input.expectedVersion,
           },
         })
       ),

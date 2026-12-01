@@ -201,6 +201,33 @@ MyNotificationArchiveAllPath:
       default:
         $ref: "../responses.yaml#/ProblemResponse"
 
+StaffSupportFeedbackPath:
+  get:
+    operationId: listStaffSupportFeedback
+    summary: 查看会员提交的站内反馈
+    tags: [notifications]
+    x-audience: [staff]
+    x-owner: core-community
+    x-permission: notification.feedback.read
+    x-credential-audience: staff-session
+    parameters:
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      - name: offset
+        in: query
+        schema: { type: integer, minimum: 0, maximum: 99999, default: 0 }
+    responses:
+      "200":
+        description: 按提交时间倒序排列的反馈。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/notifications.yaml#/SupportFeedbackPage" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MyNotificationFeedbackPath:
   post:
     operationId: createMyNotificationFeedback

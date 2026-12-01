@@ -675,6 +675,14 @@ WorkgroupMembership:
     updated_at: { type: string, format: date-time }
     contribution: { $ref: "#/WorkgroupContributionProgress" }
     legacy_reviewer: { $ref: "#/LegacyReviewerEvidence" }
+    seeding_count:
+      type: integer
+      minimum: 0
+      description: 保种组成员当前在 Tracker 在线做种的种子数，按种子去重。
+    seeding_bytes:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,18})$'
+      description: 保种组成员当前在线做种的种子总体积，单位为字节。
 
 LegacyReviewerEvidence:
   type: object

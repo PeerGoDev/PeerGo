@@ -35,7 +35,10 @@ export function ManagedUserMedalGrant({
   const requestId = React.useRef<string | undefined>(undefined)
   const medals =
     definitions.data?.items.filter(
-      (medal) => !medal.is_workgroup && medal.acquisition_method !== "workgroup"
+      (medal) =>
+        !medal.is_workgroup &&
+        medal.acquisition_method !== "workgroup" &&
+        medal.acquisition_method !== "scratch"
     ) ?? []
   const selected = medals.find((medal) => medal.id === medalId)
   const enabled = definitions.data?.settings.enabled === true

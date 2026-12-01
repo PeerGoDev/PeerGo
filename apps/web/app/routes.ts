@@ -65,6 +65,7 @@ export default [
   route("staff/users/:userId", "routes/staff.users.$userId.tsx"),
   route("staff/assessments", "routes/staff.assessments.tsx"),
   route("staff/workgroups", "routes/staff.workgroups.tsx"),
+  route("staff/support-feedback", "routes/staff.support-feedback.tsx"),
   route(
     "staff/content/announcements",
     "routes/staff.content.announcements.tsx"

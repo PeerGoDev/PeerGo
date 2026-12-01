@@ -155,7 +155,7 @@ MyMagicGamesPath:
 MyScratchCardsPath:
   post:
     operationId: playScratchCard
-    summary: 买一张刮刮乐并立即开奖
+    summary: 刮开库存中的一张刮刮卡
     tags: [economy]
     x-audience: [member]
     x-owner: core-economy
@@ -166,11 +166,40 @@ MyScratchCardsPath:
       - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
     responses:
       "201":
-        description: 购票和派奖账本已提交；重放返回同一张卡。
+        description: 扣卡和派奖已提交，重放返回同一张卡。
         content:
           application/json:
             schema:
               $ref: "../schemas/magicstore.yaml#/ScratchCardReceipt"
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+MyScratchPacksPath:
+  post:
+    operationId: buyScratchPack
+    summary: 购买一档刮刮卡并发放赠卡
+    tags: [economy]
+    x-audience: [member]
+    x-owner: core-economy
+    x-permission: economy.magicgame.play.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/magicstore.yaml#/BuyScratchPackRequest" }
+    responses:
+      "201":
+        description: 扣款、库存和购卡规则一同保存。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/magicstore.yaml#/ScratchPackReceipt" }
       "400": { $ref: "../responses.yaml#/ProblemResponse" }
       "401": { $ref: "../responses.yaml#/ProblemResponse" }
       "403": { $ref: "../responses.yaml#/ProblemResponse" }

@@ -112,7 +112,17 @@ const MaximumVIPShopDurationDays = 3650
 // and returns the new expiry. It writes the same projection, timeline,
 // Settlement outbox and reward-benefit revision as a staff change.
 func ExtendVIPFromShop(ctx context.Context, tx pgx.Tx, userID, orderID uuid.UUID, durationDays int, occurredAt time.Time) (time.Time, error) {
-	if userID == uuid.Nil || orderID == uuid.Nil || durationDays < 1 || durationDays > MaximumVIPShopDurationDays || occurredAt.IsZero() {
+	reason := fmt.Sprintf("魔力商店购买 %d 天 VIP（订单 %s）", durationDays, orderID.String()[:8])
+	return extendVIPFromReward(ctx, tx, userID, orderID, durationDays, occurredAt, VIPTransitionOriginShop, reason)
+}
+
+func ExtendVIPFromScratch(ctx context.Context, tx pgx.Tx, userID, drawID uuid.UUID, occurredAt time.Time) (time.Time, error) {
+	reason := fmt.Sprintf("刮刮乐获得 1 天 VIP（开奖 %s）", drawID.String()[:8])
+	return extendVIPFromReward(ctx, tx, userID, drawID, 1, occurredAt, VIPTransitionOriginScratch, reason)
+}
+
+func extendVIPFromReward(ctx context.Context, tx pgx.Tx, userID, sourceID uuid.UUID, durationDays int, occurredAt time.Time, origin VIPTransitionOrigin, reason string) (time.Time, error) {
+	if userID == uuid.Nil || sourceID == uuid.Nil || durationDays < 1 || durationDays > MaximumVIPShopDurationDays || occurredAt.IsZero() {
 		return time.Time{}, ErrUserAdministrationInput
 	}
 	queries := identitydb.New(tx)
@@ -158,15 +168,14 @@ func ExtendVIPFromShop(ctx context.Context, tx pgx.Tx, userID, orderID uuid.UUID
 	if current.Enabled {
 		transition = VIPTransitionRenewed
 	}
-	transitionID := uuid.NewSHA1(orderID, []byte("vip-transition"))
+	transitionID := uuid.NewSHA1(sourceID, []byte("vip-transition"))
 	if _, err := tx.Exec(ctx, `
 INSERT INTO identity.user_vip_transitions (
     id, user_id, transition, origin, reason, actor_id,
     from_enabled, from_until, to_enabled, to_until,
     from_state_version, state_version, occurred_at
-) VALUES ($1, $2, $3, 'shop', $4, NULL, $5, $6, true, $7, $8, $9, $10)`,
-		transitionID, userID, string(transition),
-		fmt.Sprintf("魔力商店购买 %d 天 VIP（订单 %s）", durationDays, orderID.String()[:8]),
+) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, true, $8, $9, $10, $11)`,
+		transitionID, userID, string(transition), string(origin), reason,
 		current.Enabled, pgNullableTimestamp(current.Until), target,
 		current.Version, stateVersion, occurredAt); err != nil {
 		return time.Time{}, fmt.Errorf("insert shop VIP transition: %w", err)

@@ -170,6 +170,8 @@ type Membership struct {
 	UpdatedAt      time.Time
 	Contribution   *ContributionProgress
 	LegacyReviewer *LegacyReviewerEvidence
+	SeedingCount   *int
+	SeedingBytes   *int64
 }
 
 type LegacyReviewerEvidence struct {

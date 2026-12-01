@@ -94,8 +94,10 @@ export function AttendanceCard({
       retryMakeup={retryMakeup}
       canBuyMakeupCard={Boolean(
         shop.data?.settings.shop_enabled &&
-        shop.data.settings.makeup_card.enabled
+        shop.data.settings.makeup_card.enabled &&
+        !shop.data.settings.scratch.ticket_mode
       )}
+      scratchMakeupCard={Boolean(shop.data?.settings.scratch.ticket_mode)}
       onClaim={(mode) => {
         makeup.reset()
         mutation.mutate({
@@ -124,6 +126,7 @@ function AttendanceContent({
   makeupPending,
   retryMakeup,
   canBuyMakeupCard,
+  scratchMakeupCard,
   onClaim,
   onMakeup,
 }: {
@@ -133,6 +136,7 @@ function AttendanceContent({
   makeupPending: boolean
   retryMakeup: boolean
   canBuyMakeupCard: boolean
+  scratchMakeupCard: boolean
   onClaim: (mode: AttendanceMode) => void
   onMakeup: () => void
 }) {
@@ -289,6 +293,13 @@ function AttendanceContent({
                   )}
                   {retryMakeup ? "确认上次补签" : "使用补签卡"}
                 </Button>
+              ) : scratchMakeupCard ? (
+                <Link
+                  to="/games"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  前往刮刮乐获得补签卡
+                </Link>
               ) : canBuyMakeupCard ? (
                 <Link
                   to="/shop"

@@ -24,6 +24,7 @@ type Repository interface {
 	MarkAllRead(context.Context, uuid.UUID, time.Time) (ReadAllReceipt, error)
 	ArchiveAll(context.Context, uuid.UUID, time.Time) (ArchiveAllReceipt, error)
 	CreateFeedback(context.Context, uuid.UUID, CreateFeedbackInput, time.Time) (FeedbackReceipt, error)
+	ListSupportFeedback(context.Context, int, int) (SupportFeedbackPage, error)
 }
 
 type SessionAuthenticator interface {

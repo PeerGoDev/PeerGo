@@ -152,6 +152,8 @@ paths:
     $ref: "./domains/magicstore.yaml#/MyMagicGamesPath"
   /api/v1/me/magic-games/scratch-cards:
     $ref: "./domains/magicstore.yaml#/MyScratchCardsPath"
+  /api/v1/me/magic-games/scratch-packs:
+    $ref: "./domains/magicstore.yaml#/MyScratchPacksPath"
   /api/v1/me/magic-games/lottery/tickets:
     $ref: "./domains/magicstore.yaml#/MyLotteryTicketsPath"
   /api/v1/me/magic-games/pvp/challenges:
@@ -242,6 +244,8 @@ paths:
     $ref: "./domains/notifications.yaml#/MyNotificationArchiveAllPath"
   /api/v1/me/notifications/feedback:
     $ref: "./domains/notifications.yaml#/MyNotificationFeedbackPath"
+  /api/v1/admin/support-feedback:
+    $ref: "./domains/notifications.yaml#/StaffSupportFeedbackPath"
   /api/v1/me/notifications/{notification_id}/read:
     $ref: "./domains/notifications.yaml#/MyNotificationPath"
   /api/v1/admin/me/capabilities:
@@ -836,6 +840,8 @@ components:
       $ref: "./schemas/notifications.yaml#/MyNotificationFeedbackRequest"
     MyNotificationFeedbackReceipt:
       $ref: "./schemas/notifications.yaml#/MyNotificationFeedbackReceipt"
+    SupportFeedbackPage:
+      $ref: "./schemas/notifications.yaml#/SupportFeedbackPage"
     CommentState:
       $ref: "./schemas/comments.yaml#/CommentState"
     CommentBodyFormat:

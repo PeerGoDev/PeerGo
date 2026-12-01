@@ -1,0 +1,35 @@
+.scratch-progress {
+  height: 0.4rem;
+  accent-color: #fcd34d;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scratch-result {
+    animation: scratch-reveal 240ms ease-out;
+  }
+
+  .scratch-winners-track {
+    animation: scratch-winners 42s linear infinite;
+  }
+
+  .scratch-winners:is(:hover, :focus-within) .scratch-winners-track {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes scratch-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scratch-winners {
+  to {
+    transform: translateX(-50%);
+  }
+}

@@ -61,7 +61,7 @@ FOR UPDATE`, command.MedalID).Scan(&durationDays, &priority, &definitionVersion,
 	if err != nil {
 		return GrantReceipt{}, fmt.Errorf("lock medal definition for grant: %w", err)
 	}
-	if isWorkgroup || method == AcquisitionWorkgroup {
+	if isWorkgroup || method == AcquisitionWorkgroup || method == AcquisitionScratch {
 		return GrantReceipt{}, ErrNotGrantable
 	}
 	if inventory.Valid && inventory.Int64 < 1 {

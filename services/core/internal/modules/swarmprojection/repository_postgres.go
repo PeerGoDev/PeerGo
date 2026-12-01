@@ -180,6 +180,11 @@ func (repository *PostgresRepository) ApplySnapshot(ctx context.Context, payload
 	}); err != nil {
 		return ApplyResult{}, classifyDatabaseError("apply complete Core swarm snapshot", err)
 	}
+	continuous := state.ObservedAt.Valid && state.SourceID == chunk.SourceID && state.RoutingEpoch == chunk.RoutingEpoch &&
+		state.SnapshotSequence+1 == chunk.SnapshotSequence && observedAt.Sub(state.ObservedAt.Time) <= catalog.SwarmFreshness
+	if err := recordPublicationObservation(ctx, tx, observedAt, appliedAt, state.ObservedAt, continuous); err != nil {
+		return ApplyResult{}, classifyDatabaseError("record first-publication seeding evidence", err)
+	}
 	if err := queries.ResolveTorrentReseedRequests(ctx, swarmdb.ResolveTorrentReseedRequestsParams{
 		ObservedAt: swarmTimestamp(observedAt), AppliedAt: swarmTimestamp(appliedAt),
 		AllowRecovery: !observedAt.Before(appliedAt.Add(-catalog.SwarmFreshness)),

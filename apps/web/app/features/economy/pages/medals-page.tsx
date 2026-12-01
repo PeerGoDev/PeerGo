@@ -611,6 +611,7 @@ function acquisitionLabel(method: MemberMedal["acquisition_method"]) {
     sponsor: "赞助",
     workgroup: "工作组",
     developer: "开发者",
+    scratch: "刮刮乐专属",
   }[method]
 }
 

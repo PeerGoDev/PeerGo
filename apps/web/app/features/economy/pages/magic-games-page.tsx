@@ -62,6 +62,7 @@ import {
   usePlayScratchCard,
 } from "~/features/economy/api/magic-store.queries"
 import { UserName } from "~/features/economy/components/name-style"
+import { ScratchTicketPanel } from "~/features/economy/components/scratch-ticket-panel"
 import { verifyLotteryDraw } from "~/features/economy/model/lottery-verification"
 import { cn } from "~/lib/utils"
 import { requestErrorDescription } from "~/shared/api/problem"
@@ -197,6 +198,19 @@ export function MagicGamesPage() {
 }
 
 function ScratchPanel({
+  overview,
+  csrfToken,
+}: {
+  overview: MagicGamesOverview
+  csrfToken: string
+}) {
+  if (overview.settings.scratch.ticket_mode) {
+    return <ScratchTicketPanel overview={overview} csrfToken={csrfToken} />
+  }
+  return <InstantScratchPanel overview={overview} csrfToken={csrfToken} />
+}
+
+function InstantScratchPanel({
   overview,
   csrfToken,
 }: {

@@ -25,6 +25,7 @@ type MemberRepository interface {
 	ActiveNameStyles(context.Context, time.Time) ([]NameStyle, error)
 	GamesOverview(context.Context, uuid.UUID, time.Time) (GamesOverview, error)
 	PlayScratch(context.Context, uuid.UUID, uuid.UUID, time.Time) (ScratchReceipt, error)
+	BuyScratchPack(context.Context, uuid.UUID, uuid.UUID, int, int64, time.Time) (ScratchPackReceipt, error)
 	BuyLotteryTickets(context.Context, BuyLotteryTicketsCommand) (LotteryReceipt, error)
 	CreateChallenge(context.Context, CreateChallengeCommand) (PvPChallenge, error)
 	AcceptChallenge(context.Context, uuid.UUID, uuid.UUID, RPSChoice, time.Time) (PvPChallenge, error)
@@ -148,6 +149,17 @@ func (service *MemberService) PlayScratch(ctx context.Context, cookieToken, csrf
 		return ScratchReceipt{}, err
 	}
 	return service.repository.PlayScratch(ctx, requestID, userID, now)
+}
+
+func (service *MemberService) BuyScratchPack(ctx context.Context, cookieToken, csrfToken string, requestID uuid.UUID, quantity int, expectedVersion int64) (ScratchPackReceipt, error) {
+	if _, allowed := scratchPackGift(quantity); !allowed || requestID == uuid.Nil || expectedVersion < 1 {
+		return ScratchPackReceipt{}, ErrInput
+	}
+	userID, now, err := service.write(ctx, cookieToken, csrfToken, authz.ActionEconomyMagicGamePlaySelf)
+	if err != nil {
+		return ScratchPackReceipt{}, err
+	}
+	return service.repository.BuyScratchPack(ctx, requestID, userID, quantity, expectedVersion, now)
 }
 
 func (service *MemberService) BuyLotteryTickets(ctx context.Context, cookieToken, csrfToken string, requestID uuid.UUID, quantity int, roundID *uuid.UUID) (LotteryReceipt, error) {

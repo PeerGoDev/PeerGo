@@ -71,6 +71,7 @@ CapabilityAction:
     - newcomer.policy.read
     - notification.archive.self
     - notification.feedback.create.self
+    - notification.feedback.read
     - notification.read.state.write.self
     - notification.read.self
     - operations.email.test

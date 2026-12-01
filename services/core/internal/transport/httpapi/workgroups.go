@@ -806,6 +806,11 @@ func workgroupMembershipDTO(membership workgroups.Membership) generated.Workgrou
 		Status: generated.WorkgroupMembershipStatus(membership.Status),
 		Source: generated.WorkgroupMembershipSource(membership.Source), Version: membership.Version,
 		StartedAt: membership.StartedAt, EndedAt: membership.EndedAt, UpdatedAt: membership.UpdatedAt,
+		SeedingCount: membership.SeedingCount,
+	}
+	if membership.SeedingBytes != nil {
+		bytes := strconv.FormatInt(*membership.SeedingBytes, 10)
+		dto.SeedingBytes = &bytes
 	}
 	if membership.Contribution != nil {
 		value := workgroupContributionDTO(*membership.Contribution)

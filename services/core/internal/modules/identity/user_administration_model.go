@@ -212,6 +212,7 @@ const (
 	VIPTransitionOriginSystemBackfill  VIPTransitionOrigin = "system_backfill"
 	VIPTransitionOriginStaff           VIPTransitionOrigin = "staff"
 	VIPTransitionOriginShop            VIPTransitionOrigin = "shop"
+	VIPTransitionOriginScratch         VIPTransitionOrigin = "scratch"
 )
 
 // VIPState exposes the optimistic-concurrency version of the shared account

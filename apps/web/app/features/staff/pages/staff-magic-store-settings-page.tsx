@@ -398,13 +398,30 @@ function SettingsEditor({
                   title={`奖项（理论返还率 ${(expectedReturn / 100).toFixed(2)}%）`}
                   columns={[
                     { key: "label", label: "名称", text: true },
-                    { key: "payout", label: "奖金" },
+                    {
+                      key: "payout",
+                      label: draft.scratch.ticket_mode ? "奖金／折算" : "奖金",
+                    },
                     { key: "weight", label: "权重" },
+                    ...(draft.scratch.ticket_mode
+                      ? [
+                          {
+                            key: "kind" as const,
+                            label: "奖励类型",
+                            options: scratchRewardOptions,
+                          },
+                          { key: "days" as const, label: "天数" },
+                        ]
+                      : []),
                   ]}
                   rows={draft.scratch.prizes}
                   disabled={disabled}
                   maxRows={12}
-                  blank={{ label: "新奖项", payout: 0, weight: 1 }}
+                  blank={
+                    draft.scratch.ticket_mode
+                      ? { label: "新奖项", payout: 0, weight: 0, kind: "none" }
+                      : { label: "新奖项", payout: 0, weight: 1 }
+                  }
                   onChange={(rows) => setPath(["scratch", "prizes"], rows)}
                 />
               ) : section.toggle[0] === "lottery" ? (
@@ -619,7 +636,16 @@ function ToggleField({
   )
 }
 
-type Row = Record<string, string | number>
+const scratchRewardOptions = [
+  { value: "none", label: "未中奖" },
+  { value: "magic", label: "魔力" },
+  { value: "makeup", label: "补签卡" },
+  { value: "id", label: "纯色 ID" },
+  { value: "vip", label: "VIP" },
+  { value: "medal", label: "万里挑一勋章" },
+]
+
+type Row = Record<string, string | number | undefined>
 
 function RowsEditor<T extends Row>({
   title,
@@ -631,7 +657,12 @@ function RowsEditor<T extends Row>({
   onChange,
 }: {
   title: string
-  columns: { key: keyof T & string; label: string; text?: boolean }[]
+  columns: {
+    key: keyof T & string
+    label: string
+    text?: boolean
+    options?: { value: string; label: string }[]
+  }[]
   rows: T[]
   disabled: boolean
   maxRows: number
@@ -673,19 +704,37 @@ function RowsEditor<T extends Row>({
             <TableRow key={index}>
               {columns.map((column) => (
                 <TableCell key={column.key} className="py-1">
-                  <Input
-                    aria-label={`${column.label} ${index + 1}`}
-                    value={String(row[column.key])}
-                    disabled={disabled}
-                    inputMode={column.text ? undefined : "numeric"}
-                    maxLength={column.text ? 20 : 12}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      if (column.text) patch(index, column.key, value)
-                      else if (/^\d{0,12}$/.test(value.trim()))
-                        patch(index, column.key, Number(value.trim() || 0))
-                    }}
-                  />
+                  {column.options ? (
+                    <select
+                      aria-label={`${column.label} ${index + 1}`}
+                      className="h-9 rounded-md border bg-background px-2 text-sm"
+                      value={row[column.key] ?? ""}
+                      disabled={disabled}
+                      onChange={(event) =>
+                        patch(index, column.key, event.target.value)
+                      }
+                    >
+                      {column.options.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      aria-label={`${column.label} ${index + 1}`}
+                      value={String(row[column.key] ?? "")}
+                      disabled={disabled}
+                      inputMode={column.text ? undefined : "numeric"}
+                      maxLength={column.text ? 20 : 12}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        if (column.text) patch(index, column.key, value)
+                        else if (/^\d{0,12}$/.test(value.trim()))
+                          patch(index, column.key, Number(value.trim() || 0))
+                      }}
+                    />
+                  )}
                 </TableCell>
               ))}
               <TableCell className="py-1">
@@ -742,6 +791,43 @@ function validateSettings(settings: MagicStoreSettings, reason: string) {
   if (settings.scratch.prizes.length < 2) return "刮刮乐至少需要两个奖项。"
   if (settings.scratch.prizes.some((prize) => !prize.label.trim()))
     return "刮刮乐奖项名称不能为空。"
+  if (settings.scratch.ticket_mode) {
+    const prizes = settings.scratch.prizes
+    if (
+      settings.makeup_card.window_days !== 7 ||
+      settings.makeup_card.maximum_holding !== 7
+    )
+      return "刮刮乐产出的补签卡最多持有 7 张，可补签最近 7 天。"
+    if (prizes.reduce((sum, prize) => sum + prize.weight, 0) !== 10_000)
+      return "刮刮乐奖项权重合计必须等于 10,000。"
+    if (settings.scratch.daily_limit > 20) return "每日刮卡上限不能超过 20 张。"
+    if (prizes.filter((prize) => prize.kind === "medal").length > 1)
+      return "奖池最多配置一个永久勋章档。"
+    if (
+      prizes.some(
+        (prize) =>
+          !prize.kind ||
+          (prize.kind === "none" ? prize.payout !== 0 : prize.payout <= 0) ||
+          (prize.kind === "id"
+            ? prize.days !== 1 && prize.days !== 7
+            : prize.kind === "vip"
+              ? prize.days !== 1
+              : Boolean(prize.days))
+      )
+    )
+      return "请核对奖励类型、折算金额和天数。纯色 ID 仅支持 1 或 7 天，VIP 为 1 天。"
+    const affordablePool = (pool: typeof prizes) =>
+      pool.some((prize) => prize.weight > 0) &&
+      pool.reduce((sum, prize) => sum + prize.weight * prize.payout, 0) * 53 <=
+        settings.scratch.price *
+          50 *
+          pool.reduce((sum, prize) => sum + prize.weight, 0)
+    if (
+      !affordablePool(prizes) ||
+      !affordablePool(prizes.filter((prize) => prize.kind !== "medal"))
+    )
+      return "含赠卡时的折算返率不能超过实付金额，勋章重抽后也适用。"
+  }
   if (settings.lottery.tiers.some((tier) => !tier.label.trim()))
     return "彩票奖级名称不能为空。"
   if (scratchReturnBPS(settings) > 10000)

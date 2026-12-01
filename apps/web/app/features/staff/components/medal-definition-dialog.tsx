@@ -65,6 +65,11 @@ const acquisitionItems: Array<{
   { value: "sponsor", label: "站点贡献", description: "用于旧站赞助类勋章" },
   { value: "workgroup", label: "工作组", description: "随工作组资格生效" },
   { value: "developer", label: "开发维护", description: "用于开发与维护贡献" },
+  {
+    value: "scratch",
+    label: "刮刮乐专属",
+    description: "只能由刮刮乐开奖获得",
+  },
 ]
 
 const rewardCycleItems: Array<{ value: "none" | RewardCycle; label: string }> =
@@ -401,6 +406,7 @@ export function MedalDefinitionDialog({
                   <Select
                     items={acquisitionItems}
                     value={draft.acquisitionMethod}
+                    disabled={medal?.acquisition_method === "scratch"}
                     onValueChange={(value) =>
                       value &&
                       update("acquisitionMethod", value as AcquisitionMethod)
@@ -411,11 +417,17 @@ export function MedalDefinitionDialog({
                     </SelectTrigger>
                     <SelectContent alignItemWithTrigger={false}>
                       <SelectGroup>
-                        {acquisitionItems.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
+                        {acquisitionItems
+                          .filter(
+                            (item) =>
+                              item.value !== "scratch" ||
+                              medal?.acquisition_method === "scratch"
+                          )
+                          .map((item) => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>

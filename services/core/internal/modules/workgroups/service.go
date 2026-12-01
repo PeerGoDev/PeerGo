@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/peergo/peergo/contracts/go/trackeroperationsv1"
 
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
 	"github.com/peergo/peergo/services/core/internal/modules/identity"
@@ -39,6 +40,7 @@ type Service struct {
 	repository    Repository
 	authorizer    authz.Authorizer
 	now           func() time.Time
+	seedingTotals identity.SeedingTotalsReader
 }
 
 func NewService(authenticator SessionAuthenticator, repository Repository, authorizer authz.Authorizer, now func() time.Time) (*Service, error) {
@@ -49,6 +51,10 @@ func NewService(authenticator SessionAuthenticator, repository Repository, autho
 		now = time.Now
 	}
 	return &Service{authenticator: authenticator, repository: repository, authorizer: authorizer, now: now}, nil
+}
+
+func (service *Service) SetSeedingTotalsReader(reader identity.SeedingTotalsReader) {
+	service.seedingTotals = reader
 }
 
 func (service *Service) MyOverview(ctx context.Context, cookieToken string) (MyOverview, error) {
@@ -296,7 +302,31 @@ func (service *Service) ListMemberships(ctx context.Context, actor authz.StaffAc
 	if _, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionWorkgroupManageRead, authz.SiteScope(), now, "workgroup-membership-list"); err != nil {
 		return MembershipPage{}, err
 	}
-	return service.repository.ListMemberships(ctx, kind, status, limit, offset, now)
+	page, err := service.repository.ListMemberships(ctx, kind, status, limit, offset, now)
+	if err != nil || kind != GroupRetention || service.seedingTotals == nil || len(page.Items) == 0 {
+		return page, err
+	}
+	userIDs := make([]string, 0, len(page.Items))
+	seen := make(map[uuid.UUID]struct{}, len(page.Items))
+	for _, member := range page.Items {
+		if _, exists := seen[member.UserID]; !exists {
+			seen[member.UserID] = struct{}{}
+			userIDs = append(userIDs, member.UserID.String())
+		}
+	}
+	if len(userIDs) > trackeroperationsv1.MaxSeedingTotalsUsers {
+		return page, nil
+	}
+	// The membership list remains available if Tracker is unavailable.
+	if totals, err := service.seedingTotals.SeedingTotals(ctx, userIDs); err == nil {
+		for index := range page.Items {
+			member := &page.Items[index]
+			if total, found := totals[member.UserID.String()]; found {
+				member.SeedingCount, member.SeedingBytes = &total.Count, &total.Bytes
+			}
+		}
+	}
+	return page, nil
 }
 
 func (service *Service) ContributionCycles(ctx context.Context, actor authz.StaffActor, kind GroupKind, membershipID uuid.UUID, limit int) (ContributionCyclePage, error) {

@@ -102,6 +102,10 @@ func (fixture *notificationRepositoryFixture) CreateFeedback(_ context.Context, 
 	return fixture.feedbackReceipt, nil
 }
 
+func (fixture *notificationRepositoryFixture) ListSupportFeedback(context.Context, int, int) (SupportFeedbackPage, error) {
+	return SupportFeedbackPage{}, nil
+}
+
 func TestServiceSeparatesNotificationReadAndCSRFBoundReadState(t *testing.T) {
 	t.Parallel()
 

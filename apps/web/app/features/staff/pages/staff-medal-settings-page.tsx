@@ -60,6 +60,7 @@ const acquisitionLabels: Record<
   sponsor: "站点贡献",
   workgroup: "工作组",
   developer: "开发维护",
+  scratch: "刮刮乐专属",
 }
 
 export function StaffMedalSettingsPage() {

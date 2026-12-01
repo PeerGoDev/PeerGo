@@ -143,6 +143,11 @@ func normalizeInput(input DefinitionInput) (DefinitionInput, error) {
 		(input.SaleBeginAt != nil && input.SaleEndAt != nil && !input.SaleBeginAt.Before(*input.SaleEndAt)) {
 		return DefinitionInput{}, ErrInput
 	}
+	if input.AcquisitionMethod == AcquisitionScratch && (input.Price != 0 || input.DurationDays != 0 ||
+		input.PoolEligible || input.Inventory != nil || input.PeriodicRewardMagic != 0 ||
+		input.UploadBonusBPS != 0 || input.DownloadDiscountBPS != 0 || input.MagicBonusBPS != 0 || input.InviteBonus != 0) {
+		return DefinitionInput{}, ErrInput
+	}
 	input.SaleBeginAt = normalizedTime(input.SaleBeginAt)
 	input.SaleEndAt = normalizedTime(input.SaleEndAt)
 	return input, nil
@@ -200,7 +205,7 @@ func normalizeImagePath(value *string) (*string, error) {
 
 func validAcquisitionMethod(value AcquisitionMethod) bool {
 	switch value {
-	case AcquisitionPurchase, AcquisitionGrant, AcquisitionSponsor, AcquisitionWorkgroup, AcquisitionDeveloper:
+	case AcquisitionPurchase, AcquisitionGrant, AcquisitionSponsor, AcquisitionWorkgroup, AcquisitionDeveloper, AcquisitionScratch:
 		return true
 	default:
 		return false

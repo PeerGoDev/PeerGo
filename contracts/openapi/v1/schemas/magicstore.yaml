@@ -68,26 +68,7 @@ MagicStoreSettings:
         window_days: { type: integer, minimum: 1, maximum: 30 }
         maximum_holding: { type: integer, minimum: 1, maximum: 100 }
     games_enabled: { type: boolean }
-    scratch:
-      type: object
-      additionalProperties: false
-      required: [enabled, price, daily_limit, prizes]
-      properties:
-        enabled: { type: boolean }
-        price: { $ref: "#/MagicPrice" }
-        daily_limit: { type: integer, minimum: 1, maximum: 1000 }
-        prizes:
-          type: array
-          minItems: 2
-          maxItems: 12
-          items:
-            type: object
-            additionalProperties: false
-            required: [label, payout, weight]
-            properties:
-              label: { type: string, minLength: 1, maxLength: 20 }
-              payout: { type: integer, format: int64, minimum: 0, maximum: 100000000 }
-              weight: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
+    scratch: { $ref: "#/ScratchGameSettings" }
     lottery:
       type: object
       additionalProperties: false
@@ -114,6 +95,36 @@ MagicStoreSettings:
         fee_bps: { type: integer, format: int64, minimum: 0, maximum: 5000 }
         maximum_open_per_member: { type: integer, minimum: 1, maximum: 20 }
         expiry_hours: { type: integer, minimum: 1, maximum: 168 }
+
+ScratchRewardKind:
+  type: string
+  enum: [none, magic, makeup, id, vip, medal]
+
+ScratchGameSettings:
+  type: object
+  additionalProperties: false
+  required: [enabled, price, daily_limit, prizes]
+  properties:
+    enabled: { type: boolean }
+    ticket_mode: { type: boolean }
+    price: { $ref: "#/MagicPrice" }
+    daily_limit: { type: integer, minimum: 1, maximum: 1000 }
+    prizes:
+      type: array
+      minItems: 2
+      maxItems: 12
+      items: { $ref: "#/ScratchPrizeSettings" }
+
+ScratchPrizeSettings:
+  type: object
+  additionalProperties: false
+  required: [label, payout, weight]
+  properties:
+    label: { type: string, minLength: 1, maxLength: 20 }
+    payout: { type: integer, format: int64, minimum: 0, maximum: 100000000 }
+    weight: { type: integer, format: int64, minimum: 0, maximum: 1000000 }
+    kind: { $ref: "#/ScratchRewardKind" }
+    days: { type: integer, minimum: 0, maximum: 30 }
 
 LotteryTier:
   type: object
@@ -257,6 +268,9 @@ ScratchCard:
     prize_index: { type: integer, minimum: 0 }
     prize_label: { type: string, maxLength: 20 }
     purchased_at: { type: string, format: date-time }
+    reward_kind: { $ref: "#/ScratchRewardKind" }
+    reward_days: { type: integer, minimum: 1, maximum: 30 }
+    reward_until: { type: string, format: date-time }
 
 ScratchCardReceipt:
   type: object
@@ -266,6 +280,45 @@ ScratchCardReceipt:
     card: { $ref: "#/ScratchCard" }
     balance_after: { $ref: "./economy.yaml#/SignedIntegerText" }
     replayed: { type: boolean }
+
+BuyScratchPackRequest:
+  type: object
+  additionalProperties: false
+  required: [quantity, expected_version]
+  properties:
+    quantity: { type: integer, enum: [1, 20, 50] }
+    expected_version: { type: integer, format: int64, minimum: 1 }
+
+ScratchPackReceipt:
+  type: object
+  additionalProperties: false
+  required: [id, quantity, gifted, stock, cost, balance_after, replayed]
+  properties:
+    id: { type: string, format: uuid }
+    quantity: { type: integer, enum: [1, 20, 50] }
+    gifted: { type: integer, minimum: 0, maximum: 3 }
+    stock: { type: integer, minimum: 0, maximum: 120 }
+    cost: { type: integer, format: int64, minimum: 1 }
+    balance_after: { $ref: "./economy.yaml#/SignedIntegerText" }
+    replayed: { type: boolean }
+
+ScratchWinner:
+  type: object
+  additionalProperties: false
+  required: [username, prize_label, reward_kind, drawn_at]
+  properties:
+    username: { type: string, minLength: 1, maxLength: 5 }
+    prize_label: { type: string, minLength: 1, maxLength: 20 }
+    reward_kind: { $ref: "#/ScratchRewardKind" }
+    drawn_at: { type: string, format: date-time }
+
+ScratchPackOption:
+  type: object
+  additionalProperties: false
+  required: [quantity, gifted]
+  properties:
+    quantity: { type: integer, enum: [1, 20, 50] }
+    gifted: { type: integer, minimum: 0, maximum: 3 }
 
 LotteryWinner:
   type: object
@@ -440,6 +493,11 @@ MagicGamesOverview:
     - magic_balance
     - scratch_used_today
     - scratch_expected_return_bps
+    - scratch_stock
+    - scratch_stock_cap
+    - scratch_pack_options
+    - scratch_total_spent
+    - scratch_winners
     - recent_scratch_cards
     - open_challenges
     - my_challenges
@@ -450,6 +508,19 @@ MagicGamesOverview:
     magic_balance: { $ref: "./economy.yaml#/SignedIntegerText" }
     scratch_used_today: { type: integer, minimum: 0 }
     scratch_expected_return_bps: { type: integer, format: int64, minimum: 0 }
+    scratch_stock: { type: integer, minimum: 0, maximum: 120 }
+    scratch_stock_cap: { type: integer, minimum: 1 }
+    scratch_pack_options:
+      type: array
+      minItems: 3
+      maxItems: 3
+      items: { $ref: "#/ScratchPackOption" }
+    scratch_total_spent: { $ref: "./economy.yaml#/SignedIntegerText" }
+    scratch_next_pool: { $ref: "#/ScratchGameSettings" }
+    scratch_winners:
+      type: array
+      maxItems: 25
+      items: { $ref: "#/ScratchWinner" }
     recent_scratch_cards:
       type: array
       maxItems: 50

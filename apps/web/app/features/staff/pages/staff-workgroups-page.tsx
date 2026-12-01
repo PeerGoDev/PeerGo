@@ -303,6 +303,7 @@ function WorkgroupsContent({
           ) : (
             <MembershipTable
               items={memberships.data.items}
+              showSeeding={groupKind === "retention"}
               canManage={canManage}
               onViewHistory={setHistoryMembership}
               onChange={(membership, transition) =>
@@ -902,11 +903,13 @@ function ApplicationTable({
 
 function MembershipTable({
   items,
+  showSeeding,
   canManage,
   onViewHistory,
   onChange,
 }: {
   items: WorkgroupMembership[]
+  showSeeding: boolean
   canManage: boolean
   onViewHistory: (membership: WorkgroupMembership) => void
   onChange: (
@@ -930,6 +933,12 @@ function MembershipTable({
             <TableHead>状态</TableHead>
             <TableHead>来源</TableHead>
             <TableHead>本月贡献</TableHead>
+            {showSeeding ? (
+              <>
+                <TableHead title="当前在线做种，按种子去重">保种数</TableHead>
+                <TableHead title="当前在线做种的种子总体积">保种体积</TableHead>
+              </>
+            ) : null}
             <TableHead>加入时间</TableHead>
             <TableHead className="text-right">操作</TableHead>
           </TableRow>
@@ -1030,6 +1039,18 @@ function MembershipTable({
                   <span className="text-xs text-muted-foreground">—</span>
                 )}
               </TableCell>
+              {showSeeding ? (
+                <>
+                  <TableCell className="tabular-nums">
+                    {membership.seeding_count?.toLocaleString("zh-CN") ?? "—"}
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {membership.seeding_bytes == null
+                      ? "—"
+                      : formatBytes(membership.seeding_bytes)}
+                  </TableCell>
+                </>
+              ) : null}
               <TableCell>{formatDateTime(membership.started_at)}</TableCell>
               <TableCell>
                 <div className="flex justify-end gap-2">

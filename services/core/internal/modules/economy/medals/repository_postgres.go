@@ -109,6 +109,9 @@ RETURNING enabled, maximum_wear_count, maximum_upload_bonus_bps,
 }
 
 func (repository *PostgresRepository) Create(ctx context.Context, command CreateCommand) (Definition, error) {
+	if command.AcquisitionMethod == AcquisitionScratch {
+		return Definition{}, ErrInput
+	}
 	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return Definition{}, fmt.Errorf("begin medal definition create: %w", err)
@@ -156,11 +159,12 @@ func (repository *PostgresRepository) Update(ctx context.Context, command Update
 	defer func() { _ = tx.Rollback(ctx) }()
 	var version, previousMagicBonus int64
 	var previousWorkgroup bool
+	var previousMethod AcquisitionMethod
 	err = tx.QueryRow(ctx, `
-SELECT version, magic_bonus_bps, is_workgroup
+SELECT version, magic_bonus_bps, is_workgroup, acquisition_method
 FROM economy.medal_definitions
 WHERE id = $1
-FOR UPDATE`, command.ID).Scan(&version, &previousMagicBonus, &previousWorkgroup)
+FOR UPDATE`, command.ID).Scan(&version, &previousMagicBonus, &previousWorkgroup, &previousMethod)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Definition{}, ErrNotFound
 	}
@@ -169,6 +173,9 @@ FOR UPDATE`, command.ID).Scan(&version, &previousMagicBonus, &previousWorkgroup)
 	}
 	if version != command.ExpectedVersion {
 		return Definition{}, ErrVersionConflict
+	}
+	if (previousMethod == AcquisitionScratch) != (command.AcquisitionMethod == AcquisitionScratch) {
+		return Definition{}, ErrInput
 	}
 	newWorkgroup := command.AcquisitionMethod == AcquisitionWorkgroup
 	tag, err := tx.Exec(ctx, `

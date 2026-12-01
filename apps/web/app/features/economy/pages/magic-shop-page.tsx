@@ -366,7 +366,12 @@ function ShopContent({
           price={settings.makeup_card.price}
           balance={balance}
           maximum={cardsRemaining}
-          enabled={settings.shop_enabled && settings.makeup_card.enabled}
+          enabled={
+            settings.shop_enabled &&
+            settings.makeup_card.enabled &&
+            !settings.scratch.ticket_mode
+          }
+          prizeOnly={settings.scratch.ticket_mode}
           busy={busyItem === "makeup_card"}
           locked={locked}
           blocker={cardsRemaining === 0 ? "已达持有上限" : undefined}
@@ -420,6 +425,7 @@ function ShopItemCard({
   facts,
   footer,
   onBuy,
+  prizeOnly,
 }: {
   icon: typeof TicketIcon
   title: string
@@ -433,6 +439,7 @@ function ShopItemCard({
   blocker?: string
   facts: [string, string][]
   footer?: React.ReactNode
+  prizeOnly?: boolean
   onBuy: (quantity: number) => void
 }) {
   const [quantity, setQuantity] = React.useState("1")
@@ -453,7 +460,7 @@ function ShopItemCard({
         <CardTitle className="col-start-2">{title}</CardTitle>
         <CardAction className="col-start-3">
           <Badge variant="warning" className="font-mono tabular-nums">
-            {formatInteger(price)} 魔力
+            {prizeOnly ? "刮刮乐专属" : `${formatInteger(price)} 魔力`}
           </Badge>
         </CardAction>
         <CardDescription className="col-span-2 col-start-2">
@@ -473,35 +480,43 @@ function ShopItemCard({
         {footer}
       </CardContent>
       <CardFooter className="flex-wrap gap-2">
-        {enabled && !blocker ? (
-          <Input
-            type="number"
-            min={1}
-            max={maximum}
-            value={quantity}
-            onChange={(event) => setQuantity(event.target.value)}
-            aria-label={`${title}购买数量`}
-            disabled={locked}
-            className="w-24"
-          />
-        ) : null}
-        <Button
-          className="flex-1"
-          disabled={!enabled || Boolean(unavailable) || !valid || locked}
-          onClick={() => onBuy(count)}
-        >
-          {busy ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <ShoppingBagIcon data-icon="inline-start" />
-          )}
-          {!enabled
-            ? "暂未开放"
-            : (unavailable ??
-              (valid
-                ? `购买 · ${formatInteger(total)} 魔力`
-                : `请输入 1–${maximum} 的整数`))}
-        </Button>
+        {prizeOnly ? (
+          <Link to="/games" className={buttonVariants({ variant: "outline" })}>
+            前往刮刮乐
+          </Link>
+        ) : (
+          <>
+            {enabled && !blocker ? (
+              <Input
+                type="number"
+                min={1}
+                max={maximum}
+                value={quantity}
+                onChange={(event) => setQuantity(event.target.value)}
+                aria-label={`${title}购买数量`}
+                disabled={locked}
+                className="w-24"
+              />
+            ) : null}
+            <Button
+              className="flex-1"
+              disabled={!enabled || Boolean(unavailable) || !valid || locked}
+              onClick={() => onBuy(count)}
+            >
+              {busy ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <ShoppingBagIcon data-icon="inline-start" />
+              )}
+              {!enabled
+                ? "暂未开放"
+                : (unavailable ??
+                  (valid
+                    ? `购买 · ${formatInteger(total)} 魔力`
+                    : `请输入 1–${maximum} 的整数`))}
+            </Button>
+          </>
+        )}
       </CardFooter>
     </Card>
   )

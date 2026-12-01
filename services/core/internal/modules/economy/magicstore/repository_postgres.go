@@ -355,7 +355,7 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 		style := command.StyleKey
 		order.StyleKey = &style
 	case ItemMakeupCard:
-		if !settings.MakeupCard.Enabled {
+		if !settings.MakeupCard.Enabled || settings.Scratch.TicketMode {
 			return PurchaseReceipt{}, ErrShopDisabled
 		}
 		held, err := itemQuantity(ctx, tx, command.UserID, ItemMakeupCard)
@@ -474,16 +474,20 @@ SELECT tier, expires_at FROM economy.member_name_styles WHERE user_id = $1 FOR U
 		return time.Time{}, ErrNameStyleTier
 	}
 	until := base.AddDate(0, 0, days).UTC()
+	return until, writeNameStyle(ctx, tx, command.UserID, tier, command.StyleKey, until, command.Now)
+}
+
+func writeNameStyle(ctx context.Context, tx pgx.Tx, userID uuid.UUID, tier NameStyleTier, style string, until, now time.Time) error {
 	if _, err := tx.Exec(ctx, `
 INSERT INTO economy.member_name_styles (user_id, tier, style_key, expires_at, version, updated_at)
 VALUES ($1, $2, $3, $4, 1, $5)
 ON CONFLICT (user_id) DO UPDATE
 SET tier = EXCLUDED.tier, style_key = EXCLUDED.style_key, expires_at = EXCLUDED.expires_at,
     version = economy.member_name_styles.version + 1, updated_at = EXCLUDED.updated_at`,
-		command.UserID, string(tier), command.StyleKey, until, command.Now); err != nil {
-		return time.Time{}, fmt.Errorf("write member name style: %w", err)
+		userID, string(tier), style, until, now); err != nil {
+		return fmt.Errorf("write member name style: %w", err)
 	}
-	return until, nil
+	return nil
 }
 
 // adjustItem changes a consumable balance and appends the matching event.

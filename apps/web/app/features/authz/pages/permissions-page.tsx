@@ -115,6 +115,7 @@ const friendlyCapabilityNames: Readonly<Record<string, string>> = {
   "user.downloadrestriction.appeal.create.self": "提交下载限制申诉",
   "notification.archive.self": "整理站内消息",
   "notification.feedback.create.self": "联系管理员",
+  "notification.feedback.read": "查看会员反馈",
   "notification.read.self": "查看站内消息",
   "notification.read.state.write.self": "管理消息已读状态",
   "session.read.self": "查看登录状态",

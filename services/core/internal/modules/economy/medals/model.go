@@ -38,6 +38,7 @@ const (
 	AcquisitionSponsor   AcquisitionMethod = "sponsor"
 	AcquisitionWorkgroup AcquisitionMethod = "workgroup"
 	AcquisitionDeveloper AcquisitionMethod = "developer"
+	AcquisitionScratch   AcquisitionMethod = "scratch"
 )
 
 type Settings struct {

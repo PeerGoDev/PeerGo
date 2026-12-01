@@ -23,6 +23,7 @@ type MagicStoreService interface {
 	ActiveNameStyles(context.Context, string) ([]magicstore.NameStyle, error)
 	GamesOverview(context.Context, string) (magicstore.GamesOverview, uuid.UUID, error)
 	PlayScratch(context.Context, string, string, uuid.UUID) (magicstore.ScratchReceipt, error)
+	BuyScratchPack(context.Context, string, string, uuid.UUID, int, int64) (magicstore.ScratchPackReceipt, error)
 	BuyLotteryTickets(context.Context, string, string, uuid.UUID, int, *uuid.UUID) (magicstore.LotteryReceipt, error)
 	CreateChallenge(context.Context, string, string, uuid.UUID, magicstore.PvPMode, int64, magicstore.RPSChoice, string) (magicstore.PvPChallenge, uuid.UUID, error)
 	AcceptChallenge(context.Context, string, string, uuid.UUID, magicstore.RPSChoice) (magicstore.PvPChallenge, uuid.UUID, error)
@@ -71,6 +72,7 @@ var magicStoreProblems = []struct {
 	{magicstore.ErrNameStyleTier, magicProblemSpec{http.StatusConflict, "name_style_tier", "样式档位不匹配", "渐变档可以选择纯色，纯色档需要升级为渐变档才能使用渐变样式。"}},
 	{magicstore.ErrNameStyleMissing, magicProblemSpec{http.StatusConflict, "name_style_missing", "没有有效的彩色 ID", "请先购买彩色 ID。"}},
 	{magicstore.ErrDailyLimit, magicProblemSpec{http.StatusConflict, "magic_game_daily_limit", "今日次数已用完", "明天再来试试手气。"}},
+	{magicstore.ErrScratchStockEmpty, magicProblemSpec{http.StatusConflict, "scratch_stock_empty", "没有可刮的卡", "请先购买刮刮卡。"}},
 	{magicstore.ErrLotteryClosed, magicProblemSpec{http.StatusConflict, "lottery_closed", "所选期次已停止售票", "请查看最新期次后重新购票。"}},
 	{magicstore.ErrLotteryTicketLimit, magicProblemSpec{http.StatusConflict, "lottery_ticket_limit", "已达本期购票上限", "每人每期的购票数量有上限。"}},
 	{magicstore.ErrChallengeClosed, magicProblemSpec{http.StatusConflict, "pvp_challenge_closed", "擂台已结束", "这个擂台已被应战、撤回或过期。"}},
@@ -501,10 +503,15 @@ func magicShopOverviewDTO(overview magicstore.ShopOverview) generated.MagicShopO
 }
 
 func scratchCardDTO(card magicstore.ScratchCard) generated.ScratchCard {
-	return generated.ScratchCard{
+	result := generated.ScratchCard{
 		Id: card.ID, Price: card.Price, Prize: card.Prize, PrizeIndex: card.PrizeIndex,
-		PrizeLabel: card.PrizeLabel, PurchasedAt: card.PurchasedAt,
+		PrizeLabel: card.PrizeLabel, PurchasedAt: card.PurchasedAt, RewardDays: card.RewardDays, RewardUntil: card.RewardUntil,
 	}
+	if card.RewardKind != "" {
+		kind := generated.ScratchRewardKind(card.RewardKind)
+		result.RewardKind = &kind
+	}
+	return result
 }
 
 func lotteryRoundDTO(round magicstore.LotteryRound) generated.LotteryRound {
@@ -586,10 +593,27 @@ func magicGamesOverviewDTO(overview magicstore.GamesOverview, viewer uuid.UUID) 
 		MagicBalance:             strconv.FormatInt(overview.MagicBalance, 10),
 		ScratchUsedToday:         overview.ScratchUsedToday,
 		ScratchExpectedReturnBps: magicstore.ScratchExpectedReturnBPS(overview.Settings.Scratch),
+		ScratchStock:             overview.ScratchStock,
+		ScratchStockCap:          magicstore.ScratchStockCap,
+		ScratchTotalSpent:        strconv.FormatInt(overview.ScratchTotalSpent, 10),
+		ScratchWinners:           make([]generated.ScratchWinner, 0, len(overview.ScratchWinners)),
 		RecentScratchCards:       make([]generated.ScratchCard, 0, len(overview.RecentScratchCards)),
 		OpenChallenges:           pvpChallengeListDTO(overview.OpenChallenges, viewer),
 		MyChallenges:             pvpChallengeListDTO(overview.MyChallenges, viewer),
 		RecentSettled:            pvpChallengeListDTO(overview.RecentSettled, viewer),
+	}
+	for _, pack := range magicstore.ScratchPackOptions() {
+		result.ScratchPackOptions = append(result.ScratchPackOptions, generated.ScratchPackOption{
+			Quantity: generated.ScratchPackOptionQuantity(pack.Quantity), Gifted: pack.Gifted,
+		})
+	}
+	for _, winner := range overview.ScratchWinners {
+		result.ScratchWinners = append(result.ScratchWinners, generated.ScratchWinner{Username: winner.Username,
+			PrizeLabel: winner.PrizeLabel, RewardKind: generated.ScratchRewardKind(winner.RewardKind), DrawnAt: winner.DrawnAt})
+	}
+	if overview.ScratchNextPool != nil {
+		pool := magicStoreSettingsDTO(magicstore.Settings{Scratch: *overview.ScratchNextPool}).Scratch
+		result.ScratchNextPool = &pool
 	}
 	for _, card := range overview.RecentScratchCards {
 		result.RecentScratchCards = append(result.RecentScratchCards, scratchCardDTO(card))

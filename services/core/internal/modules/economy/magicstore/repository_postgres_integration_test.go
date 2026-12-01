@@ -47,21 +47,9 @@ func TestPostgresMagicShopAndGames(t *testing.T) {
 	creditMagicIntegrationUser(t, ctx, economyRepository, bob, 200000, now)
 
 	t.Run("shop", func(t *testing.T) {
-		quotedPrice := int64(799)
-		makeup := PurchaseCommand{RequestID: uuid.New(), UserID: alice, ItemKey: ItemMakeupCard, Quantity: 2, ExpectedUnitPrice: &quotedPrice, Now: now}
-		if _, err := repository.Purchase(ctx, makeup); !errors.Is(err, ErrShopPriceChanged) {
-			t.Fatalf("Purchase(makeup with stale price) error = %v, want ErrShopPriceChanged", err)
-		}
-		quotedPrice = 800
-		receipt, err := repository.Purchase(ctx, makeup)
-		if err != nil || receipt.Order.TotalPrice != 1600 || receipt.BalanceAfter != 198400 {
-			t.Fatalf("Purchase(makeup) = %+v, %v", receipt, err)
-		}
-		if replay, err := repository.Purchase(ctx, makeup); err != nil || !replay.Replayed || replay.Order.ID != receipt.Order.ID {
-			t.Fatalf("Purchase(makeup replay) = %+v, %v", replay, err)
-		}
-		if _, err := repository.Purchase(ctx, PurchaseCommand{RequestID: uuid.New(), UserID: alice, ItemKey: ItemMakeupCard, Quantity: 9, Now: now}); !errors.Is(err, ErrHoldingLimit) {
-			t.Fatalf("Purchase(makeup over holding) error = %v, want ErrHoldingLimit", err)
+		makeup := PurchaseCommand{RequestID: uuid.New(), UserID: alice, ItemKey: ItemMakeupCard, Quantity: 2, Now: now}
+		if _, err := repository.Purchase(ctx, makeup); !errors.Is(err, ErrShopDisabled) {
+			t.Fatalf("Purchase(scratch-exclusive makeup card) = %v", err)
 		}
 		gradientCommand := PurchaseCommand{RequestID: uuid.New(), UserID: alice, ItemKey: ItemNameColorGradient, Quantity: 1, StyleKey: "rainbow", Now: now}
 		gradient, err := repository.Purchase(ctx, gradientCommand)
@@ -91,22 +79,62 @@ func TestPostgresMagicShopAndGames(t *testing.T) {
 			t.Fatalf("Purchase(temporary invite) = %+v, %v", temporary, err)
 		}
 		overview, err := repository.ShopOverview(ctx, alice, now)
-		if err != nil || overview.MakeupCards != 2 || overview.NameStyle == nil || !overview.VIP.Active || len(overview.RecentOrders) < 3 {
+		if err != nil || overview.MakeupCards != 0 || overview.NameStyle == nil || !overview.VIP.Active || len(overview.RecentOrders) < 2 {
 			t.Fatalf("ShopOverview() = %+v, %v", overview, err)
 		}
 	})
 
 	t.Run("scratch", func(t *testing.T) {
+		config, err := repository.AdminOverview(ctx)
+		if err != nil || !config.Settings.Scratch.TicketMode || ScratchExpectedReturnBPS(config.Settings.Scratch) != 7380 {
+			t.Fatalf("scratch config: %+v, %v", config.Settings.Scratch, err)
+		}
+		if _, err := repository.PlayScratch(ctx, uuid.New(), bob, now); !errors.Is(err, ErrScratchStockEmpty) {
+			t.Fatalf("draw without a ticket: %v", err)
+		}
+		buyID := uuid.New()
+		pack, err := repository.BuyScratchPack(ctx, buyID, bob, 20, config.Version, now)
+		if err != nil || pack.Stock != 21 || pack.Gifted != 1 || pack.Cost != 20000 || pack.BalanceAfter != 180000 {
+			t.Fatalf("BuyScratchPack() = %+v, %v", pack, err)
+		}
+		if retry, err := repository.BuyScratchPack(ctx, buyID, bob, 20, config.Version, now); err != nil || !retry.Replayed || retry.ID != pack.ID || retry.Stock != 21 {
+			t.Fatalf("BuyScratchPack(replay) = %+v, %v", retry, err)
+		}
+		if _, err := repository.BuyScratchPack(ctx, buyID, bob, 50, config.Version, now); !errors.Is(err, ErrIdempotencyConflict) {
+			t.Fatalf("replay with different quantity: %v", err)
+		}
+		if next, err := repository.BuyScratchPack(ctx, uuid.New(), bob, 50, config.Version, now); err != nil || next.Stock != 74 || next.Gifted != 3 {
+			t.Fatalf("50 plus 3: %+v, %v", next, err)
+		}
+		if _, err := repository.BuyScratchPack(ctx, uuid.New(), bob, 50, config.Version, now); !errors.Is(err, ErrHoldingLimit) {
+			t.Fatalf("purchase exceeding stock cap: %v", err)
+		}
 		request := uuid.New()
 		card, err := repository.PlayScratch(ctx, request, bob, now)
-		if err != nil || card.Card.Price != 100 {
+		if err != nil || card.Card.Price != 1000 {
 			t.Fatalf("PlayScratch() = %+v, %v", card, err)
 		}
 		if replay, err := repository.PlayScratch(ctx, request, bob, now); err != nil || !replay.Replayed || replay.Card.ID != card.Card.ID {
 			t.Fatalf("PlayScratch(replay) = %+v, %v", replay, err)
 		}
-		if card.BalanceAfter != 200000-100+card.Card.Prize {
+		if card.BalanceAfter != 130000+card.Card.Prize {
 			t.Fatalf("scratch balance %d with prize %d", card.BalanceAfter, card.Card.Prize)
+		}
+		results := make(chan error, 25)
+		for range cap(results) {
+			go func() { _, err := repository.PlayScratch(ctx, uuid.New(), bob, now); results <- err }()
+		}
+		var accepted int
+		for range cap(results) {
+			if err := <-results; err == nil {
+				accepted++
+			} else if !errors.Is(err, ErrDailyLimit) {
+				t.Errorf("concurrent scratch draw: %v", err)
+			}
+		}
+		overview, err := repository.GamesOverview(ctx, bob, now)
+		if err != nil || accepted != 19 || overview.ScratchUsedToday != 20 || overview.ScratchStock != 54 || overview.ScratchTotalSpent != 70000 {
+			t.Fatalf("scratch after concurrent draws: accepted=%d overview=%+v err=%v", accepted, overview, err)
 		}
 	})
 
@@ -255,7 +283,7 @@ func TestPostgresMagicShopAndGames(t *testing.T) {
 			t.Fatalf("AdminOverview() = %+v, %v", overview, err)
 		}
 		settings := overview.Settings
-		settings.Scratch.DailyLimit = 30
+		settings.Scratch.DailyLimit = 18
 		if _, err := repository.UpdateSettings(ctx, UpdateSettingsCommand{
 			Settings: settings, ExpectedVersion: overview.Version + 7, Reason: "集成测试并发版本校验", OccurredAt: now,
 		}); !errors.Is(err, ErrSettingsConflict) {

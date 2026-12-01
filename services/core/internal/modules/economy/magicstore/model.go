@@ -121,12 +121,32 @@ type ScratchCard struct {
 	PrizeIndex  int
 	PrizeLabel  string
 	PurchasedAt time.Time
+	RewardKind  ScratchRewardKind
+	RewardDays  *int
+	RewardUntil *time.Time
 }
 
 type ScratchReceipt struct {
 	Card         ScratchCard
 	BalanceAfter int64
 	Replayed     bool
+}
+
+type ScratchPackReceipt struct {
+	ID           uuid.UUID
+	Quantity     int
+	Gifted       int
+	Stock        int
+	Cost         int64
+	BalanceAfter int64
+	Replayed     bool
+}
+
+type ScratchWinner struct {
+	Username   string
+	PrizeLabel string
+	RewardKind ScratchRewardKind
+	DrawnAt    time.Time
 }
 
 type LotteryWinner struct {
@@ -250,6 +270,10 @@ type GamesOverview struct {
 	MagicBalance       int64
 	ScratchUsedToday   int
 	RecentScratchCards []ScratchCard
+	ScratchStock       int
+	ScratchTotalSpent  int64
+	ScratchWinners     []ScratchWinner
+	ScratchNextPool    *ScratchGame
 	CurrentRound       *LotteryRound
 	PreviousRound      *LotteryRound
 	OpenChallenges     []PvPChallenge

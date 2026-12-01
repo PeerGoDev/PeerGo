@@ -1301,8 +1301,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 买一张刮刮乐并立即开奖 */
+        /** 刮开库存中的一张刮刮卡 */
         post: operations["playScratchCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/magic-games/scratch-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 购买一档刮刮卡并发放赠卡 */
+        post: operations["buyScratchPack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2092,6 +2109,23 @@ export interface paths {
         put?: never;
         /** 向站点管理员提交反馈工单 */
         post: operations["createMyNotificationFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/support-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看会员提交的站内反馈 */
+        get: operations["listStaffSupportFeedback"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5066,7 +5100,7 @@ export interface components {
             expected_state_version: number;
         };
         /** @enum {string} */
-        CapabilityAction: "account.email.verify.self" | "account.retention.manage.read" | "account.retention.protection.purchase.self" | "account.retention.read.self" | "account.retention.update" | "account.totp.manage.self" | "announcement.comment.create.self" | "announcement.create" | "announcement.manage.read" | "announcement.publish" | "announcement.update" | "announcement.withdraw" | "authz.capability.read.self" | "authz.grant.read" | "authz.grant.revoke.approve.governance" | "authz.grant.revoke.approve.security" | "authz.grant.revoke.propose" | "category.create" | "category.manage.read" | "category.update" | "comment.delete.self" | "comment.report.create.self" | "comment.update.self" | "economy.attendance.claim.self" | "economy.attendance.policy.issue" | "economy.attendance.policy.read" | "economy.attendance.read.self" | "economy.contenttip.create.self" | "economy.contenttip.policy.issue" | "economy.contenttip.policy.read" | "economy.contenttip.read.self" | "economy.magicgame.play.self" | "economy.magicgame.read.self" | "economy.magicshop.purchase.self" | "economy.magicshop.read.self" | "economy.magicstore.manage.read" | "economy.magicstore.update" | "economy.medal.create" | "economy.medal.grant" | "economy.medal.manage.read" | "economy.medal.purchase.self" | "economy.medal.read.self" | "economy.medal.update" | "economy.medal.wear.self" | "economy.membergift.create.self" | "economy.membergift.policy.issue" | "economy.membergift.policy.read" | "economy.membergift.read.self" | "economy.namestyle.read" | "economy.read.self" | "economy.seedingreward.policy.issue" | "economy.seedingreward.policy.read" | "hnr.appeal.create.self" | "hnr.assessment.manage" | "hnr.policy.issue" | "hnr.policy.read" | "hnr.read.self" | "integration.apikey.manage.self" | "integration.apikey.read.self" | "invitation.issue.self" | "invitation.read.self" | "invitation.revoke.self" | "newcomer.assessment.assign" | "newcomer.assessment.exempt" | "newcomer.assessment.read" | "newcomer.assessment.read.self" | "newcomer.policy.issue" | "newcomer.policy.read" | "notification.archive.self" | "notification.feedback.create.self" | "notification.read.state.write.self" | "notification.read.self" | "operations.email.test" | "operations.monitor.read" | "progression.contribution.policy.issue" | "progression.contribution.policy.read" | "promotion.manage.read" | "promotion.schedule" | "progression.level.policy.issue" | "progression.level.policy.read" | "ratio.appeal.create.self" | "ratio.assessment.manage" | "ratio.assessment.read.self" | "ratio.policy.issue" | "ratio.policy.read" | "rss.settings.manage.read" | "rss.settings.update" | "rss.subscription.manage.self" | "rss.subscription.read.self" | "session.read.self" | "session.revoke.self" | "site.display.manage.read" | "site.display.update" | "site.registration.manage.read" | "site.registration.update" | "social.board.create" | "social.board.manage.read" | "social.board.update" | "social.follow.write.self" | "social.media.create.self" | "social.poll.vote.self" | "social.post.comment.create.self" | "social.post.create.restricted.self" | "social.post.create.self" | "social.post.delete.self" | "social.post.like.self" | "social.post.manage.read" | "social.post.moderate" | "social.post.read" | "social.post.repost.self" | "social.post.update.self" | "social.redpacket.claim.self" | "social.report.read" | "social.report.resolve" | "staff.credential.enroll.self" | "staff.session.create.self" | "torrent.bookmark.read.self" | "torrent.bookmark.write.self" | "torrent.comment.create.self" | "torrent.content.change.review" | "torrent.content.change.submit.self" | "torrent.screenshot.change.review" | "torrent.screenshot.change.submit.self" | "torrent.upload.policy.issue" | "torrent.download" | "torrent.lifecycle.update" | "torrent.manage.read" | "torrent.metadata.update.self" | "torrent.promotion.purchase.self" | "torrent.purchase.create.self" | "torrent.purchase.manage.read" | "torrent.purchase.manage.refund" | "torrent.purchase.manage.update" | "torrent.purchase.read.self" | "torrent.report.create.self" | "torrent.report.review" | "torrent.reseed.request.self" | "torrent.review" | "torrent.review.vote" | "torrent.submission.read.self" | "torrent.submission.resubmit.self" | "torrent.submit" | "torrent.withdraw.request.self" | "torrent.withdraw.review" | "tracker.policy.issue" | "tracker.policy.read" | "tracker.seedbox.read.self" | "tracker.seedbox.registry.read" | "tracker.seedbox.report.create.self" | "tracker.seedbox.report.decide" | "traffic.read.self" | "user.account.adjust" | "user.account.appeal.create.restricted" | "user.account.appeal.decide" | "user.account.appeal.read" | "user.account.read" | "user.account.restrict" | "user.account.restriction.revoke" | "user.downloadrestriction.appeal.create.self" | "user.downloadrestriction.read.self" | "user.downloadrestriction.restrict" | "user.downloadrestriction.revoke" | "user.network.read" | "user.vip.manage" | "wiki.page.create" | "wiki.page.manage.read" | "wiki.page.read" | "wiki.page.read.member" | "wiki.page.restore" | "wiki.page.update" | "wiki.page.update.assigned" | "workgroup.application.create.self" | "workgroup.application.decide" | "workgroup.contribution.policy.issue" | "workgroup.contribution.reminder.issue" | "workgroup.manage.read" | "workgroup.membership.manage" | "workgroup.payroll.issue" | "workgroup.read.self" | "workgroup.task.publish" | "workgroup.task.review" | "workgroup.task.submit.self";
+        CapabilityAction: "account.email.verify.self" | "account.retention.manage.read" | "account.retention.protection.purchase.self" | "account.retention.read.self" | "account.retention.update" | "account.totp.manage.self" | "announcement.comment.create.self" | "announcement.create" | "announcement.manage.read" | "announcement.publish" | "announcement.update" | "announcement.withdraw" | "authz.capability.read.self" | "authz.grant.read" | "authz.grant.revoke.approve.governance" | "authz.grant.revoke.approve.security" | "authz.grant.revoke.propose" | "category.create" | "category.manage.read" | "category.update" | "comment.delete.self" | "comment.report.create.self" | "comment.update.self" | "economy.attendance.claim.self" | "economy.attendance.policy.issue" | "economy.attendance.policy.read" | "economy.attendance.read.self" | "economy.contenttip.create.self" | "economy.contenttip.policy.issue" | "economy.contenttip.policy.read" | "economy.contenttip.read.self" | "economy.magicgame.play.self" | "economy.magicgame.read.self" | "economy.magicshop.purchase.self" | "economy.magicshop.read.self" | "economy.magicstore.manage.read" | "economy.magicstore.update" | "economy.medal.create" | "economy.medal.grant" | "economy.medal.manage.read" | "economy.medal.purchase.self" | "economy.medal.read.self" | "economy.medal.update" | "economy.medal.wear.self" | "economy.membergift.create.self" | "economy.membergift.policy.issue" | "economy.membergift.policy.read" | "economy.membergift.read.self" | "economy.namestyle.read" | "economy.read.self" | "economy.seedingreward.policy.issue" | "economy.seedingreward.policy.read" | "hnr.appeal.create.self" | "hnr.assessment.manage" | "hnr.policy.issue" | "hnr.policy.read" | "hnr.read.self" | "integration.apikey.manage.self" | "integration.apikey.read.self" | "invitation.issue.self" | "invitation.read.self" | "invitation.revoke.self" | "newcomer.assessment.assign" | "newcomer.assessment.exempt" | "newcomer.assessment.read" | "newcomer.assessment.read.self" | "newcomer.policy.issue" | "newcomer.policy.read" | "notification.archive.self" | "notification.feedback.create.self" | "notification.feedback.read" | "notification.read.state.write.self" | "notification.read.self" | "operations.email.test" | "operations.monitor.read" | "progression.contribution.policy.issue" | "progression.contribution.policy.read" | "promotion.manage.read" | "promotion.schedule" | "progression.level.policy.issue" | "progression.level.policy.read" | "ratio.appeal.create.self" | "ratio.assessment.manage" | "ratio.assessment.read.self" | "ratio.policy.issue" | "ratio.policy.read" | "rss.settings.manage.read" | "rss.settings.update" | "rss.subscription.manage.self" | "rss.subscription.read.self" | "session.read.self" | "session.revoke.self" | "site.display.manage.read" | "site.display.update" | "site.registration.manage.read" | "site.registration.update" | "social.board.create" | "social.board.manage.read" | "social.board.update" | "social.follow.write.self" | "social.media.create.self" | "social.poll.vote.self" | "social.post.comment.create.self" | "social.post.create.restricted.self" | "social.post.create.self" | "social.post.delete.self" | "social.post.like.self" | "social.post.manage.read" | "social.post.moderate" | "social.post.read" | "social.post.repost.self" | "social.post.update.self" | "social.redpacket.claim.self" | "social.report.read" | "social.report.resolve" | "staff.credential.enroll.self" | "staff.session.create.self" | "torrent.bookmark.read.self" | "torrent.bookmark.write.self" | "torrent.comment.create.self" | "torrent.content.change.review" | "torrent.content.change.submit.self" | "torrent.screenshot.change.review" | "torrent.screenshot.change.submit.self" | "torrent.upload.policy.issue" | "torrent.download" | "torrent.lifecycle.update" | "torrent.manage.read" | "torrent.metadata.update.self" | "torrent.promotion.purchase.self" | "torrent.purchase.create.self" | "torrent.purchase.manage.read" | "torrent.purchase.manage.refund" | "torrent.purchase.manage.update" | "torrent.purchase.read.self" | "torrent.report.create.self" | "torrent.report.review" | "torrent.reseed.request.self" | "torrent.review" | "torrent.review.vote" | "torrent.submission.read.self" | "torrent.submission.resubmit.self" | "torrent.submit" | "torrent.withdraw.request.self" | "torrent.withdraw.review" | "tracker.policy.issue" | "tracker.policy.read" | "tracker.seedbox.read.self" | "tracker.seedbox.registry.read" | "tracker.seedbox.report.create.self" | "tracker.seedbox.report.decide" | "traffic.read.self" | "user.account.adjust" | "user.account.appeal.create.restricted" | "user.account.appeal.decide" | "user.account.appeal.read" | "user.account.read" | "user.account.restrict" | "user.account.restriction.revoke" | "user.downloadrestriction.appeal.create.self" | "user.downloadrestriction.read.self" | "user.downloadrestriction.restrict" | "user.downloadrestriction.revoke" | "user.network.read" | "user.vip.manage" | "wiki.page.create" | "wiki.page.manage.read" | "wiki.page.read" | "wiki.page.read.member" | "wiki.page.restore" | "wiki.page.update" | "wiki.page.update.assigned" | "workgroup.application.create.self" | "workgroup.application.decide" | "workgroup.contribution.policy.issue" | "workgroup.contribution.reminder.issue" | "workgroup.manage.read" | "workgroup.membership.manage" | "workgroup.payroll.issue" | "workgroup.read.self" | "workgroup.task.publish" | "workgroup.task.review" | "workgroup.task.submit.self";
         CapabilityScope: {
             /** @enum {string} */
             type: "site" | "category";
@@ -5239,6 +5273,10 @@ export interface components {
             updated_at: string;
             contribution?: components["schemas"]["WorkgroupContributionProgress"];
             legacy_reviewer?: components["schemas"]["LegacyReviewerEvidence"];
+            /** @description 保种组成员当前在 Tracker 在线做种的种子数，按种子去重。 */
+            seeding_count?: number;
+            /** @description 保种组成员当前在线做种的种子总体积，单位为字节。 */
+            seeding_bytes?: string;
         };
         WorkgroupContributionProgress: {
             group_kind: components["schemas"]["WorkgroupKind"];
@@ -6359,6 +6397,13 @@ export interface components {
             feedback_id: string;
             /** Format: date-time */
             created_at: string;
+        };
+        SupportFeedbackPage: {
+            items: components["schemas"]["SupportFeedback"][];
+            /** Format: int64 */
+            total: number;
+            limit: number;
+            offset: number;
         };
         /** @enum {string} */
         CommentState: "visible" | "author_deleted" | "moderator_hidden";
@@ -8219,7 +8264,7 @@ export interface components {
             /** @enum {string} */
             transition: "granted" | "renewed" | "revoked";
             /** @enum {string} */
-            origin: "legacy_migration" | "system_backfill" | "staff" | "shop";
+            origin: "legacy_migration" | "system_backfill" | "staff" | "shop" | "scratch";
             reason_summary: string;
             enabled: boolean;
             /** Format: date-time */
@@ -8567,7 +8612,7 @@ export interface components {
             invite_bonus: components["schemas"]["UnsignedIntegerText"];
         };
         /** @enum {string} */
-        MedalAcquisitionMethod: "purchase" | "grant" | "sponsor" | "workgroup" | "developer";
+        MedalAcquisitionMethod: "purchase" | "grant" | "sponsor" | "workgroup" | "developer" | "scratch";
         MemberMedalHolding: {
             id: components["schemas"]["UnsignedIntegerText"];
             /** @enum {string} */
@@ -8744,6 +8789,24 @@ export interface components {
         };
         /** Format: int64 */
         MagicPrice: number;
+        /** @enum {string} */
+        ScratchRewardKind: "none" | "magic" | "makeup" | "id" | "vip" | "medal";
+        ScratchPrizeSettings: {
+            label: string;
+            /** Format: int64 */
+            payout: number;
+            /** Format: int64 */
+            weight: number;
+            kind?: components["schemas"]["ScratchRewardKind"];
+            days?: number;
+        };
+        ScratchGameSettings: {
+            enabled: boolean;
+            ticket_mode?: boolean;
+            price: components["schemas"]["MagicPrice"];
+            daily_limit: number;
+            prizes: components["schemas"]["ScratchPrizeSettings"][];
+        };
         LotteryTier: {
             label: string;
             winners: number;
@@ -8783,18 +8846,7 @@ export interface components {
                 maximum_holding: number;
             };
             games_enabled: boolean;
-            scratch: {
-                enabled: boolean;
-                price: components["schemas"]["MagicPrice"];
-                daily_limit: number;
-                prizes: {
-                    label: string;
-                    /** Format: int64 */
-                    payout: number;
-                    /** Format: int64 */
-                    weight: number;
-                }[];
-            };
+            scratch: components["schemas"]["ScratchGameSettings"];
             lottery: {
                 enabled: boolean;
                 ticket_price: components["schemas"]["MagicPrice"];
@@ -8893,6 +8945,18 @@ export interface components {
         MemberNameStyleList: {
             items: components["schemas"]["MemberNameStyle"][];
         };
+        ScratchPackOption: {
+            /** @enum {integer} */
+            quantity: 1 | 20 | 50;
+            gifted: number;
+        };
+        ScratchWinner: {
+            username: string;
+            prize_label: string;
+            reward_kind: components["schemas"]["ScratchRewardKind"];
+            /** Format: date-time */
+            drawn_at: string;
+        };
         ScratchCard: {
             /** Format: uuid */
             id: string;
@@ -8904,6 +8968,10 @@ export interface components {
             prize_label: string;
             /** Format: date-time */
             purchased_at: string;
+            reward_kind?: components["schemas"]["ScratchRewardKind"];
+            reward_days?: number;
+            /** Format: date-time */
+            reward_until?: string;
         };
         LotteryWinner: {
             draw_rank: number;
@@ -9003,6 +9071,12 @@ export interface components {
             scratch_used_today: number;
             /** Format: int64 */
             scratch_expected_return_bps: number;
+            scratch_stock: number;
+            scratch_stock_cap: number;
+            scratch_pack_options: components["schemas"]["ScratchPackOption"][];
+            scratch_total_spent: components["schemas"]["SignedIntegerText"];
+            scratch_next_pool?: components["schemas"]["ScratchGameSettings"];
+            scratch_winners: components["schemas"]["ScratchWinner"][];
             recent_scratch_cards: components["schemas"]["ScratchCard"][];
             current_round?: components["schemas"]["LotteryRound"];
             previous_round?: components["schemas"]["LotteryRound"];
@@ -9012,6 +9086,24 @@ export interface components {
         };
         ScratchCardReceipt: {
             card: components["schemas"]["ScratchCard"];
+            balance_after: components["schemas"]["SignedIntegerText"];
+            replayed: boolean;
+        };
+        BuyScratchPackRequest: {
+            /** @enum {integer} */
+            quantity: 1 | 20 | 50;
+            /** Format: int64 */
+            expected_version: number;
+        };
+        ScratchPackReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {integer} */
+            quantity: 1 | 20 | 50;
+            gifted: number;
+            stock: number;
+            /** Format: int64 */
+            cost: number;
             balance_after: components["schemas"]["SignedIntegerText"];
             replayed: boolean;
         };
@@ -9551,6 +9643,19 @@ export interface components {
         WorkgroupNotificationKind: "reseed" | "review" | "retention";
         /** @enum {string} */
         WorkgroupNotificationMetric: "trusted_torrents_published" | "torrent_review_votes" | "seeding_active_seconds";
+        SupportFeedback: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            sender_numeric_id: number;
+            sender_username: string;
+            title: string;
+            content: string;
+            /** @enum {string} */
+            status: "open" | "answered";
+            /** Format: date-time */
+            created_at: string;
+        };
         NewcomerPolicyInput: {
             enabled: boolean;
             /** Format: int64 */
@@ -13697,13 +13802,47 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 购票和派奖账本已提交；重放返回同一张卡。 */
+            /** @description 扣卡和派奖已提交，重放返回同一张卡。 */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ScratchCardReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    buyScratchPack: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuyScratchPackRequest"];
+            };
+        };
+        responses: {
+            /** @description 扣款、库存和购卡规则一同保存。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScratchPackReceipt"];
                 };
             };
             400: components["responses"]["ProblemResponse"];
@@ -15404,6 +15543,33 @@ export interface operations {
             401: components["responses"]["ProblemResponse"];
             403: components["responses"]["ProblemResponse"];
             429: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listStaffSupportFeedback: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按提交时间倒序排列的反馈。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportFeedbackPage"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
             default: components["responses"]["ProblemResponse"];
         };
     };

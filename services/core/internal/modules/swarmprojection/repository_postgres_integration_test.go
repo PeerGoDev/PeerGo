@@ -327,6 +327,84 @@ type swarmFixture struct {
 	infoHash  []byte
 }
 
+func TestIntegrationExpiresOnlyContinuouslyUnseededNewPublications(t *testing.T) {
+	databaseURL := strings.TrimSpace(os.Getenv("PEERGO_TEST_CORE_DATABASE_URL"))
+	if databaseURL == "" {
+		t.Skip("PEERGO_TEST_CORE_DATABASE_URL is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := platformpostgres.RequireCurrentMigration(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC().Truncate(time.Microsecond).Add(-49 * time.Hour)
+	neverSeeded := insertPublishedSwarmFixture(t, ctx, pool, "unseeded", now.Add(-time.Hour), 0, 0, 0)
+	seeded := insertPublishedSwarmFixture(t, ctx, pool, "seeded-once", now.Add(-time.Hour), 0, 0, 0)
+	repository, err := swarmprojection.NewPostgresRepository(pool, func() time.Time { return now }, 2*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch := time.Now().UnixNano()
+	apply := func(sequence int64, entries []trackerswarmv1.Entry) {
+		t.Helper()
+		chunk := newSnapshotChunk(t, mustUUIDV7(t), mustUUIDV7(t), "expiration-integration", epoch, sequence, now, 0, 1, entries)
+		result, err := repository.ApplySnapshot(ctx, encodeSnapshot(t, chunk), now)
+		if err != nil || !result.Applied {
+			t.Fatalf("apply snapshot %d = %+v, %v", sequence, result, err)
+		}
+	}
+
+	firstZero := now
+	apply(1, []trackerswarmv1.Entry{{InfoHashV1: hex.EncodeToString(seeded.infoHash), Seeders: 1}})
+	now = now.Add(time.Minute)
+	apply(2, []trackerswarmv1.Entry{})
+	assertZeroSince := func(expected time.Time) {
+		t.Helper()
+		var actual time.Time
+		if err := pool.QueryRow(ctx, `SELECT zero_since FROM torrents.unseeded_publications WHERE torrent_id=$1`, neverSeeded.torrentID).Scan(&actual); err != nil || !actual.Equal(expected) {
+			t.Fatalf("continuous zero since %v, want %v, query error %v", actual, expected, err)
+		}
+	}
+	assertZeroSince(firstZero)
+	now = now.Add(48 * time.Hour)
+	apply(3, []trackerswarmv1.Entry{})
+	assertZeroSince(now)
+	if count, err := repository.ExpireUnseededPublications(ctx); err != nil || count != 0 {
+		t.Fatalf("expiration across observation gap = %d, %v", count, err)
+	}
+
+	// Supply the start of a complete 48-hour window without replaying thousands of snapshots.
+	if _, err := pool.Exec(ctx, `UPDATE torrents.unseeded_publications SET zero_since=$2 WHERE torrent_id=$1`, neverSeeded.torrentID, now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := repository.ExpireUnseededPublications(ctx); err != nil || count != 1 {
+		t.Fatalf("expiration after 48 verified hours = %d, %v", count, err)
+	}
+	var state string
+	var expiredAt time.Time
+	var trackerEnabled bool
+	if err := pool.QueryRow(ctx, `
+SELECT torrent.state, evidence.expired_at, (outbox.payload_json::jsonb ->> 'enabled')::boolean
+FROM torrents.torrents AS torrent
+JOIN torrents.unseeded_publications AS evidence ON evidence.torrent_id=torrent.id
+JOIN tracker_control.outbox AS outbox ON outbox.aggregate_id=torrent.id AND outbox.aggregate_version=torrent.version
+WHERE torrent.id=$1`, neverSeeded.torrentID).Scan(&state, &expiredAt, &trackerEnabled); err != nil || state != "deleted" || !expiredAt.Equal(now) || trackerEnabled {
+		t.Fatalf("expiration evidence state=%s at=%v tracker=%v error=%v", state, expiredAt, trackerEnabled, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT state FROM torrents.torrents WHERE id=$1`, seeded.torrentID).Scan(&state); err != nil || state != "published" {
+		t.Fatalf("previously seeded torrent state=%s error=%v", state, err)
+	}
+	if count, err := repository.ExpireUnseededPublications(ctx); err != nil || count != 0 {
+		t.Fatalf("replayed expiration = %d, %v", count, err)
+	}
+}
+
 func insertPublishedSwarmFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, label string, now time.Time, seeders, leechers, completed int) swarmFixture {
 	t.Helper()
 	userID, credentialRef := uuid.New(), uuid.New()
