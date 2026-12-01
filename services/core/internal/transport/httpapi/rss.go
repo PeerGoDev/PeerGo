@@ -175,7 +175,7 @@ func (handler *Handler) GetRSSFeed(ctx context.Context, request generated.GetRSS
 	if request.Params.IfNoneMatch != nil && strings.TrimSpace(*request.Params.IfNoneMatch) == document.ETag {
 		return generated.GetRSSFeed304Response{Headers: generated.GetRSSFeed304ResponseHeaders{ETag: document.ETag, CacheControl: "private, no-cache", ReferrerPolicy: "no-referrer"}}, nil
 	}
-	return generated.GetRSSFeed200ApplicationrssXmlResponse{Body: bytes.NewReader(document.Data), Headers: generated.GetRSSFeed200ResponseHeaders{ETag: document.ETag, LastModified: document.LastModified.Format(http.TimeFormat), CacheControl: "private, no-cache", ReferrerPolicy: "no-referrer"}, ContentLength: int64(len(document.Data))}, nil
+	return generated.GetRSSFeed200ApplicationrssXmlCharsetUtf8Response{Body: bytes.NewReader(document.Data), Headers: generated.GetRSSFeed200ResponseHeaders{ETag: document.ETag, LastModified: document.LastModified.Format(http.TimeFormat), CacheControl: "private, no-cache", ReferrerPolicy: "no-referrer"}, ContentLength: int64(len(document.Data))}, nil
 }
 
 func (handler *Handler) DownloadTorrentFromRSS(ctx context.Context, request generated.DownloadTorrentFromRSSRequestObject) (generated.DownloadTorrentFromRSSResponseObject, error) {

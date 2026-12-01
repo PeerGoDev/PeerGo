@@ -143,6 +143,11 @@ func New(dependencies Dependencies, logger *slog.Logger) (http.Handler, error) {
 	}
 	router.Use(httpapi.EnforceSameOrigin(dependencies.AllowedOrigins))
 
+	// A retired feed URL must stay distinct from the private token endpoint.
+	router.Get("/rss/feed", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "旧版 RSS 链接已停用。请登录站点，在「RSS 订阅」（/account/rss）生成新版地址，再到订阅工具替换旧链接。", http.StatusGone)
+	})
+
 	// Liveness is intentionally outside the public API contract and never reads
 	// PostgreSQL or another service; readiness checks will be added with adapters.
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {

@@ -4641,6 +4641,21 @@ func assertSafeUserAdministrationJSON(t *testing.T, body string) {
 	}
 }
 
+func TestRetiredRSSFeedExplainsHowToReplaceTheLink(t *testing.T) {
+	t.Parallel()
+
+	passkey := strings.Repeat("a", 32)
+	request := httptest.NewRequest(http.MethodGet, "/rss/feed?passkey="+passkey+"&rows=50", nil)
+	response := httptest.NewRecorder()
+	testHandler(t).ServeHTTP(response, request)
+	if response.Code != http.StatusGone || response.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+		response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Referrer-Policy") != "no-referrer" ||
+		!strings.Contains(response.Body.String(), "旧版 RSS 链接已停用") || !strings.Contains(response.Body.String(), "/account/rss") ||
+		strings.Contains(response.Body.String(), passkey) {
+		t.Fatalf("retired RSS feed status=%d headers=%v body=%q", response.Code, response.Header(), response.Body.String())
+	}
+}
+
 func TestNotificationRoutesKeepPrivateReadAndCSRFBoundReadState(t *testing.T) {
 	t.Parallel()
 

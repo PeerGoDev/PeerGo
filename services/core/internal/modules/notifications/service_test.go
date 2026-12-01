@@ -381,9 +381,8 @@ func TestServiceRejectsNotificationWithMultipleTypedPayloads(t *testing.T) {
 				SenderNumericID: 42, SenderUsername: "member42",
 				SenderDisplayName: "四十二号成员", NetAmount: 10,
 			},
-			RatioAppeal: &RatioAppealNotification{
-				Status:   ratiowatch.AppealRejected,
-				Response: "这条多来源消息必须在服务边界被拒绝。",
+			TorrentReseed: &TorrentReseedNotification{
+				TorrentID: 42, TorrentTitle: "需要补种的资源",
 			},
 		}},
 		Total: 1, UnreadCount: 1,
@@ -394,6 +393,39 @@ func TestServiceRejectsNotificationWithMultipleTypedPayloads(t *testing.T) {
 	}
 	if _, err := service.List(context.Background(), "cookie", ListQuery{Limit: 20}); !errors.Is(err, ErrInvariant) {
 		t.Fatalf("List() error = %v, want ErrInvariant", err)
+	}
+}
+
+func TestServiceListsAllTorrentReseedNotificationKinds(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.November, 30, 12, 0, 0, 0, time.UTC)
+	kinds := []Kind{KindTorrentReseedRequested, KindTorrentReseedRestored, KindTorrentReseedRewarded}
+	items := []Notification{{
+		ID: uuid.New(), Kind: KindMemberGift, CreatedAt: now,
+		MemberGift: &MemberGiftNotification{SenderNumericID: 42, SenderUsername: "member42", SenderDisplayName: "四十二号成员", NetAmount: 10},
+	}}
+	for _, kind := range kinds {
+		items = append(items, Notification{
+			ID: uuid.New(), Kind: kind, CreatedAt: now,
+			TorrentReseed: &TorrentReseedNotification{TorrentID: 123, TorrentTitle: "需要补种的资源"},
+		})
+	}
+	repository := &notificationRepositoryFixture{page: Page{Items: items, Total: len(items), UnreadCount: len(items)}}
+	authenticator := &notificationAuthenticatorFixture{session: identity.WebSession{User: identity.User{ID: uuid.New()}}}
+	service, err := NewService(authenticator, &notificationAuthorizerFixture{}, repository, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.List(context.Background(), "cookie", ListQuery{Limit: 20})
+	if err != nil || len(page.Items) != len(items) {
+		t.Fatalf("List() page=%+v error=%v", page, err)
+	}
+	for index, kind := range kinds {
+		item := page.Items[index+1]
+		if item.Kind != kind || item.TorrentReseed == nil || item.TorrentReseed.TorrentID != 123 {
+			t.Fatalf("List() notification = %+v, want %s with torrent 123", item, kind)
+		}
 	}
 }
 

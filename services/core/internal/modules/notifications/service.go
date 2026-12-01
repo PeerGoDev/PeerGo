@@ -209,6 +209,10 @@ func validNotification(notification Notification) bool {
 		return validMemberGiftNotification(notification.MemberGift)
 	case KindContentTip:
 		return validContentTipNotification(notification.ContentTip)
+	case KindTorrentReseedRequested, KindTorrentReseedRestored, KindTorrentReseedRewarded:
+		payload := notification.TorrentReseed
+		return payload != nil && payload.TorrentID > 0 &&
+			utf8.ValidString(payload.TorrentTitle) && strings.TrimSpace(payload.TorrentTitle) != ""
 	default:
 		return false
 	}
@@ -224,6 +228,7 @@ func notificationPayloadCount(notification Notification) int {
 		notification.WorkgroupContribution != nil,
 		notification.MemberGift != nil,
 		notification.ContentTip != nil,
+		notification.TorrentReseed != nil,
 	} {
 		if present {
 			count++

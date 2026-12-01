@@ -176,7 +176,7 @@ RSSFeedPath:
           Cache-Control: { required: true, schema: { type: string, enum: [private, no-cache] } }
           Referrer-Policy: { required: true, schema: { type: string, enum: [no-referrer] } }
         content:
-          application/rss+xml:
+          "application/rss+xml; charset=utf-8":
             schema: { type: string }
       "304":
         description: 内容未变化；令牌仍已校验且请求仍计入限流。

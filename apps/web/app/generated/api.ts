@@ -16555,7 +16555,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/rss+xml": string;
+                    "application/rss+xml; charset=utf-8": string;
                 };
             };
             /** @description 内容未变化；令牌仍已校验且请求仍计入限流。 */

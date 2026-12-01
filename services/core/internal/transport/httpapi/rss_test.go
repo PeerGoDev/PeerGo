@@ -2,10 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"encoding/xml"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	generated "github.com/peergo/peergo/services/core/internal/generated/api"
 	"github.com/peergo/peergo/services/core/internal/modules/authz"
@@ -14,34 +17,65 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/torrents"
 )
 
-type rssErrorService struct{ downloadError error }
+type rssServiceFixture struct {
+	downloadError error
+	feedDocument  rss.FeedDocument
+}
 
-func (rssErrorService) List(context.Context, string) ([]rss.Subscription, error) {
+func (rssServiceFixture) List(context.Context, string) ([]rss.Subscription, error) {
 	return nil, nil
 }
-func (rssErrorService) Create(context.Context, string, string, rss.SubscriptionInput) (rss.IssuedSubscription, error) {
+func (rssServiceFixture) Create(context.Context, string, string, rss.SubscriptionInput) (rss.IssuedSubscription, error) {
 	return rss.IssuedSubscription{}, nil
 }
-func (rssErrorService) Update(context.Context, string, string, rss.UpdateSubscriptionInput) (rss.Subscription, error) {
+func (rssServiceFixture) Update(context.Context, string, string, rss.UpdateSubscriptionInput) (rss.Subscription, error) {
 	return rss.Subscription{}, nil
 }
-func (rssErrorService) Rotate(context.Context, string, string, rss.SubscriptionVersionInput) (rss.IssuedSubscription, error) {
+func (rssServiceFixture) Rotate(context.Context, string, string, rss.SubscriptionVersionInput) (rss.IssuedSubscription, error) {
 	return rss.IssuedSubscription{}, nil
 }
-func (rssErrorService) Revoke(context.Context, string, string, rss.SubscriptionVersionInput) error {
+func (rssServiceFixture) Revoke(context.Context, string, string, rss.SubscriptionVersionInput) error {
 	return nil
 }
-func (rssErrorService) Feed(context.Context, string) (rss.FeedDocument, error) {
-	return rss.FeedDocument{}, nil
+func (service rssServiceFixture) Feed(context.Context, string) (rss.FeedDocument, error) {
+	return service.feedDocument, nil
 }
-func (service rssErrorService) Download(context.Context, string, int64) (torrents.TorrentDownloadResult, error) {
+func (service rssServiceFixture) Download(context.Context, string, int64) (torrents.TorrentDownloadResult, error) {
 	return torrents.TorrentDownloadResult{}, service.downloadError
 }
-func (rssErrorService) Settings(context.Context, authz.StaffActor) (rss.Settings, error) {
+func (rssServiceFixture) Settings(context.Context, authz.StaffActor) (rss.Settings, error) {
 	return rss.Settings{}, nil
 }
-func (rssErrorService) UpdateSettings(context.Context, authz.StaffActor, rss.UpdateSettingsInput) (rss.Settings, error) {
+func (rssServiceFixture) UpdateSettings(context.Context, authz.StaffActor, rss.UpdateSettingsInput) (rss.Settings, error) {
 	return rss.Settings{}, nil
+}
+
+func TestGetRSSFeedDeclaresUTF8AndPreservesChineseText(t *testing.T) {
+	const title = "最新发布的电影"
+	document := rss.FeedDocument{
+		Data:         []byte(xml.Header + `<rss version="2.0"><channel><title>` + title + `</title></channel></rss>`),
+		ETag:         `"feed-revision"`,
+		LastModified: time.Date(2026, time.November, 30, 12, 0, 0, 0, time.UTC),
+	}
+	handler := &Handler{rss: rssServiceFixture{feedDocument: document}}
+	response, err := handler.GetRSSFeed(context.Background(), generated.GetRSSFeedRequestObject{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	if err := response.VisitGetRSSFeedResponse(recorder); err != nil {
+		t.Fatal(err)
+	}
+	mediaType, params, err := mime.ParseMediaType(recorder.Header().Get("Content-Type"))
+	if err != nil || recorder.Code != http.StatusOK || mediaType != "application/rss+xml" || params["charset"] != "utf-8" {
+		t.Fatalf("RSS response status=%d headers=%v", recorder.Code, recorder.Header())
+	}
+	var parsed struct {
+		Title string `xml:"channel>title"`
+	}
+	if err := xml.Unmarshal(recorder.Body.Bytes(), &parsed); err != nil || parsed.Title != title {
+		t.Fatalf("RSS title = %q, error = %v", parsed.Title, err)
+	}
 }
 
 func TestDownloadTorrentFromRSSMapsMemberFacingErrors(t *testing.T) {
@@ -56,7 +90,7 @@ func TestDownloadTorrentFromRSSMapsMemberFacingErrors(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			handler := &Handler{rss: rssErrorService{downloadError: test.err}}
+			handler := &Handler{rss: rssServiceFixture{downloadError: test.err}}
 			response, err := handler.DownloadTorrentFromRSS(context.Background(), generated.DownloadTorrentFromRSSRequestObject{RssToken: "token", TorrentId: 1234})
 			if err != nil {
 				t.Fatalf("DownloadTorrentFromRSS() error = %v", err)
