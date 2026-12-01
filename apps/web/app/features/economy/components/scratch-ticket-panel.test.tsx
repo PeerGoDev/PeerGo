@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vitest"
 
@@ -96,4 +96,27 @@ it("reveals a server result and stops automatic drawing without spending another
   )
   expect(draw).toHaveBeenCalledTimes(1)
   expect(buy).not.toHaveBeenCalled()
+})
+
+it("groups the prize preview with purchases and keeps the exact odds collapsed", async () => {
+  const user = userEvent.setup()
+  const data = overview(8)
+  data.settings.scratch.prizes.push(
+    { kind: "id", label: "纯色 ID 1 天", payout: 0, days: 1, weight: 50 },
+    { kind: "id", label: "纯色 ID 7 天", payout: 0, days: 7, weight: 15 }
+  )
+  data.settings.scratch.prizes[0].weight -= 65
+  render(<ScratchTicketPanel overview={data} csrfToken="csrf" />)
+
+  const drawArea = within(screen.getByRole("region", { name: "刮卡区" }))
+  const purchaseArea = within(
+    screen.getByRole("region", { name: "购买刮刮卡" })
+  )
+  expect(drawArea.getByRole("heading", { name: "最近战绩" })).toBeVisible()
+  expect(purchaseArea.getByText("1 / 7 天")).toBeVisible()
+  expect(purchaseArea.getByText("0.15%")).not.toBeVisible()
+
+  await user.click(purchaseArea.getByText("奖项概率与规则"))
+  expect(purchaseArea.getByText("0.15%")).toBeVisible()
+  expect(purchaseArea.getByText(/本次仍只消耗 1 张卡/)).toBeVisible()
 })
