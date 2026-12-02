@@ -1337,6 +1337,7 @@ MemberMedal:
       id,
       name,
       acquisition_method,
+      shop_visible,
       price,
       duration_days,
       upload_bonus_bps,
@@ -1353,6 +1354,9 @@ MemberMedal:
     image_large_path: { type: string, nullable: true, maxLength: 2048 }
     image_small_path: { type: string, nullable: true, maxLength: 2048 }
     acquisition_method: { $ref: "#/MedalAcquisitionMethod" }
+    shop_visible:
+      type: boolean
+      description: 根据后台展示开关与获取方式判定是否在勋章商店展示。
     price: { $ref: "#/UnsignedIntegerText" }
     duration_days: { type: integer, format: int64, minimum: 0, maximum: 36500 }
     upload_bonus_bps:

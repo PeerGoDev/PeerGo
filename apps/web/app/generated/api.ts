@@ -8667,6 +8667,8 @@ export interface components {
             image_large_path?: string | null;
             image_small_path?: string | null;
             acquisition_method: components["schemas"]["MedalAcquisitionMethod"];
+            /** @description 根据后台展示开关与获取方式判定是否在勋章商店展示。 */
+            shop_visible: boolean;
             price: components["schemas"]["UnsignedIntegerText"];
             /** Format: int64 */
             duration_days: number;

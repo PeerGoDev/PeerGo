@@ -45,7 +45,9 @@ SELECT COALESCE((SELECT balance FROM economy.magic_accounts WHERE user_id = $1),
 SELECT
     definition.id, definition.name, definition.description,
     definition.image_large_path, definition.image_small_path,
-    definition.acquisition_method, definition.price, definition.duration_days,
+    definition.acquisition_method,
+    (definition.display_on_page AND definition.acquisition_method IN ('purchase', 'grant', 'workgroup', 'scratch')) AS shop_visible,
+    definition.price, definition.duration_days,
     definition.upload_bonus_bps, definition.download_discount_bps,
     definition.magic_bonus_bps, definition.invite_bonus,
     definition.is_workgroup, definition.sale_begin_at, definition.sale_end_at,
@@ -81,7 +83,7 @@ ORDER BY definition.priority DESC, definition.id`, userID)
 			}
 		}
 		item.Purchasable, item.PurchaseUnavailableReason = purchaseAvailability(item, settings, activeHolding, now)
-		if item.AcquisitionMethod == AcquisitionPurchase {
+		if item.ShopVisible {
 			result.ShopCount++
 		}
 		result.Items = append(result.Items, item)
@@ -106,7 +108,7 @@ func scanMemberMedal(row rowScanner) (MemberMedal, error) {
 	var inventory, holdingID, holdingPriority, holdingVersion pgtype.Int8
 	if err := row.Scan(
 		&result.ID, &result.Name, &description, &largeImage, &smallImage,
-		&acquisition, &result.Price, &result.DurationDays, &result.UploadBonusBPS,
+		&acquisition, &result.ShopVisible, &result.Price, &result.DurationDays, &result.UploadBonusBPS,
 		&result.DownloadDiscountBPS, &result.MagicBonusBPS, &result.InviteBonus,
 		&result.IsWorkgroup, &saleBegin, &saleEnd, &inventory,
 		&holdingID, &state, &holdingPriority, &expiresAt, &acquiredAt, &holdingVersion,
@@ -140,6 +142,8 @@ func purchaseAvailability(item MemberMedal, settings Settings, activeHolding boo
 		reason = "勋章系统暂未开放"
 	case item.AcquisitionMethod != AcquisitionPurchase:
 		reason = "该勋章仅可由站点授予"
+	case !item.ShopVisible:
+		reason = "暂未上架"
 	case activeHolding:
 		reason = "已经拥有"
 	case item.SaleBeginAt != nil && item.SaleBeginAt.After(now):

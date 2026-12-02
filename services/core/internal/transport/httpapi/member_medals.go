@@ -151,6 +151,7 @@ func memberMedalDTO(value medals.MemberMedal) generated.MemberMedal {
 		Id: strconv.FormatInt(value.ID, 10), Name: value.Name, Description: value.Description,
 		ImageLargePath: value.ImageLargePath, ImageSmallPath: value.ImageSmallPath,
 		AcquisitionMethod: generated.MedalAcquisitionMethod(value.AcquisitionMethod),
+		ShopVisible:       value.ShopVisible,
 		Price:             strconv.FormatInt(value.Price, 10), DurationDays: value.DurationDays,
 		UploadBonusBps: value.UploadBonusBPS, DownloadDiscountBps: value.DownloadDiscountBPS,
 		MagicBonusBps: value.MagicBonusBPS, InviteBonus: strconv.FormatInt(value.InviteBonus, 10),

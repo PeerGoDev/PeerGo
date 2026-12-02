@@ -37,6 +37,7 @@ describe("MedalsPage", () => {
       screen.getByRole("button", { name: "工作组权益自动生效" })
     ).toBeDisabled()
     expect(screen.getByText("上传 +15%")).toBeVisible()
+    expect(screen.getByText("内部纪念章")).toBeVisible()
 
     await user.click(screen.getByText("勋章商店"))
 
@@ -45,7 +46,16 @@ describe("MedalsPage", () => {
     expect(screen.getByRole("button", { name: "购买" })).toBeEnabled()
     expect(screen.getByText("万里挑一")).toBeVisible()
     expect(screen.getByText("刮刮乐稀有奖品 · 永久收藏")).toBeVisible()
+    expect(screen.getByRole("img", { name: "转种组" })).toBeVisible()
+    expect(screen.getByText("取得对应工作组成员资格后自动获得")).toBeVisible()
+    expect(screen.getByRole("img", { name: "老站贡献者" })).toBeVisible()
+    expect(screen.getByText("由管理员颁发")).toBeVisible()
+    expect(screen.queryByText("内部纪念章")).not.toBeInTheDocument()
+    expect(screen.queryByText("上传 +15%")).not.toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "购买" })).toHaveLength(1)
+
+    await user.click(screen.getByText("我的勋章"))
+    expect(screen.getByText("内部纪念章")).toBeVisible()
   })
 })
 
@@ -87,15 +97,16 @@ const overview: MemberMedalOverview = {
     magic_bonus_bps: 1000,
     invite_bonus: "2",
   },
-  owned_count: "2",
+  owned_count: "3",
   wearing_count: "2",
-  shop_count: "1",
+  shop_count: "4",
   items: [
     {
       id: "1",
       name: "转种组",
       description: "转种工作组成员勋章",
       acquisition_method: "workgroup",
+      shop_visible: true,
       price: "0",
       duration_days: 0,
       upload_bonus_bps: 1500,
@@ -117,6 +128,7 @@ const overview: MemberMedalOverview = {
       id: "2",
       name: "老站贡献者",
       acquisition_method: "grant",
+      shop_visible: true,
       price: "0",
       duration_days: 0,
       upload_bonus_bps: 0,
@@ -138,6 +150,7 @@ const overview: MemberMedalOverview = {
       name: "周年纪念章",
       description: "限时开放购买",
       acquisition_method: "purchase",
+      shop_visible: true,
       price: "2500",
       duration_days: 365,
       upload_bonus_bps: 0,
@@ -152,6 +165,7 @@ const overview: MemberMedalOverview = {
       id: "4",
       name: "万里挑一",
       acquisition_method: "scratch",
+      shop_visible: true,
       price: "0",
       duration_days: 0,
       upload_bonus_bps: 0,
@@ -159,6 +173,27 @@ const overview: MemberMedalOverview = {
       magic_bonus_bps: 0,
       invite_bonus: "0",
       is_workgroup: false,
+      purchasable: false,
+    },
+    {
+      id: "5",
+      name: "内部纪念章",
+      acquisition_method: "grant",
+      shop_visible: false,
+      price: "0",
+      duration_days: 0,
+      upload_bonus_bps: 0,
+      download_discount_bps: 0,
+      magic_bonus_bps: 0,
+      invite_bonus: "0",
+      is_workgroup: false,
+      holding: {
+        id: "103",
+        state: "wearing",
+        priority: 0,
+        acquired_at: "2026-08-01T00:00:00Z",
+        version: 1,
+      },
       purchasable: false,
     },
   ],

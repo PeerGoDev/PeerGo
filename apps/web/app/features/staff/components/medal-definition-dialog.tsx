@@ -470,7 +470,7 @@ export function MedalDefinitionDialog({
                 <SwitchField
                   id="medal-display"
                   title="在勋章页面显示"
-                  description="关闭只隐藏入口，不会删除用户已持有的勋章。"
+                  description="开启后，购买型、颁发型、工作组和刮刮乐勋章会在商店展示。持有者始终可在「我的勋章」查看。"
                   checked={draft.displayOnPage}
                   onCheckedChange={(value) => update("displayOnPage", value)}
                 />

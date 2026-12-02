@@ -281,7 +281,7 @@ function MedalCenter({
           <MedalTab
             value="shop"
             label="勋章商店"
-            count={String(filteredMedals(overview.items, "shop").length)}
+            count={overview.shop_count}
             icon={ShoppingBagIcon}
           />
         </ToggleGroup>
@@ -429,10 +429,13 @@ function MedalCard({
   const isWearing =
     holdingActive && (medal.is_workgroup || medal.holding?.state === "wearing")
   const image = medal.image_large_path ?? medal.image_small_path
+  const displayOnly = shop && medal.acquisition_method !== "purchase"
 
   return (
     <Card
-      className={cn(isWearing && "border-primary/50 ring-1 ring-primary/15")}
+      className={cn(
+        !displayOnly && isWearing && "border-primary/50 ring-1 ring-primary/15"
+      )}
     >
       <CardHeader className="grid-cols-[4rem_1fr_auto] gap-x-4 gap-y-1 has-data-[slot=card-action]:grid-cols-[4rem_1fr_auto]">
         <div className="row-span-2 flex size-16 items-center justify-center overflow-hidden rounded-lg border bg-muted">
@@ -441,112 +444,118 @@ function MedalCard({
         <CardTitle className="col-start-2 row-start-1 min-w-0 break-words">
           {medal.name}
         </CardTitle>
-        <CardAction className="col-start-3 row-span-1">
-          <Badge
-            variant={
-              medal.acquisition_method === "purchase" ? "primary" : "secondary"
-            }
-          >
-            {acquisitionLabel(medal.acquisition_method)}
-          </Badge>
-        </CardAction>
+        {displayOnly ? null : (
+          <CardAction className="col-start-3 row-span-1">
+            <Badge
+              variant={
+                medal.acquisition_method === "purchase"
+                  ? "primary"
+                  : "secondary"
+              }
+            >
+              {acquisitionLabel(medal.acquisition_method)}
+            </Badge>
+          </CardAction>
+        )}
         <CardDescription className="col-span-2 col-start-2 row-start-2 line-clamp-3">
-          {medal.description || "暂无勋章说明。"}
+          {displayOnly
+            ? showcaseDescription[medal.acquisition_method]
+            : medal.description || "暂无勋章说明。"}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex min-h-5 flex-wrap gap-2">
-          <BenefitBadges medal={medal} />
-        </div>
-        {medal.holding?.expires_at ? (
-          <p className="text-xs text-muted-foreground">
-            有效期至 {formatCompactDateTime(medal.holding.expires_at)}
-          </p>
-        ) : null}
-        {shop && medal.acquisition_method === "purchase" ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium tabular-nums">
-              {formatInteger(medal.price)} 魔力值
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                {medal.duration_days === 0
-                  ? "永久"
-                  : `${medal.duration_days} 天`}
-              </span>
-            </p>
-            {medal.inventory ? (
-              <span className="text-xs text-muted-foreground">
-                库存 {medal.inventory}
-              </span>
+      {displayOnly ? null : (
+        <>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex min-h-5 flex-wrap gap-2">
+              <BenefitBadges medal={medal} />
+            </div>
+            {medal.holding?.expires_at ? (
+              <p className="text-xs text-muted-foreground">
+                有效期至 {formatCompactDateTime(medal.holding.expires_at)}
+              </p>
             ) : null}
-          </div>
-        ) : null}
-      </CardContent>
-      <CardFooter className="gap-2">
-        {shop && medal.acquisition_method === "scratch" ? (
-          <p className="text-sm text-muted-foreground">
-            刮刮乐稀有奖品 · 永久收藏
-          </p>
-        ) : shop ? (
-          <Button
-            className="flex-1"
-            disabled={!medal.purchasable || busy}
-            onClick={onPurchase}
-          >
-            {busy ? (
-              <Spinner data-icon="inline-start" />
+            {shop ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium tabular-nums">
+                  {formatInteger(medal.price)} 魔力值
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    {medal.duration_days === 0
+                      ? "永久"
+                      : `${medal.duration_days} 天`}
+                  </span>
+                </p>
+                {medal.inventory ? (
+                  <span className="text-xs text-muted-foreground">
+                    库存 {medal.inventory}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </CardContent>
+          <CardFooter className="gap-2">
+            {shop ? (
+              <Button
+                className="flex-1"
+                disabled={!medal.purchasable || busy}
+                onClick={onPurchase}
+              >
+                {busy ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <ShoppingBagIcon data-icon="inline-start" />
+                )}
+                {medal.purchasable
+                  ? "购买"
+                  : medal.purchase_unavailable_reason || "暂不可购买"}
+              </Button>
+            ) : medal.is_workgroup ? (
+              <Button variant="outline" className="flex-1" disabled>
+                工作组权益自动生效
+              </Button>
             ) : (
-              <ShoppingBagIcon data-icon="inline-start" />
-            )}
-            {medal.purchasable
-              ? "购买"
-              : medal.purchase_unavailable_reason || "暂不可购买"}
-          </Button>
-        ) : medal.is_workgroup ? (
-          <Button variant="outline" className="flex-1" disabled>
-            工作组权益自动生效
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant={
-                medal.holding?.state === "wearing" ? "outline" : "default"
-              }
-              className="flex-1"
-              disabled={!holdingActive || busy}
-              onClick={() => onWearing(medal.holding?.state !== "wearing")}
-            >
-              {busy ? <Spinner data-icon="inline-start" /> : null}
-              {!holdingActive
-                ? "已过期"
-                : medal.holding?.state === "wearing"
-                  ? "取下"
-                  : "佩戴"}
-            </Button>
-            {medal.holding?.state === "wearing" ? (
               <>
                 <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="上移勋章"
-                  disabled={firstWearing || busy}
-                  onClick={() => onPriority("up")}
+                  variant={
+                    medal.holding?.state === "wearing" ? "outline" : "default"
+                  }
+                  className="flex-1"
+                  disabled={!holdingActive || busy}
+                  onClick={() => onWearing(medal.holding?.state !== "wearing")}
                 >
-                  <ChevronUpIcon />
+                  {busy ? <Spinner data-icon="inline-start" /> : null}
+                  {!holdingActive
+                    ? "已过期"
+                    : medal.holding?.state === "wearing"
+                      ? "取下"
+                      : "佩戴"}
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="下移勋章"
-                  disabled={lastWearing || busy}
-                  onClick={() => onPriority("down")}
-                >
-                  <ChevronDownIcon />
-                </Button>
+                {medal.holding?.state === "wearing" ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="上移勋章"
+                      disabled={firstWearing || busy}
+                      onClick={() => onPriority("up")}
+                    >
+                      <ChevronUpIcon />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="下移勋章"
+                      disabled={lastWearing || busy}
+                      onClick={() => onPriority("down")}
+                    >
+                      <ChevronDownIcon />
+                    </Button>
+                  </>
+                ) : null}
               </>
-            ) : null}
-          </>
-        )}
-      </CardFooter>
+            )}
+          </CardFooter>
+        </>
+      )}
     </Card>
   )
 }
@@ -583,11 +592,7 @@ function Cap({ label, value }: { label: string; value: string }) {
 
 function filteredMedals(items: MemberMedal[], filter: MedalFilter) {
   if (filter === "shop") {
-    return items.filter(
-      (item) =>
-        item.acquisition_method === "purchase" ||
-        item.acquisition_method === "scratch"
-    )
+    return items.filter((item) => item.shop_visible)
   }
   if (filter === "wearing") {
     return items
@@ -602,6 +607,14 @@ function filteredMedals(items: MemberMedal[], filter: MedalFilter) {
       )
   }
   return items.filter((item) => item.holding)
+}
+
+const showcaseDescription: Partial<
+  Record<MemberMedal["acquisition_method"], string>
+> = {
+  grant: "由管理员颁发",
+  workgroup: "取得对应工作组成员资格后自动获得",
+  scratch: "刮刮乐稀有奖品 · 永久收藏",
 }
 
 function isHoldingActive(medal: MemberMedal) {

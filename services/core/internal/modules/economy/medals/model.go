@@ -195,6 +195,7 @@ type MemberMedal struct {
 	ImageLargePath            *string
 	ImageSmallPath            *string
 	AcquisitionMethod         AcquisitionMethod
+	ShopVisible               bool
 	Price                     int64
 	DurationDays              int64
 	UploadBonusBPS            int64

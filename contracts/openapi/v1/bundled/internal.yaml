@@ -24265,6 +24265,7 @@ components:
         - id
         - name
         - acquisition_method
+        - shop_visible
         - price
         - duration_days
         - upload_bonus_bps
@@ -24294,6 +24295,9 @@ components:
           maxLength: 2048
         acquisition_method:
           $ref: '#/components/schemas/MedalAcquisitionMethod'
+        shop_visible:
+          type: boolean
+          description: 根据后台展示开关与获取方式判定是否在勋章商店展示。
         price:
           $ref: '#/components/schemas/UnsignedIntegerText'
         duration_days:

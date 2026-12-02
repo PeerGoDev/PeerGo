@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 
+import { medalKeys } from "~/features/economy/api/medals.queries"
 import type { components } from "~/generated/api"
 import { apiClient } from "~/shared/api/client"
 import { ApiProblemError } from "~/shared/api/problem"
@@ -62,9 +63,12 @@ export function useCreateMedalDefinition() {
       return data
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: medalAdministrationKeys.all,
-      })
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: medalAdministrationKeys.all,
+        }),
+        queryClient.invalidateQueries({ queryKey: medalKeys.all }),
+      ])
     },
   })
 }
@@ -147,9 +151,12 @@ export function useUpdateMedalDefinition() {
       return data
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: medalAdministrationKeys.all,
-      })
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: medalAdministrationKeys.all,
+        }),
+        queryClient.invalidateQueries({ queryKey: medalKeys.all }),
+      ])
     },
   })
 }
