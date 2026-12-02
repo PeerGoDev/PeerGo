@@ -334,6 +334,33 @@ OpenTorrentReseedRequest:
     reseed_reward:
       $ref: "../schemas/economy.yaml#/ReseedRewardOffer"
 
+ZeroSeedTorrent:
+  type: object
+  additionalProperties: false
+  required: [torrent_id, title, category, size_bytes, uploader, seeders, leechers, zero_since, observed_at]
+  properties:
+    torrent_id: { type: integer, format: int64, minimum: 1 }
+    title: { type: string }
+    category: { type: string }
+    size_bytes: { $ref: "./economy.yaml#/UnsignedIntegerText" }
+    uploader: { type: string }
+    seeders: { type: integer, minimum: 0, maximum: 0 }
+    leechers: { type: integer, minimum: 0 }
+    zero_since: { type: string, format: date-time }
+    observed_at: { type: string, format: date-time }
+
+ZeroSeedTorrentPage:
+  type: object
+  additionalProperties: false
+  required: [items, total, limit, offset]
+  properties:
+    items:
+      type: array
+      items: { $ref: '#/ZeroSeedTorrent' }
+    total: { type: integer, minimum: 0 }
+    limit: { type: integer, minimum: 1, maximum: 100 }
+    offset: { type: integer, minimum: 0, maximum: 1000000 }
+
 OpenTorrentReseedRequestPage:
   type: object
   additionalProperties: false

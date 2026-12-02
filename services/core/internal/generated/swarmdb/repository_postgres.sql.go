@@ -68,20 +68,29 @@ INSERT INTO catalog.torrent_swarm_stats (
     seeders,
     leechers,
     completed,
-    observed_at
+    observed_at,
+    zero_seed_since
 )
 SELECT
     public_torrent.id,
     coalesce(entry.seeders, 0)::integer,
     coalesce(entry.leechers, 0)::integer,
     coalesce(completion.completed, current_stats.completed, 0)::integer,
-    $1::timestamptz
+    $1::timestamptz,
+    CASE WHEN coalesce(entry.seeders, 0) = 0 THEN
+        CASE WHEN $2::boolean
+              AND current_stats.seeders = 0
+              AND current_stats.observed_at = $3::timestamptz
+              AND aggregate.state_changed_at <= current_stats.observed_at
+          THEN greatest(aggregate.state_changed_at, coalesce(current_stats.zero_seed_since, current_stats.observed_at))
+          ELSE $1::timestamptz END
+    END
 FROM catalog.torrents AS public_torrent
 LEFT JOIN torrents.torrents AS aggregate
   ON aggregate.id = public_torrent.id
  AND aggregate.state = 'published'
 LEFT JOIN catalog.swarm_snapshot_entries AS entry
-  ON entry.snapshot_id = $2::uuid
+  ON entry.snapshot_id = $4::uuid
  AND entry.info_hash_v1 = aggregate.info_hash_v1
 LEFT JOIN catalog.torrent_completion_stats AS completion
   ON completion.torrent_id = public_torrent.id
@@ -92,19 +101,27 @@ ON CONFLICT (torrent_id) DO UPDATE SET
     seeders = EXCLUDED.seeders,
     leechers = EXCLUDED.leechers,
     completed = EXCLUDED.completed,
-    observed_at = EXCLUDED.observed_at
+    observed_at = EXCLUDED.observed_at,
+    zero_seed_since = EXCLUDED.zero_seed_since
 `
 
 type ApplyCompleteSwarmSnapshotParams struct {
-	ObservedAt pgtype.Timestamptz
-	SnapshotID uuid.UUID
+	ObservedAt         pgtype.Timestamptz
+	Continuous         bool
+	PreviousObservedAt pgtype.Timestamptz
+	SnapshotID         uuid.UUID
 }
 
 // A catalog-only legacy/demo row has no authoritative info hash mapping. Leave
 // its existing fixture/import state untouched rather than falsely refreshing
 // it to zero; migration must first create the published aggregate mapping.
 func (q *Queries) ApplyCompleteSwarmSnapshot(ctx context.Context, arg ApplyCompleteSwarmSnapshotParams) error {
-	_, err := q.db.Exec(ctx, applyCompleteSwarmSnapshot, arg.ObservedAt, arg.SnapshotID)
+	_, err := q.db.Exec(ctx, applyCompleteSwarmSnapshot,
+		arg.ObservedAt,
+		arg.Continuous,
+		arg.PreviousObservedAt,
+		arg.SnapshotID,
+	)
 	return err
 }
 

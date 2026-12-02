@@ -928,6 +928,34 @@ LEFT JOIN selected ON true
 LEFT JOIN economy.current_reseed_reward_offer AS reward ON selected.torrent_id IS NOT NULL
 ORDER BY selected.requester_count DESC, selected.opened_at, selected.torrent_id;
 
+-- name: ListZeroSeedTorrents :many
+WITH eligible AS MATERIALIZED (
+    SELECT torrent.id, torrent.name AS title, category.name AS category, torrent.size_bytes,
+           CASE WHEN aggregate.anonymous THEN '匿名' ELSE uploader.display_name END AS uploader,
+           swarm.leechers, swarm.observed_at,
+           greatest(aggregate.state_changed_at, coalesce(swarm.zero_seed_since, swarm.observed_at))::timestamptz AS zero_since
+    FROM catalog.torrent_swarm_stats swarm
+    JOIN catalog.torrents torrent ON torrent.id=swarm.torrent_id
+    JOIN torrents.torrents aggregate ON aggregate.id=torrent.id AND aggregate.state='published'
+    JOIN catalog.categories category ON category.id=torrent.category_id AND category.enabled
+    JOIN identity.users uploader ON uploader.id=aggregate.uploader_id
+    WHERE swarm.seeders=0 AND swarm.observed_at >= sqlc.arg(fresh_after)::timestamptz
+      AND swarm.observed_at >= aggregate.state_changed_at
+      AND (NOT sqlc.arg(exclude_nsfw)::boolean OR NOT category.nsfw)
+), selected AS (
+    SELECT * FROM eligible
+    ORDER BY CASE WHEN sqlc.arg(size_first)::boolean THEN size_bytes END DESC, zero_since, id
+    LIMIT sqlc.arg(page_limit)::integer OFFSET sqlc.arg(page_offset)::integer
+)
+SELECT coalesce(selected.id,0)::bigint AS torrent_id,
+       coalesce(selected.title,'')::text AS title, coalesce(selected.category,'')::text AS category,
+       coalesce(selected.size_bytes,0)::bigint AS size_bytes, coalesce(selected.uploader,'')::text AS uploader,
+       coalesce(selected.leechers,0)::integer AS leechers, selected.observed_at, selected.zero_since,
+       totals.total
+FROM (SELECT count(*)::bigint AS total FROM eligible) totals
+LEFT JOIN selected ON true
+ORDER BY CASE WHEN sqlc.arg(size_first)::boolean THEN selected.size_bytes END DESC, selected.zero_since, selected.id;
+
 -- name: GetPublishedTorrentSwarm :one
 SELECT
     torrent.id,

@@ -68,6 +68,7 @@ type Querier interface {
 	ListPublishedTorrents(ctx context.Context, arg ListPublishedTorrentsParams) ([]ListPublishedTorrentsRow, error)
 	ListTorrentBookmarkStatuses(ctx context.Context, arg ListTorrentBookmarkStatusesParams) ([]int64, error)
 	ListTorrentBookmarks(ctx context.Context, arg ListTorrentBookmarksParams) ([]ListTorrentBookmarksRow, error)
+	ListZeroSeedTorrents(ctx context.Context, arg ListZeroSeedTorrentsParams) ([]ListZeroSeedTorrentsRow, error)
 	PublishAnnouncementDraftNow(ctx context.Context, arg PublishAnnouncementDraftNowParams) (int64, error)
 	PutTorrentBookmark(ctx context.Context, arg PutTorrentBookmarkParams) (pgtype.Timestamptz, error)
 	ScheduleAnnouncementDraft(ctx context.Context, arg ScheduleAnnouncementDraftParams) (int64, error)

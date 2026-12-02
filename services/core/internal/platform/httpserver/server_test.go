@@ -503,6 +503,10 @@ func (unavailableWorkgroupService) ChangeMyRetentionChoice(context.Context, stri
 	return identity.ErrSessionNotFound
 }
 
+func (unavailableWorkgroupService) ImportMyRetentionChoices(context.Context, string, string) (workgroups.RetentionImportResult, error) {
+	return workgroups.RetentionImportResult{}, identity.ErrSessionNotFound
+}
+
 func (unavailableWorkgroupService) StaffRetentionTargets(context.Context, authz.StaffActor, int, int) ([]workgroups.RetentionTarget, error) {
 	return nil, identity.ErrStaffSessionNotFound
 }
@@ -3002,7 +3006,7 @@ func TestGuestsCannotReadMemberContentEvenWithAnInvalidCookie(t *testing.T) {
 	t.Parallel()
 	handler := testHandlerWithIdentity(t, unavailableIdentityService{})
 	for _, path := range []string{
-		"/api/v1/torrents", "/api/v1/torrents/reseed-requests", "/api/v1/torrents/42", "/api/v1/torrents/42/content",
+		"/api/v1/torrents", "/api/v1/torrents/reseed-requests", "/api/v1/torrents/reseed-zero", "/api/v1/torrents/42", "/api/v1/torrents/42/content",
 		"/api/v1/torrents/42/related", "/api/v1/torrents/42/swarm", "/api/v1/torrents/42/files",
 		"/api/v1/torrents/42/cover", "/api/v1/torrents/42/screenshots/0?play=true", "/api/v1/torrents/42/comments",
 		"/api/v1/categories", "/api/v1/categories/movies/facets",

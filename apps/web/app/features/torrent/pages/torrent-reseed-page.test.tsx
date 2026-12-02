@@ -27,6 +27,56 @@ describe("TorrentReseedPage", () => {
     localStorage.removeItem("peergo-hide-nsfw")
   })
 
+  it("opens the zero-seed list first and requests the selected sort order", async () => {
+    const user = userEvent.setup()
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(sessionKeys.current(), session)
+    const sorts: Array<string | null> = []
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url)
+      if (url.pathname !== "/api/v1/torrents/reseed-zero")
+        return Response.json(session)
+      const sort = url.searchParams.get("sort")
+      sorts.push(sort)
+      return Response.json({
+        limit: 20,
+        offset: 0,
+        total: 1,
+        items: [
+          {
+            torrent_id: 42,
+            title: sort === "oldest" ? "较早断种" : "大体积种子",
+            category: "电影",
+            uploader: "匿名",
+            size_bytes: "2147483648",
+            seeders: 0,
+            leechers: 3,
+            zero_since: "2026-12-01T00:00:00Z",
+            observed_at: "2026-12-02T01:00:00Z",
+          },
+        ],
+      })
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/torrents/reseed"]}>
+          <TorrentReseedPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    expect(await screen.findByText("较早断种")).toBeVisible()
+    expect(screen.getByRole("table")).toHaveTextContent("1 天 1 小时")
+    expect(screen.getByRole("table")).toHaveTextContent("匿名")
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "排序" }),
+      "largest"
+    )
+    expect(await screen.findByText("大体积种子")).toBeVisible()
+    expect(sorts).toEqual(["oldest", "largest"])
+  })
+
   it("shows demand and estimated rewards, pages the list, and shares the confirmed NSFW filter", async () => {
     const user = userEvent.setup()
     const queryClient = new QueryClient()
@@ -72,7 +122,7 @@ describe("TorrentReseedPage", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/torrents/reseed"]}>
+        <MemoryRouter initialEntries={["/torrents/reseed?view=requests"]}>
           <TorrentReseedPage />
         </MemoryRouter>
       </QueryClientProvider>

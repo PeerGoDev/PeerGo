@@ -1451,6 +1451,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/workgroups/retention/choices/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量认领本人正在做种且有剩余名额的种子 */
+        post: operations["importMyRetentionChoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/workgroups/retention/progress": {
         parameters: {
             query?: never;
@@ -1933,6 +1950,23 @@ export interface paths {
         };
         /** 读取仍在等待补种的已发布种子 */
         get: operations["listOpenTorrentReseedRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/torrents/reseed-zero": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询 Tracker 当前观测到无人做种的已发布种子 */
+        get: operations["listZeroSeedTorrents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9213,6 +9247,18 @@ export interface components {
              */
             selection_id?: number;
         };
+        RetentionImportFullSeed: {
+            /** Format: int64 */
+            torrent_id: number;
+            title: string;
+        };
+        RetentionImportResult: {
+            claimed: number;
+            already_claimed: number;
+            outside_policy: number;
+            tracker_truncated: boolean;
+            at_capacity: components["schemas"]["RetentionImportFullSeed"][];
+        };
         WorkgroupMonth: string;
         RetentionItem: {
             /** Format: int64 */
@@ -9618,6 +9664,26 @@ export interface components {
         };
         OpenTorrentReseedRequestPage: {
             items: components["schemas"]["OpenTorrentReseedRequest"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        ZeroSeedTorrent: {
+            /** Format: int64 */
+            torrent_id: number;
+            title: string;
+            category: string;
+            size_bytes: components["schemas"]["UnsignedIntegerText"];
+            uploader: string;
+            seeders: number;
+            leechers: number;
+            /** Format: date-time */
+            zero_since: string;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        ZeroSeedTorrentPage: {
+            items: components["schemas"]["ZeroSeedTorrent"][];
             total: number;
             limit: number;
             offset: number;
@@ -14121,6 +14187,34 @@ export interface operations {
             default: components["responses"]["ProblemResponse"];
         };
     };
+    importMyRetentionChoices: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已认领数量、跳过原因及名额已满的种子。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionImportResult"];
+                };
+            };
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            503: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
     getMyRetentionProgress: {
         parameters: {
             query?: {
@@ -15208,6 +15302,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenTorrentReseedRequestPage"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listZeroSeedTorrents: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                exclude_nsfw?: boolean;
+                sort?: "oldest" | "largest";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最新完整观测中的零做种种子。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZeroSeedTorrentPage"];
                 };
             };
             400: components["responses"]["ProblemResponse"];

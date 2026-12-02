@@ -43,6 +43,9 @@ describe("MedalsPage", () => {
     expect(screen.getByText("周年纪念章")).toBeVisible()
     expect(screen.getByText("2,500 魔力值")).toBeVisible()
     expect(screen.getByRole("button", { name: "购买" })).toBeEnabled()
+    expect(screen.getByText("万里挑一")).toBeVisible()
+    expect(screen.getByText("刮刮乐稀有奖品 · 永久收藏")).toBeVisible()
+    expect(screen.getAllByRole("button", { name: "购买" })).toHaveLength(1)
   })
 })
 
@@ -144,6 +147,19 @@ const overview: MemberMedalOverview = {
       is_workgroup: false,
       inventory: "50",
       purchasable: true,
+    },
+    {
+      id: "4",
+      name: "万里挑一",
+      acquisition_method: "scratch",
+      price: "0",
+      duration_days: 0,
+      upload_bonus_bps: 0,
+      download_discount_bps: 0,
+      magic_bonus_bps: 0,
+      invite_bonus: "0",
+      is_workgroup: false,
+      purchasable: false,
     },
   ],
 }

@@ -115,14 +115,23 @@ INSERT INTO catalog.torrent_swarm_stats (
     seeders,
     leechers,
     completed,
-    observed_at
+    observed_at,
+    zero_seed_since
 )
 SELECT
     public_torrent.id,
     coalesce(entry.seeders, 0)::integer,
     coalesce(entry.leechers, 0)::integer,
     coalesce(completion.completed, current_stats.completed, 0)::integer,
-    sqlc.arg(observed_at)::timestamptz
+    sqlc.arg(observed_at)::timestamptz,
+    CASE WHEN coalesce(entry.seeders, 0) = 0 THEN
+        CASE WHEN sqlc.arg(continuous)::boolean
+              AND current_stats.seeders = 0
+              AND current_stats.observed_at = sqlc.narg(previous_observed_at)::timestamptz
+              AND aggregate.state_changed_at <= current_stats.observed_at
+          THEN greatest(aggregate.state_changed_at, coalesce(current_stats.zero_seed_since, current_stats.observed_at))
+          ELSE sqlc.arg(observed_at)::timestamptz END
+    END
 FROM catalog.torrents AS public_torrent
 LEFT JOIN torrents.torrents AS aggregate
   ON aggregate.id = public_torrent.id
@@ -142,7 +151,8 @@ ON CONFLICT (torrent_id) DO UPDATE SET
     seeders = EXCLUDED.seeders,
     leechers = EXCLUDED.leechers,
     completed = EXCLUDED.completed,
-    observed_at = EXCLUDED.observed_at;
+    observed_at = EXCLUDED.observed_at,
+    zero_seed_since = EXCLUDED.zero_seed_since;
 
 -- name: ResolveTorrentReseedRequests :exec
 WITH closed_rounds AS (

@@ -242,6 +242,71 @@ WHERE singleton`).Scan(&completionSequenceBefore); err != nil {
 	}
 }
 
+func TestIntegrationZeroSeedDirectoryResetsAfterGapsAndRecovery(t *testing.T) {
+	databaseURL := strings.TrimSpace(os.Getenv("PEERGO_TEST_CORE_DATABASE_URL"))
+	if databaseURL == "" {
+		t.Skip("PEERGO_TEST_CORE_DATABASE_URL is required")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := platformpostgres.RequireCurrentMigration(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	fixture := insertPublishedSwarmFixture(t, ctx, pool, "zero-directory", now.Add(-5*time.Minute), 1, 0, 0)
+	repository, err := swarmprojection.NewPostgresRepository(pool, func() time.Time { return now }, 2*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := catalog.NewService(catalog.NewPostgresRepository(pool), func() time.Time { return now })
+	source := "integration-" + uuid.NewString()[:8]
+	epoch := time.Now().UnixNano()
+	find := func() *catalog.ZeroSeedTorrent {
+		t.Helper()
+		page, err := directory.ListZeroSeedTorrents(ctx, nil, nil, true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, seed := range page.Items {
+			if seed.TorrentID == fixture.torrentID {
+				return &seed
+			}
+		}
+		return nil
+	}
+	apply := func(sequence int64, observedAt time.Time, entries []trackerswarmv1.Entry) {
+		t.Helper()
+		chunk := newSnapshotChunk(t, mustUUIDV7(t), mustUUIDV7(t), source, epoch, sequence, observedAt, 0, 1, entries)
+		result, err := repository.ApplySnapshot(ctx, encodeSnapshot(t, chunk), now)
+		if err != nil || !result.Applied {
+			t.Fatalf("apply zero-seed directory snapshot %d: %+v, %v", sequence, result, err)
+		}
+	}
+
+	firstZero := now.Add(-4 * time.Minute)
+	emptySwarm := []trackerswarmv1.Entry{}
+	apply(1, firstZero, emptySwarm)
+	apply(2, firstZero.Add(time.Minute), emptySwarm)
+	if seed := find(); seed == nil || !seed.ZeroSince.Equal(firstZero) {
+		t.Fatalf("continuous zero-seed observation = %+v, want %v", seed, firstZero)
+	}
+	afterGap := now.Add(-2 * time.Minute)
+	apply(4, afterGap, emptySwarm)
+	if seed := find(); seed == nil || !seed.ZeroSince.Equal(afterGap) {
+		t.Fatalf("after projection gap = %+v, want %v", seed, afterGap)
+	}
+	apply(5, now.Add(-time.Minute), []trackerswarmv1.Entry{{InfoHashV1: hex.EncodeToString(fixture.infoHash), Seeders: 1}})
+	if seed := find(); seed != nil {
+		t.Fatalf("recovered torrent still in directory: %+v", seed)
+	}
+}
+
 func newReseedTestRepository(t *testing.T, pool *pgxpool.Pool) *torrents.PostgresTorrentMaintenanceRepository {
 	t.Helper()
 	builder, err := audit.NewTorrentLifecycleEventBuilder(audit.RecorderConfig{

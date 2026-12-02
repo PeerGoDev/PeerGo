@@ -55,6 +55,25 @@ func (h *Handler) ChangeMyRetentionChoice(ctx context.Context, request generated
 	return generated.ChangeMyRetentionChoice204Response{}, nil
 }
 
+func (h *Handler) ImportMyRetentionChoices(ctx context.Context, request generated.ImportMyRetentionChoicesRequestObject) (generated.ImportMyRetentionChoicesResponseObject, error) {
+	result, err := h.workgroups.ImportMyRetentionChoices(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken))
+	if err != nil {
+		problem := workgroupMonthlyProblem(ctx, err)
+		if problem == nil {
+			return nil, err
+		}
+		return generated.ImportMyRetentionChoicesdefaultApplicationProblemPlusJSONResponse{Body: *problem, StatusCode: problem.Status}, nil
+	}
+	response := generated.ImportMyRetentionChoices200JSONResponse{
+		Claimed: result.Claimed, AlreadyClaimed: result.AlreadyClaimed, OutsidePolicy: result.OutsidePolicy,
+		TrackerTruncated: result.TrackerTruncated, AtCapacity: make([]generated.RetentionImportFullSeed, 0, len(result.AtCapacity)),
+	}
+	for _, seed := range result.AtCapacity {
+		response.AtCapacity = append(response.AtCapacity, generated.RetentionImportFullSeed{TorrentId: seed.TorrentID, Title: seed.Title})
+	}
+	return response, nil
+}
+
 func (h *Handler) ListMyRetentionTargets(ctx context.Context, request generated.ListMyRetentionTargetsRequestObject) (generated.ListMyRetentionTargetsResponseObject, error) {
 
 	items, err := h.workgroups.MyRetentionTargets(ctx, sessionTokenFromContext(ctx), workgroupMonthlyPageLimit(request.Params.Limit), workgroupMonthlyPageOffset(request.Params.Offset))
@@ -330,6 +349,8 @@ func workgroupMonthlyProblem(ctx context.Context, err error) *generated.Problem 
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_target_closed", "当前无法认领或添加", "目标已移出、已经使用不同的时长门槛，或种子已下架。"))
 	case errors.Is(err, workgroups.ErrRetentionSeatsFull):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_seats_full", "该种子的计薪名额已满", "请刷新列表并选择有剩余名额的种子。"))
+	case errors.Is(err, workgroups.ErrRetentionTrackerUnavailable):
+		return valuePointer(newProblemFromContext(ctx, http.StatusServiceUnavailable, "retention_tracker_unavailable", "暂时无法读取在线做种", "请稍后重试，或在列表中手动选择保种种子。"))
 	case errors.Is(err, workgroups.ErrRetentionSlotsInUse):
 		return valuePointer(newProblemFromContext(ctx, http.StatusConflict, "retention_slots_in_use", "当前有种子占用的名额超过新上限", "请在占位减少后再降低名额上限。"))
 	case errors.Is(err, workgroups.ErrPayrollAutomatic):

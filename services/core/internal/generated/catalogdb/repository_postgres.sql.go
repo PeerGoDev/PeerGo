@@ -2181,6 +2181,91 @@ func (q *Queries) ListPublishedTorrents(ctx context.Context, arg ListPublishedTo
 	return items, nil
 }
 
+const listZeroSeedTorrents = `-- name: ListZeroSeedTorrents :many
+WITH eligible AS MATERIALIZED (
+    SELECT torrent.id, torrent.name AS title, category.name AS category, torrent.size_bytes,
+           CASE WHEN aggregate.anonymous THEN '匿名' ELSE uploader.display_name END AS uploader,
+           swarm.leechers, swarm.observed_at,
+           greatest(aggregate.state_changed_at, coalesce(swarm.zero_seed_since, swarm.observed_at))::timestamptz AS zero_since
+    FROM catalog.torrent_swarm_stats swarm
+    JOIN catalog.torrents torrent ON torrent.id=swarm.torrent_id
+    JOIN torrents.torrents aggregate ON aggregate.id=torrent.id AND aggregate.state='published'
+    JOIN catalog.categories category ON category.id=torrent.category_id AND category.enabled
+    JOIN identity.users uploader ON uploader.id=aggregate.uploader_id
+    WHERE swarm.seeders=0 AND swarm.observed_at >= $2::timestamptz
+      AND swarm.observed_at >= aggregate.state_changed_at
+      AND (NOT $3::boolean OR NOT category.nsfw)
+), selected AS (
+    SELECT id, title, category, size_bytes, uploader, leechers, observed_at, zero_since FROM eligible
+    ORDER BY CASE WHEN $1::boolean THEN size_bytes END DESC, zero_since, id
+    LIMIT $5::integer OFFSET $4::integer
+)
+SELECT coalesce(selected.id,0)::bigint AS torrent_id,
+       coalesce(selected.title,'')::text AS title, coalesce(selected.category,'')::text AS category,
+       coalesce(selected.size_bytes,0)::bigint AS size_bytes, coalesce(selected.uploader,'')::text AS uploader,
+       coalesce(selected.leechers,0)::integer AS leechers, selected.observed_at, selected.zero_since,
+       totals.total
+FROM (SELECT count(*)::bigint AS total FROM eligible) totals
+LEFT JOIN selected ON true
+ORDER BY CASE WHEN $1::boolean THEN selected.size_bytes END DESC, selected.zero_since, selected.id
+`
+
+type ListZeroSeedTorrentsParams struct {
+	SizeFirst   bool
+	FreshAfter  pgtype.Timestamptz
+	ExcludeNsfw bool
+	PageOffset  int32
+	PageLimit   int32
+}
+
+type ListZeroSeedTorrentsRow struct {
+	TorrentID  int64
+	Title      string
+	Category   string
+	SizeBytes  int64
+	Uploader   string
+	Leechers   int32
+	ObservedAt pgtype.Timestamptz
+	ZeroSince  pgtype.Timestamptz
+	Total      int64
+}
+
+func (q *Queries) ListZeroSeedTorrents(ctx context.Context, arg ListZeroSeedTorrentsParams) ([]ListZeroSeedTorrentsRow, error) {
+	rows, err := q.db.Query(ctx, listZeroSeedTorrents,
+		arg.SizeFirst,
+		arg.FreshAfter,
+		arg.ExcludeNsfw,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListZeroSeedTorrentsRow{}
+	for rows.Next() {
+		var i ListZeroSeedTorrentsRow
+		if err := rows.Scan(
+			&i.TorrentID,
+			&i.Title,
+			&i.Category,
+			&i.SizeBytes,
+			&i.Uploader,
+			&i.Leechers,
+			&i.ObservedAt,
+			&i.ZeroSince,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const publishAnnouncementDraftNow = `-- name: PublishAnnouncementDraftNow :execrows
 UPDATE catalog.announcements
 SET

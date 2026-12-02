@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "react-router"
 import {
   CheckCircle2Icon,
   CircleAlertIcon,
@@ -16,7 +17,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "~/components/ui/alert"
-import { Button } from "~/components/ui/button"
+import { Button, buttonVariants } from "~/components/ui/button"
 import { Field, FieldLabel } from "~/components/ui/field"
 import {
   InputGroup,
@@ -34,6 +35,7 @@ import {
   SelectValue,
 } from "~/components/ui/select"
 import { Skeleton } from "~/components/ui/skeleton"
+import { useSiteInfo } from "~/features/site/api/site.queries"
 import {
   type AnnouncementPublicationAction,
   type ManagedAnnouncementSummary,
@@ -117,9 +119,13 @@ function AnnouncementsContent({
   const announcements = useQuery(
     managedAnnouncementListQueryOptions(pageSize, offset)
   )
+  const site = useSiteInfo()
   const [editor, setEditor] = React.useState<EditorState>()
   const [publication, setPublication] = React.useState<PublicationState>()
-  const [successMessage, setSuccessMessage] = React.useState("")
+  const [notice, setNotice] = React.useState<{
+    message: string
+    draft?: ManagedAnnouncementSummary
+  }>()
   const [query, setQuery] = React.useState("")
   const [status, setStatus] = React.useState<AnnouncementStatusFilter>("all")
   const [revision, setRevision] =
@@ -128,6 +134,10 @@ function AnnouncementsContent({
   const canUpdate = hasCapability(capabilities, "announcement.update")
   const canPublish = hasCapability(capabilities, "announcement.publish")
   const canWithdraw = hasCapability(capabilities, "announcement.withdraw")
+  const canReadSiteDisplay = hasCapability(
+    capabilities,
+    "site.display.manage.read"
+  )
 
   if (announcements.isPending) {
     return <AnnouncementsSkeleton />
@@ -171,6 +181,26 @@ function AnnouncementsContent({
     <AnnouncementsFrame>
       <AnnouncementsHeader />
 
+      {site.data?.show_latest_announcement === false ? (
+        <Alert>
+          <MegaphoneIcon />
+          <AlertTitle>首页公告栏已关闭</AlertTitle>
+          <AlertDescription>
+            已发布的公告仍可在公告列表查看。打开基础设置里的「首页显示最新公告」后，首页会显示最新一篇。
+          </AlertDescription>
+          {canReadSiteDisplay ? (
+            <AlertAction>
+              <Link
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                to="/staff/settings/site"
+              >
+                打开基础设置
+              </Link>
+            </AlertAction>
+          ) : null}
+        </Alert>
+      ) : null}
+
       <AnnouncementToolbar
         query={query}
         status={status}
@@ -184,17 +214,34 @@ function AnnouncementsContent({
         onStatusChange={setStatus}
         onRevisionChange={setRevision}
         onCreate={() => {
-          setSuccessMessage("")
+          setNotice(undefined)
           setEditor({ mode: "create" })
         }}
         onRefresh={() => void announcements.refetch()}
       />
 
-      {successMessage ? (
+      {notice ? (
         <Alert>
           <CheckCircle2Icon />
           <AlertTitle>公告工作流已更新</AlertTitle>
-          <AlertDescription>{successMessage}</AlertDescription>
+          <AlertDescription>{notice.message}</AlertDescription>
+          {notice.draft && canPublish ? (
+            <AlertAction>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (notice.draft)
+                    setPublication({
+                      announcement: notice.draft,
+                      action: "publish_now",
+                    })
+                }}
+              >
+                立即发布草稿
+              </Button>
+            </AlertAction>
+          ) : null}
         </Alert>
       ) : null}
 
@@ -217,11 +264,11 @@ function AnnouncementsContent({
         canPublish={canPublish}
         canWithdraw={canWithdraw}
         onOpen={(announcement) => {
-          setSuccessMessage("")
+          setNotice(undefined)
           setEditor({ mode: "edit", id: announcement.id })
         }}
         onPublication={(announcement, action) => {
-          setSuccessMessage("")
+          setNotice(undefined)
           setPublication({ announcement, action })
         }}
       />
@@ -263,11 +310,16 @@ function AnnouncementsContent({
             }
           }}
           onSaved={(saved, mode) => {
-            setSuccessMessage(
-              mode === "created"
-                ? `已创建“${saved.title}”的首个草稿，尚未公开。`
-                : `已为“${saved.title}”追加第 ${saved.revision_number} 稿，当前公开版本未被直接覆盖。`
-            )
+            setNotice({
+              message:
+                mode === "created"
+                  ? `已创建“${saved.title}”的首个草稿，尚未公开。`
+                  : `已为“${saved.title}”保存第 ${saved.revision_number} 稿，待发布。`,
+              draft:
+                saved.has_unpublished_changes && saved.status !== "scheduled"
+                  ? saved
+                  : undefined,
+            })
             setEditor(undefined)
           }}
         />
@@ -285,9 +337,9 @@ function AnnouncementsContent({
             }
           }}
           onSaved={(saved, action) => {
-            setSuccessMessage(
-              `${publicationActionLabel(action)}已完成：“${saved.title}”当前为第 ${saved.version} 版。`
-            )
+            setNotice({
+              message: `${publicationActionLabel(action)}已完成：“${saved.title}”当前为第 ${saved.version} 版。`,
+            })
             setPublication(undefined)
           }}
         />

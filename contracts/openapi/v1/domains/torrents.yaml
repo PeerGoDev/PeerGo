@@ -2038,6 +2038,38 @@ OpenTorrentReseedRequestsPath:
       default:
         $ref: "../responses.yaml#/ProblemResponse"
 
+ZeroSeedTorrentsPath:
+  get:
+    operationId: listZeroSeedTorrents
+    summary: 查询 Tracker 当前观测到无人做种的已发布种子
+    tags: [catalog]
+    x-audience: [web]
+    x-owner: core-catalog
+    x-permission: torrent.read
+    x-credential-audience: web-session
+    parameters:
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      - name: offset
+        in: query
+        schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      - name: exclude_nsfw
+        in: query
+        schema: { type: boolean, default: true }
+      - name: sort
+        in: query
+        schema: { type: string, enum: [oldest, largest], default: oldest }
+    responses:
+      "200":
+        description: 最新完整观测中的零做种种子。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/torrents.yaml#/ZeroSeedTorrentPage" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 TorrentReseedRequestsPath:
   post:
     operationId: requestTorrentReseed

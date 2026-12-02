@@ -214,7 +214,25 @@ export function RetentionChoiceList({
       })
     },
   })
+  const importChoices = useMutation({
+    mutationFn: async () =>
+      read(
+        await apiClient.POST("/api/v1/me/workgroups/retention/choices/import", {
+          params: { header: { "X-CSRF-Token": csrfToken } },
+        })
+      ),
+    onSuccess: async () => {
+      setSearch("")
+      setFilter("")
+      setOffset(0)
+      await client.invalidateQueries({
+        queryKey: ["workgroup-monthly", "retention"],
+      })
+    },
+  })
   const choices = list.data
+  const choicesBusy = mutation.isPending || importChoices.isPending
+  const imported = importChoices.data
   return (
     <Card>
       <CardHeader>
@@ -230,6 +248,54 @@ export function RetentionChoiceList({
         ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            disabled={!choices || choicesBusy}
+            onClick={() => importChoices.mutate()}
+          >
+            {importChoices.isPending
+              ? "正在读取 Tracker 并认领…"
+              : "一键认领正在做种的种子"}
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            按 Tracker 在线状态认领，名额已满的种子会跳过。
+          </span>
+        </div>
+        {imported ? (
+          <div className="space-y-2 rounded-md border p-3 text-sm">
+            <p role="status">
+              新认领 {formatInteger(imported.claimed)} 个，已认领{" "}
+              {formatInteger(imported.already_claimed)} 个， 名额已满{" "}
+              {formatInteger(imported.at_capacity.length)} 个，超出范围或已下架{" "}
+              {formatInteger(imported.outside_policy)} 个。
+            </p>
+            {imported.tracker_truncated ? (
+              <p className="text-muted-foreground">
+                Tracker 这次只返回了部分在线任务。其余种子仍可手动搜索认领。
+              </p>
+            ) : null}
+            {imported.at_capacity.length ? (
+              <details>
+                <summary className="cursor-pointer">
+                  查看名额已满的种子，请另选种子
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {imported.at_capacity.map((seed) => (
+                    <li key={seed.torrent_id}>
+                      <Link
+                        className="text-link"
+                        to={`/torrents/${seed.torrent_id}`}
+                      >
+                        #{seed.torrent_id} {seed.title}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
         <form
           className="flex items-end gap-2"
           onSubmit={(event) => {
@@ -251,7 +317,9 @@ export function RetentionChoiceList({
             搜索
           </Button>
         </form>
-        <ErrorMessage error={list.error ?? mutation.error} />
+        <ErrorMessage
+          error={list.error ?? importChoices.error ?? mutation.error}
+        />
         {list.isPending ? <p role="status">正在读取种子…</p> : null}
         {list.isError ? (
           <Button
@@ -294,7 +362,7 @@ export function RetentionChoiceList({
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={mutation.isPending}
+                        disabled={choicesBusy}
                         onClick={() => setRelease(item)}
                       >
                         释放
@@ -303,12 +371,12 @@ export function RetentionChoiceList({
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={!item.available || mutation.isPending}
+                        disabled={!item.available || choicesBusy}
                         onClick={() =>
                           mutation.mutate({ torrent_id: item.torrent_id })
                         }
                       >
-                        {item.available ? "选择保种" : "名额已满"}
+                        {item.available ? "选择保种" : "计薪名额已满"}
                       </Button>
                     )}
                   </TableCell>

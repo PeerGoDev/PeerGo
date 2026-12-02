@@ -36,11 +36,12 @@ type SessionAuthenticator interface {
 // workflows. Authentication stays audience-specific while all persistence and
 // history invariants remain in one repository transaction boundary.
 type Service struct {
-	authenticator SessionAuthenticator
-	repository    Repository
-	authorizer    authz.Authorizer
-	now           func() time.Time
-	seedingTotals identity.SeedingTotalsReader
+	authenticator  SessionAuthenticator
+	repository     Repository
+	authorizer     authz.Authorizer
+	now            func() time.Time
+	seedingTotals  identity.SeedingTotalsReader
+	retentionPeers RetentionPeerReader
 }
 
 func NewService(authenticator SessionAuthenticator, repository Repository, authorizer authz.Authorizer, now func() time.Time) (*Service, error) {
@@ -55,6 +56,10 @@ func NewService(authenticator SessionAuthenticator, repository Repository, autho
 
 func (service *Service) SetSeedingTotalsReader(reader identity.SeedingTotalsReader) {
 	service.seedingTotals = reader
+}
+
+func (service *Service) SetRetentionPeerReader(reader RetentionPeerReader) {
+	service.retentionPeers = reader
 }
 
 func (service *Service) MyOverview(ctx context.Context, cookieToken string) (MyOverview, error) {

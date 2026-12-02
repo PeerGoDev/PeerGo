@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -232,7 +233,10 @@ func (c *VaultClient) EmailOperations(ctx context.Context) (vaultoperations.Emai
 	if err := decoder.Decode(&status); err != nil || status.GeneratedAt.IsZero() ||
 		(status.DeliveryMode != "development_outbox" && status.DeliveryMode != "https_relay") ||
 		status.VerificationPublicOrigin == "" || status.PasswordRecoveryPublicOrigin == "" ||
-		status.VerificationTTLSeconds < 1 || status.PasswordRecoveryTTLSeconds < 1 || status.CooldownSeconds < 1 || len(status.Templates) != 2 {
+		status.VerificationTTLSeconds < 1 || status.PasswordRecoveryTTLSeconds < 1 || status.CooldownSeconds < 1 ||
+		!slices.Contains(status.Templates, "peergo-email-verification-v1") ||
+		!slices.Contains(status.Templates, "peergo-password-recovery-v1") ||
+		(len(status.Templates) != 2 && (len(status.Templates) != 3 || !slices.Contains(status.Templates, "peergo-account-inactivity-v1"))) {
 		return vaultoperations.EmailStatus{}, errors.New("Vault returned an invalid email operations response")
 	}
 	var extra any

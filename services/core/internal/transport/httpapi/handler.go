@@ -284,6 +284,7 @@ type WorkgroupService interface {
 	ClaimRetentionTarget(context.Context, string, string, int64) error
 	MyRetentionProgress(context.Context, string, string) (workgroups.RetentionProgress, error)
 	MyRetentionChoices(context.Context, string, int64, string, int, int) (workgroups.RetentionChoices, error)
+	ImportMyRetentionChoices(context.Context, string, string) (workgroups.RetentionImportResult, error)
 	ChangeMyRetentionChoice(context.Context, string, string, int64, int64) error
 	StaffRetentionTargets(context.Context, authz.StaffActor, int, int) ([]workgroups.RetentionTarget, error)
 	SaveRetentionTarget(context.Context, authz.StaffActor, int64, int, bool) error

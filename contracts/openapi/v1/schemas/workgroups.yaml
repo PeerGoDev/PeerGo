@@ -38,6 +38,27 @@ ChangeRetentionChoiceRequest:
       minimum: 1
       description: 省略时选种占位，提供时释放对应选种。
 
+RetentionImportResult:
+  type: object
+  additionalProperties: false
+  required: [claimed, already_claimed, outside_policy, at_capacity, tracker_truncated]
+  properties:
+    claimed: { type: integer, minimum: 0 }
+    already_claimed: { type: integer, minimum: 0 }
+    outside_policy: { type: integer, minimum: 0 }
+    tracker_truncated: { type: boolean }
+    at_capacity:
+      type: array
+      items: { $ref: '#/RetentionImportFullSeed' }
+
+RetentionImportFullSeed:
+  type: object
+  additionalProperties: false
+  required: [torrent_id, title]
+  properties:
+    torrent_id: { type: integer, format: int64, minimum: 1 }
+    title: { type: string }
+
 RetentionTarget:
   type: object
   additionalProperties: false

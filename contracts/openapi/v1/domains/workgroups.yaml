@@ -106,6 +106,29 @@ MyRetentionChoicesPath:
       "409": { $ref: "../responses.yaml#/ProblemResponse" }
       default: { $ref: "../responses.yaml#/ProblemResponse" }
 
+ImportMyRetentionChoicesPath:
+  post:
+    operationId: importMyRetentionChoices
+    summary: 批量认领本人正在做种且有剩余名额的种子
+    tags: [workgroups]
+    x-audience: [web]
+    x-owner: core-workgroups
+    x-permission: workgroup.read.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    responses:
+      "200":
+        description: 已认领数量、跳过原因及名额已满的种子。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/workgroups.yaml#/RetentionImportResult" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      "503": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MyRetentionTargetsPath:
   get:
     operationId: listMyRetentionTargets

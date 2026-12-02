@@ -168,6 +168,8 @@ paths:
     $ref: "./domains/workgroups.yaml#/MyRetentionTargetsPath"
   /api/v1/me/workgroups/retention/choices:
     $ref: "./domains/workgroups.yaml#/MyRetentionChoicesPath"
+  /api/v1/me/workgroups/retention/choices/import:
+    $ref: "./domains/workgroups.yaml#/ImportMyRetentionChoicesPath"
   /api/v1/me/workgroups/retention/progress:
     $ref: "./domains/workgroups.yaml#/MyRetentionProgressPath"
   /api/v1/admin/workgroups/retention/targets:
@@ -224,6 +226,8 @@ paths:
     $ref: "./domains/torrents.yaml#/TorrentReseedRequestsPath"
   /api/v1/torrents/reseed-requests:
     $ref: "./domains/torrents.yaml#/OpenTorrentReseedRequestsPath"
+  /api/v1/torrents/reseed-zero:
+    $ref: "./domains/torrents.yaml#/ZeroSeedTorrentsPath"
   /api/v1/me/torrent-bookmarks:
     $ref: "./domains/torrents.yaml#/MyTorrentBookmarksPath"
   /api/v1/me/torrent-bookmark-statuses:

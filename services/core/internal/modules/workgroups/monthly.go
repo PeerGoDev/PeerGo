@@ -88,6 +88,7 @@ type monthlyRepository interface {
 	SaveReviewPayrollAudit(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, string, string, time.Time, time.Time, time.Time) error
 	RetentionChoices(context.Context, uuid.UUID, int64, string, int, int, time.Time) (RetentionChoices, error)
 	ChangeRetentionChoice(context.Context, uuid.UUID, int64, int64, uuid.UUID, time.Time) error
+	ImportRetentionChoices(context.Context, uuid.UUID, []int64, uuid.UUID, time.Time) (RetentionImportResult, error)
 	RetentionTargets(context.Context, uuid.UUID, int, int) ([]RetentionTarget, error)
 	SaveRetentionTarget(context.Context, int64, int, bool, uuid.UUID, uuid.UUID, time.Time) error
 	ClaimRetentionTarget(context.Context, int64, uuid.UUID, uuid.UUID, time.Time) error

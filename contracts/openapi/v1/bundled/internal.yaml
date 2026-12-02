@@ -3529,6 +3529,36 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/workgroups/retention/choices/import:
+    post:
+      operationId: importMyRetentionChoices
+      summary: 批量认领本人正在做种且有剩余名额的种子
+      tags:
+        - workgroups
+      x-audience:
+        - web
+      x-owner: core-workgroups
+      x-permission: workgroup.read.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      responses:
+        '200':
+          description: 已认领数量、跳过原因及名额已满的种子。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionImportResult'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/me/workgroups/retention/progress:
     get:
       operationId: getMyRetentionProgress
@@ -4861,6 +4891,58 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OpenTorrentReseedRequestPage'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/torrents/reseed-zero:
+    get:
+      operationId: listZeroSeedTorrents
+      summary: 查询 Tracker 当前观测到无人做种的已发布种子
+      tags:
+        - catalog
+      x-audience:
+        - web
+      x-owner: core-catalog
+      x-permission: torrent.read
+      x-credential-audience: web-session
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+        - name: exclude_nsfw
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              - oldest
+              - largest
+            default: oldest
+      responses:
+        '200':
+          description: 最新完整观测中的零做种种子。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZeroSeedTorrentPage'
         '400':
           $ref: '#/components/responses/ProblemResponse'
         '401':
@@ -21566,7 +21648,7 @@ components:
         templates:
           type: array
           minItems: 2
-          maxItems: 2
+          maxItems: 3
           uniqueItems: true
           items:
             type: string
@@ -25896,6 +25978,44 @@ components:
           format: int64
           minimum: 1
           description: 省略时选种占位，提供时释放对应选种。
+    RetentionImportFullSeed:
+      type: object
+      additionalProperties: false
+      required:
+        - torrent_id
+        - title
+      properties:
+        torrent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+    RetentionImportResult:
+      type: object
+      additionalProperties: false
+      required:
+        - claimed
+        - already_claimed
+        - outside_policy
+        - at_capacity
+        - tracker_truncated
+      properties:
+        claimed:
+          type: integer
+          minimum: 0
+        already_claimed:
+          type: integer
+          minimum: 0
+        outside_policy:
+          type: integer
+          minimum: 0
+        tracker_truncated:
+          type: boolean
+        at_capacity:
+          type: array
+          items:
+            $ref: '#/components/schemas/RetentionImportFullSeed'
     WorkgroupMonth:
       type: string
       pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -27084,6 +27204,69 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/OpenTorrentReseedRequest'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        offset:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+    ZeroSeedTorrent:
+      type: object
+      additionalProperties: false
+      required:
+        - torrent_id
+        - title
+        - category
+        - size_bytes
+        - uploader
+        - seeders
+        - leechers
+        - zero_since
+        - observed_at
+      properties:
+        torrent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+        category:
+          type: string
+        size_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        uploader:
+          type: string
+        seeders:
+          type: integer
+          minimum: 0
+          maximum: 0
+        leechers:
+          type: integer
+          minimum: 0
+        zero_since:
+          type: string
+          format: date-time
+        observed_at:
+          type: string
+          format: date-time
+    ZeroSeedTorrentPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - limit
+        - offset
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ZeroSeedTorrent'
         total:
           type: integer
           minimum: 0

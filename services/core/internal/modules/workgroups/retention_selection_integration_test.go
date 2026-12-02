@@ -73,6 +73,14 @@ RETURNING id`, users[0], category, objectID, digest[:20], month).Scan(&torrentID
 	claims := make(chan claimResult, len(users))
 	for i := range users {
 		go func() {
+			if i == len(users)-1 {
+				result, err := repository.ImportRetentionChoices(ctx, users[i], []int64{torrentID}, uuid.New(), firstHour)
+				if err == nil && len(result.AtCapacity) == 1 {
+					err = ErrRetentionSeatsFull
+				}
+				claims <- claimResult{i, err}
+				return
+			}
 			claims <- claimResult{i, repository.ChangeRetentionChoice(ctx, users[i], torrentID, 0, uuid.New(), firstHour)}
 		}()
 	}
@@ -93,6 +101,14 @@ RETURNING id`, users[0], category, objectID, digest[:20], month).Scan(&torrentID
 		t.Fatalf("selected %v, rejected %d, want two seats and one rejection", selected, rejected)
 	}
 	earned, early := selected[0], selected[1]
+	full, err := repository.ImportRetentionChoices(ctx, users[rejected], []int64{torrentID}, uuid.New(), firstHour)
+	if err != nil || full.Claimed != 0 || len(full.AtCapacity) != 1 || full.AtCapacity[0].TorrentID != torrentID {
+		t.Fatalf("under contention, full seat result = %+v, error = %v", full, err)
+	}
+	repeated, err := repository.ImportRetentionChoices(ctx, users[earned], []int64{torrentID}, uuid.New(), firstHour)
+	if err != nil || repeated.Claimed != 0 || repeated.AlreadyClaimed != 1 || len(repeated.AtCapacity) != 0 {
+		t.Fatalf("repeated bulk claim = %+v, error = %v", repeated, err)
+	}
 	listItem := func(member int, now time.Time) RetentionChoice {
 		t.Helper()
 		choices, err := repository.RetentionChoices(ctx, users[member], torrentID, "retention", 25, 0, now)

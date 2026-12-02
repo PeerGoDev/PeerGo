@@ -64,6 +64,7 @@ type Repository interface {
 	CategoryFacets(ctx context.Context, categoryID string) ([]CategoryFacet, error)
 	ListTorrents(ctx context.Context, filter TorrentFilter) ([]Torrent, int, error)
 	ListOpenTorrentReseedRequests(ctx context.Context, limit, offset int, excludeNSFW bool) ([]OpenTorrentReseedRequest, int, error)
+	ListZeroSeedTorrents(ctx context.Context, limit, offset int, excludeNSFW, sizeFirst bool, freshAfter time.Time) ([]ZeroSeedTorrent, int, error)
 	TorrentSwarm(ctx context.Context, torrentID int64) (SwarmStats, bool, error)
 }
 

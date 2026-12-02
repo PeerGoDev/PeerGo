@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  RetentionChoiceList,
   WorkgroupPayrollPanel,
   WorkgroupPayrollSettings,
 } from "~/features/workgroups/components/workgroup-monthly"
@@ -22,6 +24,58 @@ const member: components["schemas"]["WorkgroupMembership"] = {
   started_at: "2026-08-01T00:00:00Z",
   updated_at: "2026-08-01T00:00:00Z",
 }
+
+it("recognizes online seeds in one request and reports the ones that are full", async () => {
+  const user = userEvent.setup()
+  const fetchMock = vi.fn((request: Request) =>
+    Promise.resolve(
+      request.method === "POST"
+        ? Response.json({
+            claimed: 102,
+            already_claimed: 3,
+            outside_policy: 2,
+            at_capacity: [{ torrent_id: 42, title: "已有两人保种" }],
+            tracker_truncated: false,
+          })
+        : Response.json({
+            items: [],
+            required_hours: 168,
+            slot_limit: 2,
+            minimum_count: 1,
+            minimum_bytes: "4096",
+          })
+    )
+  )
+  vi.stubGlobal("fetch", fetchMock)
+  try {
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <RetentionChoiceList userKey="member" csrfToken="csrf" />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    await screen.findByText(/每种有效做种满 168 小时/)
+    await user.click(
+      screen.getByRole("button", { name: "一键认领正在做种的种子" })
+    )
+    expect(
+      await screen.findByText(/新认领 102 个.*名额已满 1 个/)
+    ).toBeVisible()
+    await user.click(screen.getByText("查看名额已满的种子，请另选种子"))
+    expect(
+      screen.getByRole("link", { name: "#42 已有两人保种" })
+    ).toHaveAttribute("href", "/torrents/42")
+    const imports = fetchMock.mock.calls.filter(
+      ([request]) => request.method === "POST"
+    )
+    expect(imports).toHaveLength(1)
+    expect(imports[0][0].url).toMatch(/\/retention\/choices\/import$/)
+    expect(imports[0][0].headers.get("x-csrf-token")).toBe("csrf")
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 const configuredPolicy = {
   group_kind: member.group_kind,

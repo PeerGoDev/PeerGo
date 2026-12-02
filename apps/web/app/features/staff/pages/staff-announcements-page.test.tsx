@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 
 import { TooltipProvider } from "~/components/ui/tooltip"
 import { sessionKeys } from "~/features/auth/api/session.mutations"
+import { siteKeys } from "~/features/site/api/site.queries"
 import { announcementAdministrationKeys } from "~/features/staff/api/announcement-administration.queries"
 import { staffSessionKeys } from "~/features/staff/api/staff-session.mutations"
 import { StaffAnnouncementsPage } from "~/features/staff/pages/staff-announcements-page"
@@ -23,6 +24,7 @@ describe("StaffAnnouncementsPage", () => {
       "announcement.create",
       "announcement.update",
       "announcement.publish",
+      "site.display.manage.read",
     ])
 
     render(
@@ -38,6 +40,11 @@ describe("StaffAnnouncementsPage", () => {
     const heading = await screen.findByRole("heading", { name: "公告管理" })
     expect(heading).toBeVisible()
     expect(heading).toHaveClass("text-xl", "font-semibold")
+    expect(screen.getByText("首页公告栏已关闭")).toBeVisible()
+    expect(screen.getByRole("link", { name: "打开基础设置" })).toHaveAttribute(
+      "href",
+      "/staff/settings/site"
+    )
     expect(screen.getByRole("button", { name: "创建新公告" })).toHaveClass(
       "w-35"
     )
@@ -58,6 +65,13 @@ describe("StaffAnnouncementsPage", () => {
         name: "查看公开公告 欢迎使用 PeerGo",
       })[0]
     ).toHaveClass("size-8")
+    await user.click(
+      screen.getAllByRole("button", { name: "管理公告 Tracker 维护预告" })[0]
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "取消排期" })
+    ).toBeVisible()
+    await user.keyboard("{Escape}")
 
     await user.type(screen.getByLabelText("搜索公告"), "announce")
     expect(screen.getAllByText("Tracker 维护预告")).not.toHaveLength(0)
@@ -82,6 +96,7 @@ function createQueryClient(actions: CapabilityAction[]) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
+  queryClient.setQueryData(siteKeys.info(), { show_latest_announcement: false })
   queryClient.setQueryData(sessionKeys.current(), {
     user: {
       id: userId,

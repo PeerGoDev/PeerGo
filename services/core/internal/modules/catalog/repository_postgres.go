@@ -29,6 +29,7 @@ type catalogQueries interface {
 	CountPublishedTorrents(context.Context, catalogdb.CountPublishedTorrentsParams) (int64, error)
 	ListPublishedTorrents(context.Context, catalogdb.ListPublishedTorrentsParams) ([]catalogdb.ListPublishedTorrentsRow, error)
 	ListOpenTorrentReseedRequests(context.Context, catalogdb.ListOpenTorrentReseedRequestsParams) ([]catalogdb.ListOpenTorrentReseedRequestsRow, error)
+	ListZeroSeedTorrents(context.Context, catalogdb.ListZeroSeedTorrentsParams) ([]catalogdb.ListZeroSeedTorrentsRow, error)
 	GetPublishedTorrentSwarm(context.Context, int64) (catalogdb.GetPublishedTorrentSwarmRow, error)
 }
 

@@ -43,6 +43,11 @@ describe("StaffShell navigation", () => {
     expect(
       screen.getByRole("button", { name: "后台待办，共 7 项" })
     ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "后台待办，共 7 项" }))
+    expect(
+      await screen.findByRole("menuitem", { name: /待审核种子/ })
+    ).toHaveAttribute("href", "/staff/content/torrent-reviews")
+    await user.keyboard("{Escape}")
 
     await user.click(screen.getByRole("button", { name: "切换后台侧栏" }))
     const navigation = await screen.findByRole("dialog")

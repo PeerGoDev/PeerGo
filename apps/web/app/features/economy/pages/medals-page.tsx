@@ -281,7 +281,7 @@ function MedalCenter({
           <MedalTab
             value="shop"
             label="勋章商店"
-            count={overview.shop_count}
+            count={String(filteredMedals(overview.items, "shop").length)}
             icon={ShoppingBagIcon}
           />
         </ToggleGroup>
@@ -295,7 +295,7 @@ function MedalCenter({
               <EmptyTitle>这里还没有勋章</EmptyTitle>
               <EmptyDescription>
                 {filter === "shop"
-                  ? "当前没有开放购买的勋章。"
+                  ? "当前商店暂无展示的勋章。"
                   : "获得勋章后会在这里展示。"}
               </EmptyDescription>
             </EmptyHeader>
@@ -463,7 +463,7 @@ function MedalCard({
             有效期至 {formatCompactDateTime(medal.holding.expires_at)}
           </p>
         ) : null}
-        {shop ? (
+        {shop && medal.acquisition_method === "purchase" ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-medium tabular-nums">
               {formatInteger(medal.price)} 魔力值
@@ -482,7 +482,11 @@ function MedalCard({
         ) : null}
       </CardContent>
       <CardFooter className="gap-2">
-        {shop ? (
+        {shop && medal.acquisition_method === "scratch" ? (
+          <p className="text-sm text-muted-foreground">
+            刮刮乐稀有奖品 · 永久收藏
+          </p>
+        ) : shop ? (
           <Button
             className="flex-1"
             disabled={!medal.purchasable || busy}
@@ -579,7 +583,11 @@ function Cap({ label, value }: { label: string; value: string }) {
 
 function filteredMedals(items: MemberMedal[], filter: MedalFilter) {
   if (filter === "shop") {
-    return items.filter((item) => item.acquisition_method === "purchase")
+    return items.filter(
+      (item) =>
+        item.acquisition_method === "purchase" ||
+        item.acquisition_method === "scratch"
+    )
   }
   if (filter === "wearing") {
     return items

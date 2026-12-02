@@ -175,13 +175,13 @@ func (repository *PostgresRepository) ApplySnapshot(ctx context.Context, payload
 	if progress.ReceivedChunkCount != progress.ChunkCount {
 		return ApplyResult{}, ErrInvariant
 	}
+	continuous := state.ObservedAt.Valid && state.SourceID == chunk.SourceID && state.RoutingEpoch == chunk.RoutingEpoch &&
+		state.SnapshotSequence+1 == chunk.SnapshotSequence && observedAt.Sub(state.ObservedAt.Time) <= catalog.SwarmFreshness
 	if err := queries.ApplyCompleteSwarmSnapshot(ctx, swarmdb.ApplyCompleteSwarmSnapshotParams{
-		ObservedAt: swarmTimestamp(observedAt), SnapshotID: snapshotID,
+		ObservedAt: swarmTimestamp(observedAt), SnapshotID: snapshotID, Continuous: continuous, PreviousObservedAt: state.ObservedAt,
 	}); err != nil {
 		return ApplyResult{}, classifyDatabaseError("apply complete Core swarm snapshot", err)
 	}
-	continuous := state.ObservedAt.Valid && state.SourceID == chunk.SourceID && state.RoutingEpoch == chunk.RoutingEpoch &&
-		state.SnapshotSequence+1 == chunk.SnapshotSequence && observedAt.Sub(state.ObservedAt.Time) <= catalog.SwarmFreshness
 	if err := recordPublicationObservation(ctx, tx, observedAt, appliedAt, state.ObservedAt, continuous); err != nil {
 		return ApplyResult{}, classifyDatabaseError("record first-publication seeding evidence", err)
 	}
