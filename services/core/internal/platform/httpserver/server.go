@@ -204,7 +204,14 @@ func New(dependencies Dependencies, logger *slog.Logger) (http.Handler, error) {
 				if status == 0 {
 					status = http.StatusBadRequest
 				}
-				httpapi.WriteProblem(w, r, status, "contract_validation_failed", "请求不符合 API 契约", "请检查请求路径、参数和数据格式。")
+				detail := "请检查请求路径、参数和数据格式。"
+				if r.Method == http.MethodPost && r.URL.Path == "/api/v1/torrents" {
+					field, hint := torrentUploadContractFailure(err)
+					detail = hint
+					logger.InfoContext(r.Context(), "torrent upload contract rejected",
+						"request_id", middleware.GetReqID(r.Context()), "status", status, "field", field)
+				}
+				httpapi.WriteProblem(w, r, status, "contract_validation_failed", "请求不符合 API 契约", detail)
 			},
 		}))
 		generated.HandlerFromMux(strictHandler, apiRouter)

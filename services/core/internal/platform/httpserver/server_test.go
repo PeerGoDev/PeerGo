@@ -2544,6 +2544,45 @@ func TestTorrentSubmissionUsesMultipartContractAndWebSessionBoundary(t *testing.
 	}
 }
 
+func TestTorrentSubmissionContractErrorsIdentifyTheFieldWithoutEchoingInput(t *testing.T) {
+	t.Parallel()
+
+	for _, fixture := range []struct {
+		name, csrf, imdb, detail string
+	}{
+		{name: "invalid session header", csrf: "private-test-value", detail: "上传会话校验信息不完整"},
+		{name: "invalid external identifier", csrf: strings.Repeat("c", 43), imdb: "private-test-value", detail: "外部资料链接或编号无效"},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			service := &recordingTorrentUploadService{}
+			handler := testHandlerWithTorrentUpload(t, service, 4<<20)
+			request := newTorrentSubmissionRequest(t, uuid.New(), fixture.csrf, []byte("torrent fixture"))
+			if fixture.imdb != "" {
+				raw, err := io.ReadAll(request.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw = bytes.Replace(raw, []byte("tt1234567"), []byte(fixture.imdb), 1)
+				request.Body = io.NopCloser(bytes.NewReader(raw))
+				request.ContentLength = int64(len(raw))
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+
+			var problem generated.Problem
+			if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != http.StatusBadRequest || problem.Code != "contract_validation_failed" ||
+				problem.Detail == nil || !strings.Contains(*problem.Detail, fixture.detail) ||
+				strings.Contains(response.Body.String(), "private-test-value") ||
+				problem.RequestId == "" || service.cookieToken != "" {
+				t.Fatalf("status=%d problem=%+v service=%+v", response.Code, problem, service)
+			}
+		})
+	}
+}
+
 func TestTorrentResubmissionUsesBoundedJSONContractAndWebSessionBoundary(t *testing.T) {
 	t.Parallel()
 

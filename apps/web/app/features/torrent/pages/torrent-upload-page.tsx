@@ -1704,6 +1704,8 @@ function torrentUploadErrorDescription(error: Error) {
     return error.message || "请检查网络后使用当前页面重试。"
   }
   switch (error.code) {
+    case "contract_validation_failed":
+      return requestErrorDescription(error)
     case "invalid_torrent_submission":
       return "种子文件不符合要求，请确认它是已设置为私有的纯 v1 种子。"
     case "torrent_upload_too_large":
