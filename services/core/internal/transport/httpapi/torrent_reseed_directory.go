@@ -24,7 +24,7 @@ func (h *Handler) ListZeroSeedTorrents(ctx context.Context, request generated.Li
 	for _, item := range page.Items {
 		items = append(items, generated.ZeroSeedTorrent{
 			TorrentId: item.TorrentID, Title: item.Title, Category: item.Category, Uploader: item.Uploader,
-			SizeBytes: strconv.FormatInt(item.SizeBytes, 10), Seeders: 0, Leechers: item.Leechers,
+			SizeBytes: strconv.FormatInt(item.SizeBytes, 10), Seeders: 0, Leechers: item.Leechers, Completed: item.Completed,
 			ZeroSince: item.ZeroSince, ObservedAt: item.ObservedAt,
 		})
 	}

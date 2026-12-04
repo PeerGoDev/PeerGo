@@ -4949,6 +4949,189 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/reseed-bounties:
+    get:
+      operationId: listMyReseedBounties
+      summary: 查看补种悬赏和本人接单进展
+      tags:
+        - economy
+      x-audience:
+        - web
+      x-owner: core-economy
+      x-permission: torrent.read
+      x-credential-audience: web-session
+      parameters:
+        - name: torrent_ids
+          in: query
+          schema:
+            type: array
+            maxItems: 100
+            items:
+              type: integer
+              format: int64
+              minimum: 1
+      responses:
+        '200':
+          description: 补种悬赏数据。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReseedBountyList'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    post:
+      operationId: publishMemberReseedBounty
+      summary: 冻结本人魔力并发布补种悬赏
+      tags:
+        - economy
+      x-audience:
+        - web
+      x-owner: core-economy
+      x-permission: torrent.reseed.request.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReseedBountyPublish'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/reseed-bounties/{bounty_id}/accept:
+    post:
+      operationId: acceptReseedBounty
+      summary: 领取补种悬赏
+      tags:
+        - economy
+      x-audience:
+        - web
+      x-owner: core-economy
+      x-permission: torrent.reseed.request.self
+      x-credential-audience: web-session
+      parameters:
+        - name: bounty_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/zero-seed-rescues/{torrent_id}/claim:
+    post:
+      operationId: claimZeroSeedRescue
+      summary: 认领零做种救援或续保上月救援
+      tags:
+        - economy
+      x-audience:
+        - web
+      x-owner: core-economy
+      x-permission: torrent.reseed.request.self
+      x-credential-audience: web-session
+      parameters:
+        - name: torrent_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/reseed-bounties:
+    post:
+      operationId: publishOfficialReseedBounty
+      summary: 从官方奖金池发布零做种悬赏
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.seedingreward.policy.issue
+      x-credential-audience: staff-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReseedBountyPublish'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/settings/reseed-bounties:
+    get:
+      operationId: getReseedBountySettings
+      summary: 查看补种悬赏规则、奖金池和试运行统计
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.seedingreward.policy.read
+      x-credential-audience: staff-session
+      responses:
+        '200':
+          description: 补种悬赏数据。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReseedBountyAdministration'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    put:
+      operationId: saveReseedBountySettings
+      summary: 即时保存补种悬赏规则
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.seedingreward.policy.issue
+      x-credential-audience: staff-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReseedBountyPolicy'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/me/torrent-bookmarks:
     get:
       operationId: listMyTorrentBookmarks
@@ -26016,6 +26199,12 @@ components:
           minimum: 0
         tracker_truncated:
           type: boolean
+        seeding_count:
+          type: integer
+          minimum: 0
+          description: Total distinct torrents currently seeded according to Tracker.
+        seeding_bytes:
+          $ref: '#/components/schemas/UnsignedIntegerText'
         at_capacity:
           type: array
           items:
@@ -27230,6 +27419,7 @@ components:
         - uploader
         - seeders
         - leechers
+        - completed
         - zero_since
         - observed_at
       properties:
@@ -27250,6 +27440,9 @@ components:
           minimum: 0
           maximum: 0
         leechers:
+          type: integer
+          minimum: 0
+        completed:
           type: integer
           minimum: 0
         zero_since:
@@ -27282,6 +27475,279 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000
+    ReseedBountySuggestedAmount:
+      type: object
+      additionalProperties: false
+      required:
+        - upper_gib
+        - minimum
+        - maximum
+      properties:
+        upper_gib:
+          type: integer
+        minimum:
+          type: integer
+          format: int64
+        maximum:
+          type: integer
+          format: int64
+    ReseedBountyPolicy:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - seeding_hours
+        - continuation_days
+        - acceptance_days
+        - fee_percent
+        - maximum_magic
+        - publish_per_week
+        - accept_per_month
+        - pool_initial_magic
+        - pool_maximum_magic
+        - trial_months
+        - survival_days
+        - target_pool_magic
+        - target_completion_percent
+        - target_survival_percent
+        - suggested_amounts
+        - rescue_enabled
+        - rescue_monthly_limit
+        - rescue_minimum_hours
+        - rescue_first_days
+        - rescue_first_magic
+        - rescue_top_days
+        - rescue_top_magic
+      properties:
+        enabled:
+          type: boolean
+        seeding_hours:
+          type: integer
+        continuation_days:
+          type: integer
+        acceptance_days:
+          type: integer
+        fee_percent:
+          type: integer
+        maximum_magic:
+          type: integer
+          format: int64
+        publish_per_week:
+          type: integer
+        accept_per_month:
+          type: integer
+        pool_initial_magic:
+          type: integer
+          format: int64
+        pool_maximum_magic:
+          type: integer
+          format: int64
+        trial_months:
+          type: integer
+        survival_days:
+          type: integer
+        target_pool_magic:
+          type: integer
+          format: int64
+        target_completion_percent:
+          type: integer
+        target_survival_percent:
+          type: integer
+        rescue_enabled:
+          type: boolean
+        rescue_monthly_limit:
+          type: integer
+        rescue_minimum_hours:
+          type: integer
+        rescue_first_days:
+          type: integer
+        rescue_first_magic:
+          type: integer
+          format: int64
+        rescue_top_days:
+          type: integer
+        rescue_top_magic:
+          type: integer
+          format: int64
+        suggested_amounts:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ReseedBountySuggestedAmount'
+    ReseedBountyOffer:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - torrent_id
+        - title
+        - channel
+        - state
+        - amount
+        - payout
+        - seeding_hours
+        - continuation_days
+        - accept_until
+        - claims
+        - published_by_me
+        - my_claim
+        - my_hours
+        - self_claim
+      properties:
+        id:
+          type: string
+          format: uuid
+        torrent_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        channel:
+          type: string
+          enum:
+            - member
+            - official
+        state:
+          type: string
+          enum:
+            - open
+            - paid
+            - refunded
+        amount:
+          type: integer
+          format: int64
+        payout:
+          type: integer
+          format: int64
+        seeding_hours:
+          type: integer
+        continuation_days:
+          type: integer
+        accept_until:
+          type: string
+          format: date-time
+        claims:
+          type: integer
+        published_by_me:
+          type: boolean
+        my_claim:
+          type: string
+        my_hours:
+          type: integer
+        self_claim:
+          type: boolean
+    ZeroSeedRescue:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - torrent_id
+        - title
+        - mine
+        - claimed_at
+        - month_end
+        - reward
+      properties:
+        id:
+          type: string
+          format: uuid
+        torrent_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        mine:
+          type: boolean
+        claimed_at:
+          type: string
+          format: date-time
+        month_end:
+          type: string
+          format: date-time
+        settled_at:
+          type: string
+          format: date-time
+        reward:
+          type: integer
+          format: int64
+    ReseedBountyList:
+      type: object
+      additionalProperties: false
+      required:
+        - policy
+        - items
+        - rescues
+      properties:
+        policy:
+          $ref: '#/components/schemas/ReseedBountyPolicy'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReseedBountyOffer'
+        rescues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ZeroSeedRescue'
+    ReseedBountyPublish:
+      type: object
+      additionalProperties: false
+      required:
+        - request_id
+        - torrent_id
+        - amount
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        torrent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+    ReseedBountyAdministration:
+      type: object
+      additionalProperties: false
+      required:
+        - policy
+        - pool_balance
+        - pool_reserved
+        - pool_initialized
+        - evaluated
+        - accepted
+        - completed
+        - survival_evaluated
+        - surviving
+      properties:
+        policy:
+          $ref: '#/components/schemas/ReseedBountyPolicy'
+        pool_balance:
+          type: integer
+          format: int64
+        pool_reserved:
+          type: integer
+          format: int64
+        pool_initialized:
+          type: boolean
+        trial_started_at:
+          type: string
+          format: date-time
+        trial_ends_at:
+          type: string
+          format: date-time
+        evaluated:
+          type: integer
+        accepted:
+          type: integer
+        completed:
+          type: integer
+        survival_evaluated:
+          type: integer
+        surviving:
+          type: integer
     TorrentPurchaseHistoryItem:
       type: object
       additionalProperties: false

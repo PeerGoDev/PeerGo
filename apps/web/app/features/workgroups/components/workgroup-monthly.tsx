@@ -261,9 +261,23 @@ export function RetentionChoiceList({
           <span className="text-sm text-muted-foreground">
             按 Tracker 在线状态认领，名额已满的种子会跳过。
           </span>
+          <Link to="/torrents/reseed" className="text-sm text-link">
+            0 种救援与补种悬赏
+          </Link>
         </div>
         {imported ? (
           <div className="space-y-2 rounded-md border p-3 text-sm">
+            {imported.seeding_count !== undefined &&
+            imported.seeding_bytes !== undefined ? (
+              <p className="flex flex-wrap gap-x-4 tabular-nums">
+                <span>总做种数 {formatInteger(imported.seeding_count)} 个</span>
+                <span>总做种体积 {formatBytes(imported.seeding_bytes)}</span>
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                暂时无法读取 Tracker 做种总量。
+              </p>
+            )}
             <p role="status">
               新认领 {formatInteger(imported.claimed)} 个，已认领{" "}
               {formatInteger(imported.already_claimed)} 个， 名额已满{" "}

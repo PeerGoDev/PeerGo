@@ -73,6 +73,7 @@ import {
 } from "~/features/staff/api/seeding-reward-administration.queries"
 import { StaffAccessGate } from "~/features/staff/components/staff-access-gate"
 import { StaffPageFrame } from "~/features/staff/components/staff-page-frame"
+import { ReseedBountySettingsCard } from "~/features/staff/components/reseed-bounty-settings-card"
 import { ReseedRewardSettingsCard } from "~/features/staff/components/reseed-reward-settings-card"
 import { hasCapability } from "~/features/staff/model/capability"
 import {
@@ -454,6 +455,7 @@ function SeedingRewardPolicyEditor({
       </header>
 
       <ReseedRewardSettingsCard csrfToken={csrfToken} canIssue={canIssue} />
+      <ReseedBountySettingsCard csrfToken={csrfToken} canIssue={canIssue} />
 
       <Alert>
         <Clock3Icon />

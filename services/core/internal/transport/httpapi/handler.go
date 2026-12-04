@@ -525,6 +525,7 @@ type Handler struct {
 	workgroups                  WorkgroupService
 	seedingRewardAdministration SeedingRewardAdministrationService
 	reseedRewardAdministration  ReseedRewardAdministrationService
+	reseedBounties              ReseedBountyRepository
 	levelPolicyAdministration   LevelPolicyAdministrationService
 	contributionExperience      ContributionExperiencePolicyService
 	medalAdministration         MedalAdministrationService

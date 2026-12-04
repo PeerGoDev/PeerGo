@@ -1975,6 +1975,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/reseed-bounties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看补种悬赏和本人接单进展 */
+        get: operations["listMyReseedBounties"];
+        put?: never;
+        /** 冻结本人魔力并发布补种悬赏 */
+        post: operations["publishMemberReseedBounty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reseed-bounties/{bounty_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 领取补种悬赏 */
+        post: operations["acceptReseedBounty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/zero-seed-rescues/{torrent_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 认领零做种救援或续保上月救援 */
+        post: operations["claimZeroSeedRescue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reseed-bounties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从官方奖金池发布零做种悬赏 */
+        post: operations["publishOfficialReseedBounty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/reseed-bounties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看补种悬赏规则、奖金池和试运行统计 */
+        get: operations["getReseedBountySettings"];
+        /** 即时保存补种悬赏规则 */
+        put: operations["saveReseedBountySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/torrent-bookmarks": {
         parameters: {
             query?: never;
@@ -9259,6 +9346,9 @@ export interface components {
             already_claimed: number;
             outside_policy: number;
             tracker_truncated: boolean;
+            /** @description Total distinct torrents currently seeded according to Tracker. */
+            seeding_count?: number;
+            seeding_bytes?: components["schemas"]["UnsignedIntegerText"];
             at_capacity: components["schemas"]["RetentionImportFullSeed"][];
         };
         WorkgroupMonth: string;
@@ -9679,6 +9769,7 @@ export interface components {
             uploader: string;
             seeders: number;
             leechers: number;
+            completed: number;
             /** Format: date-time */
             zero_since: string;
             /** Format: date-time */
@@ -9689,6 +9780,114 @@ export interface components {
             total: number;
             limit: number;
             offset: number;
+        };
+        ReseedBountySuggestedAmount: {
+            upper_gib: number;
+            /** Format: int64 */
+            minimum: number;
+            /** Format: int64 */
+            maximum: number;
+        };
+        ReseedBountyPolicy: {
+            enabled: boolean;
+            seeding_hours: number;
+            continuation_days: number;
+            acceptance_days: number;
+            fee_percent: number;
+            /** Format: int64 */
+            maximum_magic: number;
+            publish_per_week: number;
+            accept_per_month: number;
+            /** Format: int64 */
+            pool_initial_magic: number;
+            /** Format: int64 */
+            pool_maximum_magic: number;
+            trial_months: number;
+            survival_days: number;
+            /** Format: int64 */
+            target_pool_magic: number;
+            target_completion_percent: number;
+            target_survival_percent: number;
+            rescue_enabled: boolean;
+            rescue_monthly_limit: number;
+            rescue_minimum_hours: number;
+            rescue_first_days: number;
+            /** Format: int64 */
+            rescue_first_magic: number;
+            rescue_top_days: number;
+            /** Format: int64 */
+            rescue_top_magic: number;
+            suggested_amounts: components["schemas"]["ReseedBountySuggestedAmount"][];
+        };
+        ReseedBountyOffer: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            torrent_id: number;
+            title: string;
+            /** @enum {string} */
+            channel: "member" | "official";
+            /** @enum {string} */
+            state: "open" | "paid" | "refunded";
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            payout: number;
+            seeding_hours: number;
+            continuation_days: number;
+            /** Format: date-time */
+            accept_until: string;
+            claims: number;
+            published_by_me: boolean;
+            my_claim: string;
+            my_hours: number;
+            self_claim: boolean;
+        };
+        ZeroSeedRescue: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            torrent_id: number;
+            title: string;
+            mine: boolean;
+            /** Format: date-time */
+            claimed_at: string;
+            /** Format: date-time */
+            month_end: string;
+            /** Format: date-time */
+            settled_at?: string;
+            /** Format: int64 */
+            reward: number;
+        };
+        ReseedBountyList: {
+            policy: components["schemas"]["ReseedBountyPolicy"];
+            items: components["schemas"]["ReseedBountyOffer"][];
+            rescues: components["schemas"]["ZeroSeedRescue"][];
+        };
+        ReseedBountyPublish: {
+            /** Format: uuid */
+            request_id: string;
+            /** Format: int64 */
+            torrent_id: number;
+            /** Format: int64 */
+            amount: number;
+        };
+        ReseedBountyAdministration: {
+            policy: components["schemas"]["ReseedBountyPolicy"];
+            /** Format: int64 */
+            pool_balance: number;
+            /** Format: int64 */
+            pool_reserved: number;
+            pool_initialized: boolean;
+            /** Format: date-time */
+            trial_started_at?: string;
+            /** Format: date-time */
+            trial_ends_at?: string;
+            evaluated: number;
+            accepted: number;
+            completed: number;
+            survival_evaluated: number;
+            surviving: number;
         };
         TorrentPurchaseHistoryItem: {
             /** Format: int64 */
@@ -15335,6 +15534,183 @@ export interface operations {
                 };
             };
             400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listMyReseedBounties: {
+        parameters: {
+            query?: {
+                torrent_ids?: number[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 补种悬赏数据。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReseedBountyList"];
+                };
+            };
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    publishMemberReseedBounty: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReseedBountyPublish"];
+            };
+        };
+        responses: {
+            /** @description 操作成功。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    acceptReseedBounty: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path: {
+                bounty_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作成功。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    claimZeroSeedRescue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path: {
+                torrent_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作成功。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    publishOfficialReseedBounty: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReseedBountyPublish"];
+            };
+        };
+        responses: {
+            /** @description 操作成功。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    getReseedBountySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 补种悬赏数据。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReseedBountyAdministration"];
+                };
+            };
+            401: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    saveReseedBountySettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReseedBountyPolicy"];
+            };
+        };
+        responses: {
+            /** @description 操作成功。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["ProblemResponse"];
             default: components["responses"]["ProblemResponse"];
         };

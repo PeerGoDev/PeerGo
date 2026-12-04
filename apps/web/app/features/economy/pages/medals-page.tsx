@@ -457,10 +457,13 @@ function MedalCard({
             </Badge>
           </CardAction>
         )}
-        <CardDescription className="col-span-2 col-start-2 row-start-2 line-clamp-3">
-          {displayOnly
-            ? showcaseDescription[medal.acquisition_method]
-            : medal.description || "暂无勋章说明。"}
+        <CardDescription className="col-span-2 col-start-2 row-start-2 break-words whitespace-pre-line">
+          {medal.description || (displayOnly ? null : "暂无勋章说明。")}
+          {displayOnly ? (
+            <span className={cn("block", medal.description && "mt-1")}>
+              {showcaseDescription[medal.acquisition_method]}
+            </span>
+          ) : null}
         </CardDescription>
       </CardHeader>
       {displayOnly ? null : (
@@ -613,6 +616,8 @@ const showcaseDescription: Partial<
   Record<MemberMedal["acquisition_method"], string>
 > = {
   grant: "由管理员颁发",
+  sponsor: "通过站点赞助获得",
+  developer: "由站点授予开发贡献者",
   workgroup: "取得对应工作组成员资格后自动获得",
   scratch: "刮刮乐稀有奖品 · 永久收藏",
 }

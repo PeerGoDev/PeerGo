@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/peergo/peergo/services/core/internal/modules/economy/reseedbounty"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/reseedreward"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/seedingreward"
 	"github.com/peergo/peergo/services/core/internal/modules/progression"
@@ -70,19 +71,25 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("compose reseed reward repository: %w", err)
 	}
 	reseedLogger := logger.With("worker", "reseed_reward")
+	bountyRepository, err := reseedbounty.NewRepository(pool)
+	if err != nil {
+		return fmt.Errorf("compose reseed bounty repository: %w", err)
+	}
 	cancelStartup()
 	seedingLogger.InfoContext(ctx, "Core seeding reward worker started")
 	contributionLogger.InfoContext(ctx, "Core contribution experience worker started")
 	reseedLogger.InfoContext(ctx, "Core reseed reward worker started")
 	return runWorkers(ctx, seedingWorker.Run, contributionWorker.Run, func(ctx context.Context) error {
 		return reseedreward.Run(ctx, reseedRepository, reseedLogger)
+	}, func(ctx context.Context) error {
+		return reseedbounty.Run(ctx, bountyRepository, logger.With("worker", "reseed_bounty"))
 	})
 }
 
-func runWorkers(ctx context.Context, seedingRewards, contributionExperience, reseedRewards func(context.Context) error) error {
+func runWorkers(ctx context.Context, seedingRewards, contributionExperience, reseedRewards func(context.Context) error, bountyWorkers ...func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan error, 3)
+	results := make(chan error, 3+len(bountyWorkers))
 	start := func(name string, run func(context.Context) error) {
 		go func() {
 			err := run(ctx)
@@ -97,7 +104,13 @@ func runWorkers(ctx context.Context, seedingRewards, contributionExperience, res
 	start("seeding reward worker", seedingRewards)
 	start("contribution experience worker", contributionExperience)
 	start("reseed reward worker", reseedRewards)
+	for _, worker := range bountyWorkers {
+		start("reseed bounty worker", worker)
+	}
 	first := <-results
 	cancel()
-	return errors.Join(first, <-results, <-results)
+	for range 2 + len(bountyWorkers) {
+		first = errors.Join(first, <-results)
+	}
+	return first
 }

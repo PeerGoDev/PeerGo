@@ -23,6 +23,9 @@ type TransactionType string
 const (
 	TransactionSeedingReward        TransactionType = "seeding_reward"
 	TransactionReseedReward         TransactionType = "reseed_reward"
+	TransactionReseedBountyFund     TransactionType = "reseed_bounty_fund"
+	TransactionReseedBountyPayout   TransactionType = "reseed_bounty_payout"
+	TransactionReseedBountyRefund   TransactionType = "reseed_bounty_refund"
 	TransactionWorkgroupPayroll     TransactionType = "workgroup_payroll"
 	TransactionAccountRetentionFee  TransactionType = "account_inactivity_penalty"
 	TransactionAccountProtection    TransactionType = "account_protection_purchase"

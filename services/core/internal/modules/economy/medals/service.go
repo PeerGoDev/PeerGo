@@ -144,8 +144,7 @@ func normalizeInput(input DefinitionInput) (DefinitionInput, error) {
 		return DefinitionInput{}, ErrInput
 	}
 	if input.AcquisitionMethod == AcquisitionScratch && (input.Price != 0 || input.DurationDays != 0 ||
-		input.PoolEligible || input.Inventory != nil || input.PeriodicRewardMagic != 0 ||
-		input.UploadBonusBPS != 0 || input.DownloadDiscountBPS != 0 || input.MagicBonusBPS != 0 || input.InviteBonus != 0) {
+		input.PoolEligible || input.Inventory != nil) {
 		return DefinitionInput{}, ErrInput
 	}
 	input.SaleBeginAt = normalizedTime(input.SaleBeginAt)

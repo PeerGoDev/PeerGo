@@ -36,6 +36,8 @@ it("recognizes online seeds in one request and reports the ones that are full", 
             outside_policy: 2,
             at_capacity: [{ torrent_id: 42, title: "已有两人保种" }],
             tracker_truncated: false,
+            seeding_count: 108,
+            seeding_bytes: "2199023255552",
           })
         : Response.json({
             items: [],
@@ -62,6 +64,8 @@ it("recognizes online seeds in one request and reports the ones that are full", 
     expect(
       await screen.findByText(/新认领 102 个.*名额已满 1 个/)
     ).toBeVisible()
+    expect(screen.getByText("总做种数 108 个")).toBeVisible()
+    expect(screen.getByText(/总做种体积 2.*[Tt]/)).toBeVisible()
     await user.click(screen.getByText("查看名额已满的种子，请另选种子"))
     expect(
       screen.getByRole("link", { name: "#42 已有两人保种" })

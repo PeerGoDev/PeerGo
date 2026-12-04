@@ -69,6 +69,7 @@ import { TorrentSwarmOverview } from "~/features/torrent/components/torrent-swar
 import { TorrentRichContent } from "~/features/torrent/components/torrent-rich-content"
 import { TorrentRelatedVersions } from "~/features/torrent/components/torrent-related-versions"
 import { TorrentReportDialog } from "~/features/torrent/components/torrent-report-dialog"
+import { TorrentReseedBounty } from "~/features/torrent/components/reseed-bounty-actions"
 import { TorrentReseedButton } from "~/features/torrent/components/torrent-reseed-button"
 import { TorrentReseedReward } from "~/features/torrent/components/torrent-reseed-reward"
 import {
@@ -422,6 +423,10 @@ function TorrentDetailContent({
                 <TorrentReportDialog
                   torrentId={detail.id}
                   torrentTitle={detail.title}
+                />
+                <TorrentReseedBounty
+                  torrentId={detail.id}
+                  sizeBytes={detail.total_size_bytes}
                 />
               </>
             ) : null}

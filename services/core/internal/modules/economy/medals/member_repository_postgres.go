@@ -46,7 +46,7 @@ SELECT
     definition.id, definition.name, definition.description,
     definition.image_large_path, definition.image_small_path,
     definition.acquisition_method,
-    (definition.display_on_page AND definition.acquisition_method IN ('purchase', 'grant', 'workgroup', 'scratch')) AS shop_visible,
+    definition.display_on_page AS shop_visible,
     definition.price, definition.duration_days,
     definition.upload_bonus_bps, definition.download_discount_bps,
     definition.magic_bonus_bps, definition.invite_bonus,

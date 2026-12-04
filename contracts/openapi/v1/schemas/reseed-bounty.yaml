@@ -1,0 +1,107 @@
+ReseedBountyPolicy:
+  type: object
+  additionalProperties: false
+  required: [enabled, seeding_hours, continuation_days, acceptance_days, fee_percent, maximum_magic, publish_per_week, accept_per_month, pool_initial_magic, pool_maximum_magic, trial_months, survival_days, target_pool_magic, target_completion_percent, target_survival_percent, suggested_amounts, rescue_enabled, rescue_monthly_limit, rescue_minimum_hours, rescue_first_days, rescue_first_magic, rescue_top_days, rescue_top_magic]
+  properties:
+    enabled: { type: boolean }
+    seeding_hours: { type: integer }
+    continuation_days: { type: integer }
+    acceptance_days: { type: integer }
+    fee_percent: { type: integer }
+    maximum_magic: { type: integer, format: int64 }
+    publish_per_week: { type: integer }
+    accept_per_month: { type: integer }
+    pool_initial_magic: { type: integer, format: int64 }
+    pool_maximum_magic: { type: integer, format: int64 }
+    trial_months: { type: integer }
+    survival_days: { type: integer }
+    target_pool_magic: { type: integer, format: int64 }
+    target_completion_percent: { type: integer }
+    target_survival_percent: { type: integer }
+    rescue_enabled: { type: boolean }
+    rescue_monthly_limit: { type: integer }
+    rescue_minimum_hours: { type: integer }
+    rescue_first_days: { type: integer }
+    rescue_first_magic: { type: integer, format: int64 }
+    rescue_top_days: { type: integer }
+    rescue_top_magic: { type: integer, format: int64 }
+    suggested_amounts: { type: array, minItems: 4, maxItems: 4, items: { $ref: '#/ReseedBountySuggestedAmount' } }
+
+ReseedBountySuggestedAmount:
+  type: object
+  additionalProperties: false
+  required: [upper_gib, minimum, maximum]
+  properties:
+    upper_gib: { type: integer }
+    minimum: { type: integer, format: int64 }
+    maximum: { type: integer, format: int64 }
+
+ReseedBountyOffer:
+  type: object
+  additionalProperties: false
+  required: [id, torrent_id, title, channel, state, amount, payout, seeding_hours, continuation_days, accept_until, claims, published_by_me, my_claim, my_hours, self_claim]
+  properties:
+    id: { type: string, format: uuid }
+    torrent_id: { type: integer, format: int64 }
+    title: { type: string }
+    channel: { type: string, enum: [member, official] }
+    state: { type: string, enum: [open, paid, refunded] }
+    amount: { type: integer, format: int64 }
+    payout: { type: integer, format: int64 }
+    seeding_hours: { type: integer }
+    continuation_days: { type: integer }
+    accept_until: { type: string, format: date-time }
+    claims: { type: integer }
+    published_by_me: { type: boolean }
+    my_claim: { type: string }
+    my_hours: { type: integer }
+    self_claim: { type: boolean }
+
+ReseedBountyList:
+  type: object
+  additionalProperties: false
+  required: [policy, items, rescues]
+  properties:
+    policy: { $ref: '#/ReseedBountyPolicy' }
+    items: { type: array, items: { $ref: '#/ReseedBountyOffer' } }
+    rescues: { type: array, items: { $ref: '#/ZeroSeedRescue' } }
+
+ZeroSeedRescue:
+  type: object
+  additionalProperties: false
+  required: [id, torrent_id, title, mine, claimed_at, month_end, reward]
+  properties:
+    id: { type: string, format: uuid }
+    torrent_id: { type: integer, format: int64 }
+    title: { type: string }
+    mine: { type: boolean }
+    claimed_at: { type: string, format: date-time }
+    month_end: { type: string, format: date-time }
+    settled_at: { type: string, format: date-time }
+    reward: { type: integer, format: int64 }
+
+ReseedBountyPublish:
+  type: object
+  additionalProperties: false
+  required: [request_id, torrent_id, amount]
+  properties:
+    request_id: { type: string, format: uuid }
+    torrent_id: { type: integer, format: int64, minimum: 1 }
+    amount: { type: integer, format: int64, minimum: 1 }
+
+ReseedBountyAdministration:
+  type: object
+  additionalProperties: false
+  required: [policy, pool_balance, pool_reserved, pool_initialized, evaluated, accepted, completed, survival_evaluated, surviving]
+  properties:
+    policy: { $ref: '#/ReseedBountyPolicy' }
+    pool_balance: { type: integer, format: int64 }
+    pool_reserved: { type: integer, format: int64 }
+    pool_initialized: { type: boolean }
+    trial_started_at: { type: string, format: date-time }
+    trial_ends_at: { type: string, format: date-time }
+    evaluated: { type: integer }
+    accepted: { type: integer }
+    completed: { type: integer }
+    survival_evaluated: { type: integer }
+    surviving: { type: integer }

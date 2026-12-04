@@ -45,6 +45,7 @@ describe("MedalsPage", () => {
     expect(screen.getByText("2,500 魔力值")).toBeVisible()
     expect(screen.getByRole("button", { name: "购买" })).toBeEnabled()
     expect(screen.getByText("万里挑一")).toBeVisible()
+    expect(screen.getByText("刮刮乐获奖纪念")).toBeVisible()
     expect(screen.getByText("刮刮乐稀有奖品 · 永久收藏")).toBeVisible()
     expect(screen.getByRole("img", { name: "转种组" })).toBeVisible()
     expect(screen.getByText("取得对应工作组成员资格后自动获得")).toBeVisible()
@@ -164,6 +165,7 @@ const overview: MemberMedalOverview = {
     {
       id: "4",
       name: "万里挑一",
+      description: "刮刮乐获奖纪念",
       acquisition_method: "scratch",
       shop_visible: true,
       price: "0",

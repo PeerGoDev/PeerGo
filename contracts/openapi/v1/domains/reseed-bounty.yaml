@@ -1,0 +1,143 @@
+MemberReseedBountiesPath:
+  get:
+    operationId: listMyReseedBounties
+    summary: 查看补种悬赏和本人接单进展
+    tags: [economy]
+    x-audience: [web]
+    x-owner: core-economy
+    x-permission: torrent.read
+    x-credential-audience: web-session
+    parameters:
+      - name: torrent_ids
+        in: query
+        schema: { type: array, maxItems: 100, items: { type: integer, format: int64, minimum: 1 } }
+    responses:
+      "200":
+        description: 补种悬赏数据。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/reseed-bounty.yaml#/ReseedBountyList" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+  post:
+    operationId: publishMemberReseedBounty
+    summary: 冻结本人魔力并发布补种悬赏
+    tags: [economy]
+    x-audience: [web]
+    x-owner: core-economy
+    x-permission: torrent.reseed.request.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/reseed-bounty.yaml#/ReseedBountyPublish" }
+    responses:
+      "204":
+        description: 操作成功。
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+AcceptReseedBountyPath:
+  post:
+    operationId: acceptReseedBounty
+    summary: 领取补种悬赏
+    tags: [economy]
+    x-audience: [web]
+    x-owner: core-economy
+    x-permission: torrent.reseed.request.self
+    x-credential-audience: web-session
+    parameters:
+      - name: bounty_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    responses:
+      "204":
+        description: 操作成功。
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+ClaimZeroSeedRescuePath:
+  post:
+    operationId: claimZeroSeedRescue
+    summary: 认领零做种救援或续保上月救援
+    tags: [economy]
+    x-audience: [web]
+    x-owner: core-economy
+    x-permission: torrent.reseed.request.self
+    x-credential-audience: web-session
+    parameters:
+      - name: torrent_id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    responses:
+      "204":
+        description: 操作成功。
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+OfficialReseedBountiesPath:
+  post:
+    operationId: publishOfficialReseedBounty
+    summary: 从官方奖金池发布零做种悬赏
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.seedingreward.policy.issue
+    x-credential-audience: staff-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/reseed-bounty.yaml#/ReseedBountyPublish" }
+    responses:
+      "204":
+        description: 操作成功。
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+ReseedBountySettingsPath:
+  get:
+    operationId: getReseedBountySettings
+    summary: 查看补种悬赏规则、奖金池和试运行统计
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.seedingreward.policy.read
+    x-credential-audience: staff-session
+    responses:
+      "200":
+        description: 补种悬赏数据。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/reseed-bounty.yaml#/ReseedBountyAdministration" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+  put:
+    operationId: saveReseedBountySettings
+    summary: 即时保存补种悬赏规则
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.seedingreward.policy.issue
+    x-credential-audience: staff-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/reseed-bounty.yaml#/ReseedBountyPolicy" }
+    responses:
+      "204":
+        description: 操作成功。
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }

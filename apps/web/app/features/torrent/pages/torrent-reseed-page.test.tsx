@@ -34,6 +34,13 @@ describe("TorrentReseedPage", () => {
     const sorts: Array<string | null> = []
     vi.stubGlobal("fetch", async (request: Request) => {
       const url = new URL(request.url)
+      if (url.pathname === "/api/v1/me/capabilities")
+        return Response.json({ items: [] })
+      if (url.pathname === "/api/v1/me/reseed-bounties")
+        return Response.json({
+          policy: { enabled: false, suggested_amounts: [] },
+          items: [],
+        })
       if (url.pathname !== "/api/v1/torrents/reseed-zero")
         return Response.json(session)
       const sort = url.searchParams.get("sort")
@@ -51,6 +58,7 @@ describe("TorrentReseedPage", () => {
             size_bytes: "2147483648",
             seeders: 0,
             leechers: 3,
+            completed: 7,
             zero_since: "2026-12-01T00:00:00Z",
             observed_at: "2026-12-02T01:00:00Z",
           },
@@ -69,6 +77,7 @@ describe("TorrentReseedPage", () => {
     expect(await screen.findByText("较早断种")).toBeVisible()
     expect(screen.getByRole("table")).toHaveTextContent("1 天 1 小时")
     expect(screen.getByRole("table")).toHaveTextContent("匿名")
+    expect(screen.getByRole("table")).toHaveTextContent("0 / 3 / 7")
     await user.selectOptions(
       screen.getByRole("combobox", { name: "排序" }),
       "largest"

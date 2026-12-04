@@ -27,6 +27,7 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/economy/magicstore"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/medals"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/membergift"
+	"github.com/peergo/peergo/services/core/internal/modules/economy/reseedbounty"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/reseedreward"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/seedingreward"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/torrentpurchase"
@@ -323,6 +324,11 @@ func main() {
 	reseedRewardRepository, err := reseedreward.NewPostgresRepository(pool)
 	if err != nil {
 		logger.Error("compose reseed reward repository", "error", err)
+		os.Exit(1)
+	}
+	reseedBounties, err := reseedbounty.NewRepository(pool)
+	if err != nil {
+		logger.Error("compose reseed bounty repository", "error", err)
 		os.Exit(1)
 	}
 	reseedRewardAdministrationService, err := reseedreward.NewAdministration(reseedRewardRepository, authorizationService)
@@ -1131,6 +1137,7 @@ func main() {
 		Workgroups:                  workgroupService,
 		SeedingRewardAdministration: seedingRewardAdministrationService,
 		ReseedRewardAdministration:  reseedRewardAdministrationService,
+		ReseedBounties:              reseedBounties,
 		LevelPolicyAdministration:   levelPolicyAdministrationService,
 		ContributionExperience:      contributionExperienceService,
 		MedalAdministration:         medalAdministrationService,

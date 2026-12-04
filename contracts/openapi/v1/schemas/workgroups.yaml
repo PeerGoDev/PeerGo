@@ -47,6 +47,8 @@ RetentionImportResult:
     already_claimed: { type: integer, minimum: 0 }
     outside_policy: { type: integer, minimum: 0 }
     tracker_truncated: { type: boolean }
+    seeding_count: { type: integer, minimum: 0, description: "Total distinct torrents currently seeded according to Tracker." }
+    seeding_bytes: { $ref: 'economy.yaml#/UnsignedIntegerText' }
     at_capacity:
       type: array
       items: { $ref: '#/RetentionImportFullSeed' }

@@ -27,6 +27,13 @@ import {
 } from "~/components/ui/table"
 import { useWebSession } from "~/features/auth/api/session.mutations"
 import {
+  BountySummary,
+  ReseedBountyActions,
+  ZeroSeedRescueAction,
+  useBountySession,
+  useReseedBountyList,
+} from "~/features/torrent/components/reseed-bounty-actions"
+import {
   type OpenTorrentReseedRequest,
   useOpenTorrentReseedRequests,
 } from "~/features/torrent/api/torrent.queries"
@@ -49,6 +56,7 @@ export function TorrentReseedPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [hideNsfw, setHideNsfw] = useNsfwFilter()
   const showRequests = searchParams.get("view") === "requests"
+  const showMine = searchParams.get("view") === "mine"
   const requestedPage = Number(searchParams.get("page") ?? 1)
   const page =
     Number.isSafeInteger(requestedPage) &&
@@ -111,10 +119,10 @@ export function TorrentReseedPage() {
         <Link
           to="/torrents/reseed"
           className={buttonVariants({
-            variant: showRequests ? "outline" : "default",
+            variant: showRequests || showMine ? "outline" : "default",
             size: "sm",
           })}
-          aria-current={showRequests ? undefined : "page"}
+          aria-current={showRequests || showMine ? undefined : "page"}
         >
           0 做种种子
         </Link>
@@ -128,8 +136,23 @@ export function TorrentReseedPage() {
         >
           会员补种请求
         </Link>
+        <Link
+          to="?view=mine"
+          className={buttonVariants({
+            variant: showMine ? "default" : "outline",
+            size: "sm",
+          })}
+          aria-current={showMine ? "page" : undefined}
+        >
+          我的悬赏与救援
+        </Link>
       </nav>
-      {!showRequests ? (
+      {showMine ? (
+        <MyBounties
+          userId={session.data?.user.id}
+          csrfToken={session.data?.csrf_token}
+        />
+      ) : !showRequests ? (
         <ZeroSeedDirectory enabled={authenticated} hideNsfw={hideNsfw} />
       ) : requests.isError ? (
         <Alert variant="destructive">
@@ -256,6 +279,12 @@ function ZeroSeedDirectory({
     Math.max(1, Math.ceil((directory.data?.total ?? 0) / pageSize))
   )
   const pageOutOfRange = Boolean(directory.data) && page > totalPages
+  const bountySession = useBountySession()
+  const bounties = useReseedBountyList(
+    bountySession.userId,
+    directory.data?.items.map((item) => item.torrent_id) ?? []
+  )
+  const policy = bounties.data?.policy
 
   React.useEffect(() => {
     if (pageOutOfRange) setPage(totalPages)
@@ -301,6 +330,14 @@ function ZeroSeedDirectory({
         <TorrentListSkeleton />
       ) : directory.data.items.length > 0 ? (
         <>
+          {policy ? (
+            <p className="text-sm text-muted-foreground">
+              {policy.rescue_enabled
+                ? `0 种救援每人每月最多 ${policy.rescue_monthly_limit} 个。单种有效做种达 ${policy.rescue_minimum_hours} 小时，认领满 ${policy.rescue_first_days} 天可得 ${formatInteger(policy.rescue_first_magic)} 魔力，满 ${policy.rescue_top_days} 天可得 ${formatInteger(policy.rescue_top_magic)} 魔力。UTC 月末按最高档发一次。`
+                : "0 种救援认领暂未开放。"}
+              {!policy.enabled && "补种悬赏发布和接单暂未开放。"}
+            </p>
+          ) : null}
           <Card className="gap-0 overflow-hidden py-0">
             <Table aria-label="零做种种子">
               <TableHeader>
@@ -310,42 +347,90 @@ function ZeroSeedDirectory({
                   <TableHead>分类</TableHead>
                   <TableHead>体积</TableHead>
                   <TableHead>上传者</TableHead>
-                  <TableHead>做种 / 下载</TableHead>
+                  <TableHead>做种 / 下载 / 完成</TableHead>
                   <TableHead>断种时长</TableHead>
                   <TableHead>Tracker 更新时间</TableHead>
+                  <TableHead>悬赏魔力</TableHead>
+                  <TableHead>接单剩余时间</TableHead>
+                  <TableHead>操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {directory.data.items.map((seed) => (
-                  <TableRow key={seed.torrent_id}>
-                    <TableCell>{formatInteger(seed.torrent_id)}</TableCell>
-                    <TableCell className="min-w-60 whitespace-normal">
-                      <Link
-                        className="text-link"
-                        to={`/torrents/${seed.torrent_id}`}
+                {directory.data.items.map((seed) => {
+                  const offer = bounties.data?.items?.find(
+                    (task) => task.torrent_id === seed.torrent_id
+                  )
+                  const rescue = bounties.data?.rescues?.find(
+                    (item) => item.torrent_id === seed.torrent_id
+                  )
+                  return (
+                    <TableRow key={seed.torrent_id}>
+                      <TableCell>{formatInteger(seed.torrent_id)}</TableCell>
+                      <TableCell className="min-w-60 whitespace-normal">
+                        <Link
+                          className="text-link"
+                          to={`/torrents/${seed.torrent_id}`}
+                        >
+                          {seed.title}
+                        </Link>
+                      </TableCell>
+                      <TableCell>{seed.category}</TableCell>
+                      <TableCell>{formatBytes(seed.size_bytes)}</TableCell>
+                      <TableCell>{seed.uploader}</TableCell>
+                      <TableCell>
+                        {seed.seeders} / {formatInteger(seed.leechers)} /{" "}
+                        {formatInteger(seed.completed ?? 0)}
+                      </TableCell>
+                      <TableCell
+                        title={`观测起点 ${formatCompactDateTime(seed.zero_since)}`}
                       >
-                        {seed.title}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{seed.category}</TableCell>
-                    <TableCell>{formatBytes(seed.size_bytes)}</TableCell>
-                    <TableCell>{seed.uploader}</TableCell>
-                    <TableCell>
-                      {seed.seeders} / {formatInteger(seed.leechers)}
-                    </TableCell>
-                    <TableCell
-                      title={`观测起点 ${formatCompactDateTime(seed.zero_since)}`}
-                    >
-                      {formatZeroSeedDuration(
-                        seed.zero_since,
-                        seed.observed_at
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {formatCompactDateTime(seed.observed_at)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                        {formatZeroSeedDuration(
+                          seed.zero_since,
+                          seed.observed_at
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {formatCompactDateTime(seed.observed_at)}
+                      </TableCell>
+                      <TableCell>
+                        {offer ? formatInteger(offer.amount) : "—"}
+                      </TableCell>
+                      <TableCell>
+                        {offer
+                          ? Date.parse(offer.accept_until) > Date.now()
+                            ? formatZeroSeedDuration(
+                                new Date().toISOString(),
+                                offer.accept_until
+                              )
+                            : "已截止接单"
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="space-y-2">
+                        {policy && bountySession.csrfToken ? (
+                          <ReseedBountyActions
+                            torrentId={seed.torrent_id}
+                            sizeBytes={Number(seed.size_bytes)}
+                            policy={policy}
+                            offer={offer}
+                            csrfToken={bountySession.csrfToken}
+                            officialToken={bountySession.officialToken}
+                          />
+                        ) : null}
+                        {rescue ? (
+                          <p className="text-xs text-muted-foreground">
+                            {rescue.mine ? "我已认领救援" : "本月已有救援认领"}
+                          </p>
+                        ) : policy?.rescue_enabled &&
+                          bountySession.csrfToken ? (
+                          <ZeroSeedRescueAction
+                            torrentId={seed.torrent_id}
+                            csrfToken={bountySession.csrfToken}
+                          />
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           </Card>
@@ -369,6 +454,73 @@ function ZeroSeedDirectory({
         </Card>
       )}
     </section>
+  )
+}
+
+function MyBounties({
+  userId,
+  csrfToken,
+}: {
+  userId?: string
+  csrfToken?: string
+}) {
+  const list = useReseedBountyList(userId)
+  if (list.isPending) return <TorrentListSkeleton />
+  if (list.isError)
+    return <p role="alert">{requestErrorDescription(list.error)}</p>
+  const { items, rescues = [], policy } = list.data
+  if (!items.length && !rescues.length)
+    return <p className="text-muted-foreground">暂无悬赏、接单或救援记录。</p>
+  const currentMonth = new Date().toISOString().slice(0, 7)
+  const activeTorrentIDs = new Set(
+    rescues
+      .filter((rescue) => Date.parse(rescue.month_end) > Date.now())
+      .map((rescue) => rescue.torrent_id)
+  )
+  return (
+    <ul className="grid gap-2">
+      {rescues.map((rescue) => (
+        <li key={rescue.id} className="space-y-1 rounded-md border bg-card p-3">
+          <Link
+            className="font-medium text-link"
+            to={`/torrents/${rescue.torrent_id}`}
+          >
+            {rescue.title}
+          </Link>
+          <p className="text-sm text-muted-foreground">
+            {rescue.claimed_at.slice(0, 7)} 0 种救援 ·{" "}
+            {rescue.settled_at
+              ? rescue.reward > 0
+                ? `已发放 ${formatInteger(rescue.reward)} 魔力`
+                : "未达到奖励门槛"
+              : Date.parse(rescue.month_end) > Date.now()
+                ? "做种统计中"
+                : "等待证据和月结"}
+          </p>
+          {policy.rescue_enabled &&
+          csrfToken &&
+          rescue.month_end.slice(0, 7) === currentMonth &&
+          !activeTorrentIDs.has(rescue.torrent_id) ? (
+            <ZeroSeedRescueAction
+              torrentId={rescue.torrent_id}
+              csrfToken={csrfToken}
+              renew
+            />
+          ) : null}
+        </li>
+      ))}
+      {items.map((offer) => (
+        <li key={offer.id} className="space-y-1 rounded-md border bg-card p-3">
+          <Link
+            className="font-medium text-link"
+            to={`/torrents/${offer.torrent_id}`}
+          >
+            {offer.title}
+          </Link>
+          <BountySummary offer={offer} />
+        </li>
+      ))}
+    </ul>
   )
 }
 

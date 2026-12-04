@@ -228,6 +228,16 @@ paths:
     $ref: "./domains/torrents.yaml#/OpenTorrentReseedRequestsPath"
   /api/v1/torrents/reseed-zero:
     $ref: "./domains/torrents.yaml#/ZeroSeedTorrentsPath"
+  /api/v1/me/reseed-bounties:
+    $ref: "./domains/reseed-bounty.yaml#/MemberReseedBountiesPath"
+  /api/v1/me/reseed-bounties/{bounty_id}/accept:
+    $ref: "./domains/reseed-bounty.yaml#/AcceptReseedBountyPath"
+  /api/v1/me/zero-seed-rescues/{torrent_id}/claim:
+    $ref: "./domains/reseed-bounty.yaml#/ClaimZeroSeedRescuePath"
+  /api/v1/admin/reseed-bounties:
+    $ref: "./domains/reseed-bounty.yaml#/OfficialReseedBountiesPath"
+  /api/v1/admin/settings/reseed-bounties:
+    $ref: "./domains/reseed-bounty.yaml#/ReseedBountySettingsPath"
   /api/v1/me/torrent-bookmarks:
     $ref: "./domains/torrents.yaml#/MyTorrentBookmarksPath"
   /api/v1/me/torrent-bookmark-statuses:

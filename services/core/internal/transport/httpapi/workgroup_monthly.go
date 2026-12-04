@@ -67,6 +67,11 @@ func (h *Handler) ImportMyRetentionChoices(ctx context.Context, request generate
 	response := generated.ImportMyRetentionChoices200JSONResponse{
 		Claimed: result.Claimed, AlreadyClaimed: result.AlreadyClaimed, OutsidePolicy: result.OutsidePolicy,
 		TrackerTruncated: result.TrackerTruncated, AtCapacity: make([]generated.RetentionImportFullSeed, 0, len(result.AtCapacity)),
+		SeedingCount: result.SeedingCount,
+	}
+	if result.SeedingBytes != nil {
+		bytes := strconv.FormatInt(*result.SeedingBytes, 10)
+		response.SeedingBytes = &bytes
 	}
 	for _, seed := range result.AtCapacity {
 		response.AtCapacity = append(response.AtCapacity, generated.RetentionImportFullSeed{TorrentId: seed.TorrentID, Title: seed.Title})

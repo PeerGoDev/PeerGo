@@ -89,6 +89,7 @@ func validTransactionType(value TransactionType) bool {
 		TransactionPromotionBuy, TransactionMedalBuy, TransactionMemberGift, TransactionTip,
 		TransactionSocialRedPacketFund, TransactionSocialRedPacketClaim, TransactionRefund, TransactionAdjustment,
 		TransactionMagicShopPurchase, TransactionScratchCardPurchase, TransactionScratchCardPayout,
+		TransactionReseedBountyFund, TransactionReseedBountyPayout, TransactionReseedBountyRefund,
 		TransactionLotteryTicket, TransactionLotteryPayout, TransactionLotteryBurn,
 		TransactionPvPStake, TransactionPvPPayout, TransactionPvPRefund:
 		return true

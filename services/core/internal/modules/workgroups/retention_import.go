@@ -30,6 +30,8 @@ type RetentionImportResult struct {
 	OutsidePolicy    int
 	AtCapacity       []RetentionImportFullSeed
 	TrackerTruncated bool
+	SeedingCount     *int
+	SeedingBytes     *int64
 }
 
 func (service *Service) ImportMyRetentionChoices(ctx context.Context, cookie, csrf string) (RetentionImportResult, error) {
@@ -58,6 +60,14 @@ func (service *Service) ImportMyRetentionChoices(ctx context.Context, cookie, cs
 	slices.Sort(torrentIDs)
 	result, err := service.repository.ImportRetentionChoices(ctx, session.User.ID, slices.Compact(torrentIDs), decision.ID, now)
 	result.TrackerTruncated = peers.Truncated
+	if err == nil && service.seedingTotals != nil {
+		userID := session.User.ID.String()
+		if totals, totalErr := service.seedingTotals.SeedingTotals(ctx, []string{userID}); totalErr == nil {
+			if total, found := totals[userID]; found {
+				result.SeedingCount, result.SeedingBytes = &total.Count, &total.Bytes
+			}
+		}
+	}
 	return result, err
 }
 

@@ -17,6 +17,7 @@ type ZeroSeedTorrent struct {
 	Uploader   string
 	SizeBytes  int64
 	Leechers   int
+	Completed  int
 	ZeroSince  time.Time
 	ObservedAt time.Time
 }
@@ -61,7 +62,7 @@ func (r *PostgresRepository) ListZeroSeedTorrents(ctx context.Context, limit, of
 		}
 		items = append(items, ZeroSeedTorrent{
 			TorrentID: row.TorrentID, Title: row.Title, Category: row.Category, Uploader: row.Uploader,
-			SizeBytes: row.SizeBytes, Leechers: int(row.Leechers), ZeroSince: row.ZeroSince.Time.UTC(), ObservedAt: row.ObservedAt.Time.UTC(),
+			SizeBytes: row.SizeBytes, Leechers: int(row.Leechers), Completed: int(row.Completed), ZeroSince: row.ZeroSince.Time.UTC(), ObservedAt: row.ObservedAt.Time.UTC(),
 		})
 	}
 	return items, int(rows[0].Total), nil
