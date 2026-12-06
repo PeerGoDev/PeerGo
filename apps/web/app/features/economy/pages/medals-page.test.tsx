@@ -52,11 +52,33 @@ describe("MedalsPage", () => {
     expect(screen.getByRole("img", { name: "老站贡献者" })).toBeVisible()
     expect(screen.getByText("由管理员颁发")).toBeVisible()
     expect(screen.queryByText("内部纪念章")).not.toBeInTheDocument()
-    expect(screen.queryByText("上传 +15%")).not.toBeInTheDocument()
+    // 展示型勋章的权益仍应显示（修复：过去 displayOnly 分支会隐藏权益徽章）
+    expect(screen.getByText("上传 +15%")).toBeVisible()
     expect(screen.getAllByRole("button", { name: "购买" })).toHaveLength(1)
 
     await user.click(screen.getByText("我的勋章"))
     expect(screen.getByText("内部纪念章")).toBeVisible()
+  })
+
+  it("shows benefit badges on display-only shop medals that carry benefits", async () => {
+    const user = userEvent.setup()
+    const queryClient = medalQueryClient()
+
+    render(
+      <MemoryRouter initialEntries={["/medals"]}>
+        <QueryClientProvider client={queryClient}>
+          <MedalsPage />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+
+    await user.click(await screen.findByText("勋章商店"))
+
+    // 非购买类勋章（grant/scratch/workgroup）在商店中只做展示，
+    // 但配置了权益时仍应向用户呈现加成信息。
+    expect(screen.getByText("下载 -5%")).toBeVisible()
+    expect(screen.getByText("魔力 +10%")).toBeVisible()
+    expect(screen.getByText("邀请 +2")).toBeVisible()
   })
 })
 

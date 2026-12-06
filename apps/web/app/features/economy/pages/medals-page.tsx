@@ -466,98 +466,96 @@ function MedalCard({
           ) : null}
         </CardDescription>
       </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex min-h-5 flex-wrap gap-2">
+          <BenefitBadges medal={medal} />
+        </div>
+        {medal.holding?.expires_at ? (
+          <p className="text-xs text-muted-foreground">
+            有效期至 {formatCompactDateTime(medal.holding.expires_at)}
+          </p>
+        ) : null}
+        {shop && !displayOnly ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium tabular-nums">
+              {formatInteger(medal.price)} 魔力值
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {medal.duration_days === 0
+                  ? "永久"
+                  : `${medal.duration_days} 天`}
+              </span>
+            </p>
+            {medal.inventory ? (
+              <span className="text-xs text-muted-foreground">
+                库存 {medal.inventory}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </CardContent>
       {displayOnly ? null : (
-        <>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex min-h-5 flex-wrap gap-2">
-              <BenefitBadges medal={medal} />
-            </div>
-            {medal.holding?.expires_at ? (
-              <p className="text-xs text-muted-foreground">
-                有效期至 {formatCompactDateTime(medal.holding.expires_at)}
-              </p>
-            ) : null}
-            {shop ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-medium tabular-nums">
-                  {formatInteger(medal.price)} 魔力值
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">
-                    {medal.duration_days === 0
-                      ? "永久"
-                      : `${medal.duration_days} 天`}
-                  </span>
-                </p>
-                {medal.inventory ? (
-                  <span className="text-xs text-muted-foreground">
-                    库存 {medal.inventory}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </CardContent>
-          <CardFooter className="gap-2">
-            {shop ? (
+        <CardFooter className="gap-2">
+          {shop ? (
+            <Button
+              className="flex-1"
+              disabled={!medal.purchasable || busy}
+              onClick={onPurchase}
+            >
+              {busy ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <ShoppingBagIcon data-icon="inline-start" />
+              )}
+              {medal.purchasable
+                ? "购买"
+                : medal.purchase_unavailable_reason || "暂不可购买"}
+            </Button>
+          ) : medal.is_workgroup ? (
+            <Button variant="outline" className="flex-1" disabled>
+              工作组权益自动生效
+            </Button>
+          ) : (
+            <>
               <Button
+                variant={
+                  medal.holding?.state === "wearing" ? "outline" : "default"
+                }
                 className="flex-1"
-                disabled={!medal.purchasable || busy}
-                onClick={onPurchase}
+                disabled={!holdingActive || busy}
+                onClick={() => onWearing(medal.holding?.state !== "wearing")}
               >
-                {busy ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <ShoppingBagIcon data-icon="inline-start" />
-                )}
-                {medal.purchasable
-                  ? "购买"
-                  : medal.purchase_unavailable_reason || "暂不可购买"}
+                {busy ? <Spinner data-icon="inline-start" /> : null}
+                {!holdingActive
+                  ? "已过期"
+                  : medal.holding?.state === "wearing"
+                    ? "取下"
+                    : "佩戴"}
               </Button>
-            ) : medal.is_workgroup ? (
-              <Button variant="outline" className="flex-1" disabled>
-                工作组权益自动生效
-              </Button>
-            ) : (
-              <>
-                <Button
-                  variant={
-                    medal.holding?.state === "wearing" ? "outline" : "default"
-                  }
-                  className="flex-1"
-                  disabled={!holdingActive || busy}
-                  onClick={() => onWearing(medal.holding?.state !== "wearing")}
-                >
-                  {busy ? <Spinner data-icon="inline-start" /> : null}
-                  {!holdingActive
-                    ? "已过期"
-                    : medal.holding?.state === "wearing"
-                      ? "取下"
-                      : "佩戴"}
-                </Button>
-                {medal.holding?.state === "wearing" ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="上移勋章"
-                      disabled={firstWearing || busy}
-                      onClick={() => onPriority("up")}
-                    >
-                      <ChevronUpIcon />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="下移勋章"
-                      disabled={lastWearing || busy}
-                      onClick={() => onPriority("down")}
-                    >
-                      <ChevronDownIcon />
-                    </Button>
-                  </>
-                ) : null}
-              </>
-            )}
-          </CardFooter>
-        </>
+              {medal.holding?.state === "wearing" ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="上移勋章"
+                    disabled={firstWearing || busy}
+                    onClick={() => onPriority("up")}
+                  >
+                    <ChevronUpIcon />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="下移勋章"
+                    disabled={lastWearing || busy}
+                    onClick={() => onPriority("down")}
+                  >
+                    <ChevronDownIcon />
+                  </Button>
+                </>
+              ) : null}
+            </>
+          )}
+        </CardFooter>
       )}
     </Card>
   )
