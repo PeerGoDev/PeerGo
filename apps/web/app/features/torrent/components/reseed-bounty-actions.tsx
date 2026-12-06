@@ -272,10 +272,10 @@ export function ReseedBountyActions({
               </label>
               {validAmount ? (
                 <p className="text-xs text-muted-foreground">
-                  冻结 {formatInteger(gross + fee)}{" "}
-                  魔力，含发布方额外承担的手续费 {formatInteger(fee)} 魔力（
-                  {policy.fee_percent}%）。接单人到账 {formatInteger(gross)}{" "}
-                  魔力。
+                  冻结悬赏额 {formatInteger(gross)} 魔力，其中手续费{" "}
+                  {formatInteger(fee)} 魔力（{policy.fee_percent}%）
+                  从悬赏额内扣，接单人到账 {formatInteger(gross - fee)} 魔力。
+                  无人接单时全额退回 {formatInteger(gross)} 魔力。
                 </p>
               ) : null}
               {publish.error ? (

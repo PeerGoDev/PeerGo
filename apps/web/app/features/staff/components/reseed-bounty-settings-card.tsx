@@ -17,6 +17,11 @@ import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
 import { formatCompactDateTime } from "~/shared/formatters/date-time"
 import { formatInteger } from "~/shared/formatters/integer"
 
+function percent(value: number, total: number): string {
+  if (total <= 0) return "—"
+  return `${Math.round((value / total) * 100)}%`
+}
+
 type Policy = components["schemas"]["ReseedBountyPolicy"]
 type Overview = components["schemas"]["ReseedBountyAdministration"]
 type NumberKey = Exclude<
@@ -30,7 +35,7 @@ const fields: Array<[NumberKey, string]> = [
   ["seeding_hours", "达标所需连续做种小时"],
   ["continuation_days", "达标后的续保天数"],
   ["acceptance_days", "开放接单和接单后开始做种期限（天）"],
-  ["fee_percent", "发布方额外承担的费率（%）"],
+  ["fee_percent", "从悬赏额内扣的手续费（%）"],
   ["maximum_magic", "单笔悬赏上限（魔力）"],
   ["publish_per_week", "每人每周发布上限"],
   ["accept_per_month", "每人每月接单上限"],
@@ -90,7 +95,7 @@ export function ReseedBountySettingsCard({
       <CardHeader>
         <CardTitle>补种悬赏</CardTitle>
         <CardDescription>
-          发布方预留奖金和手续费，接单人完成做种和续保后领取全额奖金。
+          手续费从悬赏额内扣，接单人完成做种和续保后领取扣除手续费后的金额。
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -147,8 +152,9 @@ function BountyPolicyForm({
         ) : null}
         <p>
           已有 {data.accepted} 单被领取，已完成 {data.completed} /{" "}
-          {data.evaluated} 单，存活 {data.surviving} / {data.survival_evaluated}{" "}
-          单。
+          {data.evaluated} 单（完成率 {percent(data.completed, data.evaluated)}
+          ），存活 {data.surviving} / {data.survival_evaluated} 单（存活率{" "}
+          {percent(data.surviving, data.survival_evaluated)}）。
         </p>
         <Link className="w-fit text-link" to="/torrents/reseed">
           前往补种专区挑选官方悬赏

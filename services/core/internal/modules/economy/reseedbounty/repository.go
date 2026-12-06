@@ -13,6 +13,13 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/economy"
 )
 
+const (
+	// FeeModeExtra 是历史规则：发布方在悬赏额之外额外承担手续费，接单人全额到账。
+	FeeModeExtra = "extra"
+	// FeeModeDeduct 是新规则：手续费从悬赏额内扣，接单人拿扣除手续费后的金额。
+	FeeModeDeduct = "deduct"
+)
+
 var (
 	ErrInput        = errors.New("invalid reseed bounty input")
 	ErrClosed       = errors.New("bounty unavailable")
@@ -25,6 +32,15 @@ var (
 	escrowAccount   = uuid.MustParse("00000000-0000-7000-8000-000000000019")
 	ledgerNamespace = uuid.MustParse("62b96c6d-f276-4a7e-9dfa-e5d91b8c7c3e")
 )
+
+// amountsForMode 按悬赏发布时锁定的费率模式计算冻结额与接单人到账额。
+// 两种模式下手续费都进入官方奖金池，差额由发布方或接单人承担，取决于模式。
+func amountsForMode(amount, fee int64, mode string) (reserved, payout int64) {
+	if mode == FeeModeDeduct {
+		return amount, amount - fee
+	}
+	return amount + fee, amount
+}
 
 type Repository struct {
 	pool   *pgxpool.Pool
@@ -73,7 +89,8 @@ type Offer struct {
 
 func (r *Repository) List(ctx context.Context, userID uuid.UUID, torrentIDs []int64) ([]Offer, error) {
 	rows, err := r.pool.Query(ctx, `
-SELECT bounty.id,bounty.torrent_id,torrent.title,bounty.channel,bounty.state,bounty.amount,bounty.amount,
+SELECT bounty.id,bounty.torrent_id,torrent.title,bounty.channel,bounty.state,bounty.amount,
+       CASE WHEN bounty.fee_mode='deduct' THEN bounty.amount-bounty.fee ELSE bounty.amount END,
        bounty.seeding_hours,bounty.continuation_days,bounty.accept_until,
        (SELECT count(*)::int FROM economy.reseed_bounty_claims WHERE bounty_id=bounty.id),
        bounty.publisher_id=$1,
@@ -175,7 +192,7 @@ WHERE publisher_id=$1 AND created_at>=$2`, input.UserID, weekStart(now)).Scan(&p
 	}
 
 	fee := input.Amount * int64(policy.FeePercent) / 100
-	reserved := input.Amount + fee
+	reserved, _ := amountsForMode(input.Amount, fee, FeeModeDeduct)
 	source := input.UserID
 	if input.Official {
 		source = poolAccount
@@ -194,10 +211,10 @@ WHERE publisher_id=$1 AND created_at>=$2`, input.UserID, weekStart(now)).Scan(&p
 	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO economy.reseed_bounties
-(id,torrent_id,publisher_id,channel,amount,fee,seeding_hours,continuation_days,acceptance_days,survival_days,created_at,accept_until,next_window,
+(id,torrent_id,publisher_id,channel,amount,fee,fee_mode,seeding_hours,continuation_days,acceptance_days,survival_days,created_at,accept_until,next_window,
  uploader_id,size_bytes,category_id,zero_since,excluded_from_trial,decision_id,funding_transaction_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-		input.ID, input.TorrentID, input.UserID, channel, input.Amount, fee,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		input.ID, input.TorrentID, input.UserID, channel, input.Amount, fee, FeeModeDeduct,
 		policy.SeedingHours, policy.ContinuationDays, policy.AcceptanceDays, policy.SurvivalDays, now, now.AddDate(0, 0, policy.AcceptanceDays), nextFullHour(now),
 		uploader, size, category, zeroSince, zeroSince == nil, input.DecisionID, funded)
 	if err != nil {
