@@ -16,6 +16,7 @@ import (
 
 type ReseedBountyRepository interface {
 	Policy(context.Context) (reseedbounty.Policy, error)
+	PoolBalance(context.Context) (int64, error)
 	List(context.Context, uuid.UUID, []int64) ([]reseedbounty.Offer, error)
 	ListRescues(context.Context, uuid.UUID, []int64, time.Time) ([]reseedbounty.Rescue, error)
 	Publish(context.Context, reseedbounty.Publish, time.Time) error
@@ -54,6 +55,10 @@ func (h *Handler) ListMyReseedBounties(ctx context.Context, request generated.Li
 	if err != nil {
 		return nil, err
 	}
+	poolBalance, err := h.reseedBounties.PoolBalance(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var torrentIDs []int64
 	if request.Params.TorrentIds != nil {
 		torrentIDs = *request.Params.TorrentIds
@@ -67,7 +72,8 @@ func (h *Handler) ListMyReseedBounties(ctx context.Context, request generated.Li
 		return nil, err
 	}
 	response := generated.ListMyReseedBounties200JSONResponse{
-		Policy: bountyPolicyDTO(policy), Items: make([]generated.ReseedBountyOffer, 0, len(items)),
+		Policy: bountyPolicyDTO(policy), PoolBalance: poolBalance,
+		Items:   make([]generated.ReseedBountyOffer, 0, len(items)),
 		Rescues: make([]generated.ZeroSeedRescue, 0, len(rescues)),
 	}
 	for _, item := range items {
@@ -82,7 +88,10 @@ func (h *Handler) ListMyReseedBounties(ctx context.Context, request generated.Li
 	for _, rescue := range rescues {
 		response.Rescues = append(response.Rescues, generated.ZeroSeedRescue{
 			Id: rescue.ID, TorrentId: rescue.TorrentID, Title: rescue.Title, Mine: rescue.Mine,
+			ClaimantName: rescue.ClaimantName,
 			ClaimedAt: rescue.ClaimedAt, MonthEnd: rescue.MonthEnd, SettledAt: rescue.SettledAt, Reward: rescue.Reward,
+			CancelledAt: rescue.CancelledAt, CancelReason: rescue.CancelReason,
+			WindowDays: rescue.WindowDays, FirstHours: rescue.FirstHours, TopHours: rescue.TopHours,
 		})
 	}
 	return response, nil
@@ -225,15 +234,17 @@ func bountyStatus(err error) int {
 	switch {
 	case errors.Is(err, identity.ErrSessionNotFound):
 		return http.StatusUnauthorized
-	case errors.Is(err, authz.ErrForbidden), errors.Is(err, identity.ErrInvalidCSRF), errors.Is(err, reseedbounty.ErrRelated), errors.Is(err, reseedbounty.ErrUploader):
+	case errors.Is(err, authz.ErrForbidden), errors.Is(err, identity.ErrInvalidCSRF), errors.Is(err, reseedbounty.ErrRelated), errors.Is(err, reseedbounty.ErrSelfClaim), errors.Is(err, reseedbounty.ErrUploader), errors.Is(err, reseedbounty.ErrOfficialDisabled):
 		return http.StatusForbidden
 	case errors.Is(err, reseedbounty.ErrInput):
 		return http.StatusBadRequest
-	case errors.Is(err, reseedbounty.ErrLimit):
+	case errors.Is(err, reseedbounty.ErrLimit), errors.Is(err, reseedbounty.ErrRescueBanned):
 		return http.StatusTooManyRequests
 	case errors.Is(err, reseedbounty.ErrClosed), errors.Is(err, reseedbounty.ErrConflict), errors.Is(err, reseedbounty.ErrPool), errors.Is(err, economy.ErrInsufficientBalance):
 		return http.StatusConflict
-	case errors.Is(err, reseedbounty.ErrRescueClaimed), errors.Is(err, reseedbounty.ErrRescueIneligible):
+	case errors.Is(err, reseedbounty.ErrRescueClaimed), errors.Is(err, reseedbounty.ErrRescueIneligible),
+		errors.Is(err, reseedbounty.ErrRescueBountyConflict), errors.Is(err, reseedbounty.ErrRescueConflict),
+		errors.Is(err, reseedbounty.ErrRescueCancelled):
 		return http.StatusConflict
 	default:
 		return http.StatusServiceUnavailable
@@ -247,14 +258,26 @@ func bountyProblem(ctx context.Context, err error) generated.Problem {
 		message, code = "请核对设置的数值范围和金额档位。", "reseed_bounty_input"
 	case errors.Is(err, reseedbounty.ErrClosed):
 		message, code = "悬赏入口已暂停、任务已结束，或种子当前不符合要求。", "reseed_bounty_closed"
+	case errors.Is(err, reseedbounty.ErrOfficialDisabled):
+		message, code = "官方悬赏暂未开放，目前只支持个人悬赏。", "reseed_bounty_official_disabled"
 	case errors.Is(err, reseedbounty.ErrConflict):
 		message, code = "这个种子已有进行中的悬赏，请查看原任务。", "reseed_bounty_conflict"
 	case errors.Is(err, reseedbounty.ErrRelated):
 		message, code = "根据悬赏防刷规则，当前账号不能领取这单。", "reseed_bounty_related"
+	case errors.Is(err, reseedbounty.ErrSelfClaim):
+		message, code = "不能领取自己发布的补种悬赏。", "reseed_bounty_self_claim"
 	case errors.Is(err, reseedbounty.ErrRescueClaimed):
-		message, code = "这个种子本月已有会员认领救援。", "zero_seed_rescue_claimed"
+		message, code = "这个种子已有进行中的救援认领。", "zero_seed_rescue_claimed"
 	case errors.Is(err, reseedbounty.ErrRescueIneligible):
 		message, code = "Tracker 尚未确认该种子为 0 做种，或尚未确认你是唯一续保者。", "zero_seed_rescue_ineligible"
+	case errors.Is(err, reseedbounty.ErrRescueBountyConflict):
+		message, code = "这个种子有进行中的补种悬赏，不能同时认领 0 种救援。", "zero_seed_rescue_bounty_conflict"
+	case errors.Is(err, reseedbounty.ErrRescueConflict):
+		message, code = "这个种子有进行中的 0 种救援认领，不能同时发布悬赏。", "reseed_bounty_rescue_conflict"
+	case errors.Is(err, reseedbounty.ErrRescueCancelled):
+		message, code = "你近期放弃过这个种子的救援，暂时不能重新认领。", "zero_seed_rescue_cancelled"
+	case errors.Is(err, reseedbounty.ErrRescueBanned):
+		message, code = "近期放弃的救援过多，暂停认领新的 0 种救援。", "zero_seed_rescue_banned"
 	case errors.Is(err, reseedbounty.ErrUploader):
 		message, code = "官方悬赏的发起人和种子上传者不能领取该任务。", "reseed_bounty_uploader"
 	case errors.Is(err, reseedbounty.ErrLimit):
@@ -273,29 +296,34 @@ func bountyProblem(ctx context.Context, err error) generated.Problem {
 
 func bountyPolicyDTO(p reseedbounty.Policy) generated.ReseedBountyPolicy {
 	values := generated.ReseedBountyPolicy{
-		Enabled:                 p.Enabled,
-		SeedingHours:            p.SeedingHours,
-		ContinuationDays:        p.ContinuationDays,
-		AcceptanceDays:          p.AcceptanceDays,
-		FeePercent:              p.FeePercent,
-		MaximumMagic:            p.MaximumMagic,
-		PublishPerWeek:          p.PublishPerWeek,
-		AcceptPerMonth:          p.AcceptPerMonth,
-		PoolInitialMagic:        p.PoolInitialMagic,
-		PoolMaximumMagic:        p.PoolMaximumMagic,
-		TrialMonths:             p.TrialMonths,
-		SurvivalDays:            p.SurvivalDays,
-		TargetPoolMagic:         p.TargetPoolMagic,
-		TargetCompletionPercent: p.TargetCompletionPercent,
-		TargetSurvivalPercent:   p.TargetSurvivalPercent,
-		RescueEnabled:           p.RescueEnabled,
-		RescueMonthlyLimit:      p.RescueMonthlyLimit,
-		RescueMinimumHours:      p.RescueMinimumHours,
-		RescueFirstDays:         p.RescueFirstDays,
-		RescueFirstMagic:        p.RescueFirstMagic,
-		RescueTopDays:           p.RescueTopDays,
-		RescueTopMagic:          p.RescueTopMagic,
-		SuggestedAmounts:        make([]generated.ReseedBountySuggestedAmount, 0, len(p.SuggestedAmounts)),
+		Enabled:                  p.Enabled,
+		OfficialBountyEnabled:    p.OfficialBountyEnabled,
+		SeedingHours:             p.SeedingHours,
+		ContinuationDays:         p.ContinuationDays,
+		OfficialSeedingHours:     p.OfficialSeedingHours,
+		OfficialContinuationDays: p.OfficialContinuationDays,
+		AcceptanceDays:           p.AcceptanceDays,
+		FeePercent:               p.FeePercent,
+		MaximumMagic:             p.MaximumMagic,
+		PublishPerWeek:           p.PublishPerWeek,
+		AcceptPerMonth:           p.AcceptPerMonth,
+		PoolInitialMagic:         p.PoolInitialMagic,
+		PoolMaximumMagic:         p.PoolMaximumMagic,
+		TrialMonths:              p.TrialMonths,
+		SurvivalDays:             p.SurvivalDays,
+		TargetPoolMagic:          p.TargetPoolMagic,
+		TargetCompletionPercent:  p.TargetCompletionPercent,
+		TargetSurvivalPercent:    p.TargetSurvivalPercent,
+		RescueEnabled:            p.RescueEnabled,
+		RescueMonthlyLimit:       p.RescueMonthlyLimit,
+		RescueFirstMagic:         p.RescueFirstMagic,
+		RescueTopMagic:           p.RescueTopMagic,
+		RescueWindowDays:         p.RescueWindowDays,
+		RescueIdleGraceHours:     p.RescueIdleGraceHours,
+		RescueFirstHours:         p.RescueFirstHours,
+		RescueTopHours:           p.RescueTopHours,
+		RescueBanAfterCancels:    p.RescueBanAfterCancels,
+		SuggestedAmounts:         make([]generated.ReseedBountySuggestedAmount, 0, len(p.SuggestedAmounts)),
 	}
 	for _, band := range p.SuggestedAmounts {
 		values.SuggestedAmounts = append(values.SuggestedAmounts, generated.ReseedBountySuggestedAmount{UpperGib: band.UpperGiB, Minimum: band.Minimum, Maximum: band.Maximum})
@@ -305,29 +333,34 @@ func bountyPolicyDTO(p reseedbounty.Policy) generated.ReseedBountyPolicy {
 
 func bountyPolicyInput(p generated.ReseedBountyPolicy) reseedbounty.Policy {
 	values := reseedbounty.Policy{
-		Enabled:                 p.Enabled,
-		SeedingHours:            p.SeedingHours,
-		ContinuationDays:        p.ContinuationDays,
-		AcceptanceDays:          p.AcceptanceDays,
-		FeePercent:              p.FeePercent,
-		MaximumMagic:            p.MaximumMagic,
-		PublishPerWeek:          p.PublishPerWeek,
-		AcceptPerMonth:          p.AcceptPerMonth,
-		PoolInitialMagic:        p.PoolInitialMagic,
-		PoolMaximumMagic:        p.PoolMaximumMagic,
-		TrialMonths:             p.TrialMonths,
-		SurvivalDays:            p.SurvivalDays,
-		TargetPoolMagic:         p.TargetPoolMagic,
-		TargetCompletionPercent: p.TargetCompletionPercent,
-		TargetSurvivalPercent:   p.TargetSurvivalPercent,
-		RescueEnabled:           p.RescueEnabled,
-		RescueMonthlyLimit:      p.RescueMonthlyLimit,
-		RescueMinimumHours:      p.RescueMinimumHours,
-		RescueFirstDays:         p.RescueFirstDays,
-		RescueFirstMagic:        p.RescueFirstMagic,
-		RescueTopDays:           p.RescueTopDays,
-		RescueTopMagic:          p.RescueTopMagic,
-		SuggestedAmounts:        make([]reseedbounty.SuggestedAmount, 0, len(p.SuggestedAmounts)),
+		Enabled:                  p.Enabled,
+		OfficialBountyEnabled:    p.OfficialBountyEnabled,
+		SeedingHours:             p.SeedingHours,
+		ContinuationDays:         p.ContinuationDays,
+		OfficialSeedingHours:     p.OfficialSeedingHours,
+		OfficialContinuationDays: p.OfficialContinuationDays,
+		AcceptanceDays:           p.AcceptanceDays,
+		FeePercent:               p.FeePercent,
+		MaximumMagic:             p.MaximumMagic,
+		PublishPerWeek:           p.PublishPerWeek,
+		AcceptPerMonth:           p.AcceptPerMonth,
+		PoolInitialMagic:         p.PoolInitialMagic,
+		PoolMaximumMagic:         p.PoolMaximumMagic,
+		TrialMonths:              p.TrialMonths,
+		SurvivalDays:             p.SurvivalDays,
+		TargetPoolMagic:          p.TargetPoolMagic,
+		TargetCompletionPercent:  p.TargetCompletionPercent,
+		TargetSurvivalPercent:    p.TargetSurvivalPercent,
+		RescueEnabled:            p.RescueEnabled,
+		RescueMonthlyLimit:       p.RescueMonthlyLimit,
+		RescueFirstMagic:         p.RescueFirstMagic,
+		RescueTopMagic:           p.RescueTopMagic,
+		RescueWindowDays:         p.RescueWindowDays,
+		RescueIdleGraceHours:     p.RescueIdleGraceHours,
+		RescueFirstHours:         p.RescueFirstHours,
+		RescueTopHours:           p.RescueTopHours,
+		RescueBanAfterCancels:    p.RescueBanAfterCancels,
+		SuggestedAmounts:         make([]reseedbounty.SuggestedAmount, 0, len(p.SuggestedAmounts)),
 	}
 	for _, band := range p.SuggestedAmounts {
 		values.SuggestedAmounts = append(values.SuggestedAmounts, reseedbounty.SuggestedAmount{UpperGiB: band.UpperGib, Minimum: band.Minimum, Maximum: band.Maximum})

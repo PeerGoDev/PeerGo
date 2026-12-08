@@ -111,7 +111,6 @@ WHERE window_start=$1`, hour)
 	require(err)
 	policy.Enabled, policy.SeedingHours, policy.ContinuationDays = true, 2, 1
 	policy.RescueEnabled = true
-	policy.RescueMinimumHours = 2
 	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	balance(poolAccount, 30_000)
@@ -232,10 +231,12 @@ WHERE window_start=$1`, hour)
 
 	self := Publish{ID: uuid.New(), UserID: actor, DecisionID: uuid.New(), TorrentID: torrent(now), Amount: 500}
 	require(repo.Publish(ctx, self, now))
-	require(repo.Accept(ctx, self.ID, actor, uuid.New(), now))
+	if err := repo.Accept(ctx, self.ID, actor, uuid.New(), now); !errors.Is(err, ErrSelfClaim) {
+		t.Fatalf("publisher claiming own bounty got %v, want ErrSelfClaim", err)
+	}
 	items, err = repo.List(ctx, actor, []int64{self.TorrentID})
 	require(err)
-	if len(items) != 1 || !items[0].SelfClaim || items[0].SeedingHours != 48 || items[0].ContinuationDays != 2 || items[0].Payout != 400 {
-		t.Fatalf("self claim and edited policy = %+v", items)
+	if len(items) != 1 || items[0].SelfClaim || items[0].SeedingHours != 48 || items[0].ContinuationDays != 2 || items[0].Payout != 400 {
+		t.Fatalf("edited policy snapshot = %+v", items)
 	}
 }

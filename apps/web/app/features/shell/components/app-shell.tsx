@@ -485,7 +485,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           items: [
             { label: "首页", to: "/", icon: HomeIcon },
             { label: "种子", to: "/torrents", icon: ListIcon },
-            { label: "补种专区", to: "/torrents/reseed", icon: RefreshCwIcon },
+            { label: "补种中心", to: "/torrents/reseed", icon: RefreshCwIcon },
             { label: "搜索", to: "/search", icon: SearchIcon },
             ...(canSubmitTorrent
               ? [{ label: "上传", to: "/upload", icon: UploadIcon }]

@@ -21,16 +21,19 @@ const (
 )
 
 var (
-	ErrInput        = errors.New("invalid reseed bounty input")
-	ErrClosed       = errors.New("bounty unavailable")
-	ErrLimit        = errors.New("reseed bounty limit reached")
-	ErrConflict     = errors.New("an open bounty already exists for this torrent")
-	ErrRelated      = errors.New("related parties cannot claim this bounty")
-	ErrUploader     = errors.New("uploader cannot claim this official bounty")
-	ErrPool         = errors.New("official bounty pool has insufficient funds")
-	poolAccount     = uuid.MustParse("00000000-0000-7000-8000-000000000018")
-	escrowAccount   = uuid.MustParse("00000000-0000-7000-8000-000000000019")
-	ledgerNamespace = uuid.MustParse("62b96c6d-f276-4a7e-9dfa-e5d91b8c7c3e")
+	ErrInput            = errors.New("invalid reseed bounty input")
+	ErrClosed           = errors.New("bounty unavailable")
+	ErrOfficialDisabled = errors.New("official reseed bounty is disabled")
+	ErrLimit            = errors.New("reseed bounty limit reached")
+	ErrConflict         = errors.New("an open bounty already exists for this torrent")
+	ErrRelated          = errors.New("related parties cannot claim this bounty")
+	ErrSelfClaim        = errors.New("publisher cannot claim their own bounty")
+	ErrUploader         = errors.New("uploader cannot claim this official bounty")
+	ErrPool             = errors.New("official bounty pool has insufficient funds")
+	ErrRescueConflict   = errors.New("torrent already has an active zero-seed rescue")
+	poolAccount         = uuid.MustParse("00000000-0000-7000-8000-000000000018")
+	escrowAccount       = uuid.MustParse("00000000-0000-7000-8000-000000000019")
+	ledgerNamespace     = uuid.MustParse("62b96c6d-f276-4a7e-9dfa-e5d91b8c7c3e")
 )
 
 // amountsForMode 按悬赏发布时锁定的费率模式计算冻结额与接单人到账额。
@@ -151,6 +154,9 @@ FROM economy.reseed_bounties WHERE id=$1`, input.ID, input.UserID, input.Torrent
 	if !policy.Enabled {
 		return ErrClosed
 	}
+	if input.Official && !policy.OfficialBountyEnabled {
+		return ErrOfficialDisabled
+	}
 	if input.Amount > policy.MaximumMagic {
 		return ErrInput
 	}
@@ -182,6 +188,15 @@ WHERE torrent.id=$1 AND torrent.state='published' FOR SHARE OF torrent`, input.T
 	if exists {
 		return ErrConflict
 	}
+	// 同一份做种只能拿一份奖励：进行中的救援认领与悬赏互斥。
+	var rescueActive bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM economy.zero_seed_rescues
+WHERE torrent_id=$1 AND settled_at IS NULL AND cancelled_at IS NULL)`, input.TorrentID).Scan(&rescueActive); err != nil {
+		return err
+	}
+	if rescueActive {
+		return ErrRescueConflict
+	}
 	var published int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM economy.reseed_bounties
 WHERE publisher_id=$1 AND created_at>=$2`, input.UserID, weekStart(now)).Scan(&published); err != nil {
@@ -209,13 +224,17 @@ WHERE publisher_id=$1 AND created_at>=$2`, input.UserID, weekStart(now)).Scan(&p
 	if err != nil {
 		return err
 	}
+	seedingHours, continuationDays := policy.SeedingHours, policy.ContinuationDays
+	if channel == "official" {
+		seedingHours, continuationDays = policy.OfficialSeedingHours, policy.OfficialContinuationDays
+	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO economy.reseed_bounties
 (id,torrent_id,publisher_id,channel,amount,fee,fee_mode,seeding_hours,continuation_days,acceptance_days,survival_days,created_at,accept_until,next_window,
  uploader_id,size_bytes,category_id,zero_since,excluded_from_trial,decision_id,funding_transaction_id)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 		input.ID, input.TorrentID, input.UserID, channel, input.Amount, fee, FeeModeDeduct,
-		policy.SeedingHours, policy.ContinuationDays, policy.AcceptanceDays, policy.SurvivalDays, now, now.AddDate(0, 0, policy.AcceptanceDays), nextFullHour(now),
+		seedingHours, continuationDays, policy.AcceptanceDays, policy.SurvivalDays, now, now.AddDate(0, 0, policy.AcceptanceDays), nextFullHour(now),
 		uploader, size, category, zeroSince, zeroSince == nil, input.DecisionID, funded)
 	if err != nil {
 		return err
@@ -249,18 +268,21 @@ WHERE bounty.id=$1 AND bounty.state='open' AND bounty.accept_until>$2 AND torren
 	if err != nil {
 		return err
 	}
-	if official && (uploader == userID || publisher == userID) {
+	// A publisher must never claim their own bounty, on either channel.
+	// Allowing self-claims let a member pay the fee back into their own
+	// pocket while the site gained no external seeding at all.
+	if publisher == userID {
+		return ErrSelfClaim
+	}
+	if official && uploader == userID {
 		return ErrUploader
 	}
-	self := publisher == userID
-	if !self {
-		related, err := relatedMembers(ctx, tx, publisher, userID)
-		if err != nil {
-			return err
-		}
-		if related {
-			return ErrRelated
-		}
+	related, err := relatedMembers(ctx, tx, publisher, userID)
+	if err != nil {
+		return err
+	}
+	if related {
+		return ErrRelated
 	}
 	policy, err := readPolicy(ctx, tx)
 	if err != nil {
@@ -279,12 +301,20 @@ WHERE bounty.id=$1 AND bounty.state='open' AND bounty.accept_until>$2 AND torren
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO economy.reseed_bounty_claims (bounty_id,user_id,accepted_at,starts_at,start_by,is_self_claim,decision_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, userID, now, nextFullHour(now), now.AddDate(0, 0, days), self, decisionID); err != nil {
+VALUES ($1,$2,$3,$4,$5,false,$6)`, id, userID, now, nextFullHour(now), now.AddDate(0, 0, days), decisionID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE economy.reseed_bounties SET excluded_from_trial=excluded_from_trial OR $2,
-next_window=CASE WHEN NOT EXISTS (SELECT 1 FROM economy.reseed_bounty_claims WHERE bounty_id=$1 AND user_id<>$3 AND failed_at IS NULL)
-                 THEN $4 ELSE next_window END WHERE id=$1`, id, self, userID, nextFullHour(now)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE economy.reseed_bounties SET
+next_window=CASE WHEN NOT EXISTS (SELECT 1 FROM economy.reseed_bounty_claims WHERE bounty_id=$1 AND user_id<>$2 AND failed_at IS NULL)
+                 THEN $3 ELSE next_window END WHERE id=$1`, id, userID, nextFullHour(now)); err != nil {
+		return err
+	}
+	// 通知发布者有人接单：悬赏进入核实阶段，避免发布者只能靠刷新页面猜进度。
+	// 按接单人去重，同一悬赏多人接单时每条都能送达。
+	if _, err := tx.Exec(ctx, `
+INSERT INTO community.reseed_bounty_notifications (bounty_id,recipient_user_id,actor_user_id,kind,created_at)
+VALUES ($1,$2,$3,'reseed_bounty_accepted',$4)
+ON CONFLICT (bounty_id,recipient_user_id,actor_user_id,kind) DO NOTHING`, id, publisher, userID, now); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

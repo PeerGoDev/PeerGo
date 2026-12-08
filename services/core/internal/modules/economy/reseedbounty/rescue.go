@@ -10,31 +10,45 @@ import (
 	"github.com/peergo/peergo/services/core/internal/modules/economy"
 )
 
+// Rescue 是一条 0 种救援认领。窗口从认领时刻起算，到 MonthEnd 结算。
 type Rescue struct {
-	ID        uuid.UUID
-	TorrentID int64
-	Title     string
-	Mine      bool
-	ClaimedAt time.Time
-	MonthEnd  time.Time
-	SettledAt *time.Time
-	Reward    int64
+	ID           uuid.UUID
+	TorrentID    int64
+	Title        string
+	Mine         bool
+	ClaimedAt    time.Time
+	MonthEnd     time.Time
+	SettledAt    *time.Time
+	Reward       int64
+	CancelledAt  *time.Time
+	CancelReason *string
+	WindowDays   int
+	FirstHours   int
+	TopHours     int
+	// ClaimantName 是认领人的显示名，仅用于在 0 种救援列表里说明名额被谁占用。
+	// 放在结构体末尾，配合 ListRescues 的按位置扫描。
+	ClaimantName string
 }
 
 func (r *Repository) ListRescues(ctx context.Context, userID uuid.UUID, torrentIDs []int64, now time.Time) ([]Rescue, error) {
 	rows, err := r.pool.Query(ctx, `
 SELECT rescue.id,rescue.torrent_id,torrent.title,rescue.user_id=$1,rescue.claimed_at,rescue.month_end,
-       rescue.settled_at,rescue.reward
+       rescue.settled_at,rescue.reward,rescue.cancelled_at,rescue.cancel_reason,
+       rescue.window_days,rescue.first_hours,rescue.top_hours,
+       coalesce(nullif(claimant.display_name,''),claimant.username,'其他用户')
 FROM economy.zero_seed_rescues rescue JOIN torrents.torrents torrent ON torrent.id=rescue.torrent_id
-WHERE (cardinality($2::bigint[])>0 AND rescue.torrent_id=ANY($2) AND rescue.month_start=$3)
+JOIN identity.users claimant ON claimant.id=rescue.user_id
+WHERE (cardinality($2::bigint[])>0 AND rescue.torrent_id=ANY($2) AND rescue.claimed_at>=$3::timestamptz-interval '30 days')
    OR (coalesce(cardinality($2::bigint[]),0)=0 AND rescue.user_id=$1)
-ORDER BY rescue.claimed_at DESC,rescue.id LIMIT 100`, userID, torrentIDs, rescueMonth(now))
+ORDER BY rescue.claimed_at DESC,rescue.id LIMIT 100`, userID, torrentIDs, now)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Rescue])
 }
 
+// ClaimRescue 认领一颗 0 做种种子的救援。同一颗种子同时只允许一条活跃认领，
+// 窗口结束后可以开启新窗口；被判定空闲作废后本人 30 天内不能重新认领该种子。
 func (r *Repository) ClaimRescue(ctx context.Context, torrentID int64, userID, decisionID uuid.UUID, now time.Time) error {
 	if torrentID < 1 {
 		return ErrInput
@@ -44,18 +58,6 @@ func (r *Repository) ClaimRescue(ctx context.Context, torrentID int64, userID, d
 		return err
 	}
 	defer tx.Rollback(ctx)
-	month := rescueMonth(now)
-	var claimant uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT user_id FROM economy.zero_seed_rescues WHERE month_start=$1 AND torrent_id=$2`, month, torrentID).Scan(&claimant)
-	if err == nil {
-		if claimant == userID {
-			return tx.Commit(ctx)
-		}
-		return ErrRescueClaimed
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
 	policy, err := readPolicy(ctx, tx)
 	if err != nil {
 		return err
@@ -63,42 +65,99 @@ func (r *Repository) ClaimRescue(ctx context.Context, torrentID int64, userID, d
 	if !policy.RescueEnabled {
 		return ErrClosed
 	}
+
+	var activeClaimant uuid.UUID
+	err = tx.QueryRow(ctx, `
+SELECT user_id FROM economy.zero_seed_rescues
+WHERE torrent_id=$1 AND settled_at IS NULL AND cancelled_at IS NULL`, torrentID).Scan(&activeClaimant)
+	if err == nil {
+		if activeClaimant == userID {
+			return tx.Commit(ctx)
+		}
+		return ErrRescueClaimed
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+
+	// 同种子有进行中的补种悬赏时不允许认领，避免同一份做种领两份奖励。
+	var openBounty bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM economy.reseed_bounties
+WHERE torrent_id=$1 AND state='open')`, torrentID).Scan(&openBounty); err != nil {
+		return err
+	}
+	if openBounty {
+		return ErrRescueBountyConflict
+	}
+
+	var cancels int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM economy.zero_seed_rescues
+WHERE user_id=$1 AND cancelled_at IS NOT NULL AND cancelled_at>=$2`,
+		userID, now.AddDate(0, 0, -30)).Scan(&cancels); err != nil {
+		return err
+	}
+	if policy.RescueBanAfterCancels > 0 && cancels >= policy.RescueBanAfterCancels {
+		return ErrRescueBanned
+	}
+
+	var recentCancel bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM economy.zero_seed_rescues
+WHERE torrent_id=$1 AND user_id=$2 AND cancelled_at IS NOT NULL AND cancelled_at>=$3)`,
+		torrentID, userID, now.AddDate(0, 0, -30)).Scan(&recentCancel); err != nil {
+		return err
+	}
+	if recentCancel {
+		return ErrRescueCancelled
+	}
+
 	var allowed bool
 	err = tx.QueryRow(ctx, `
 SELECT torrent.state='published'
-       AND swarm.observed_at >= $4::timestamptz-interval '5 minutes'
-       AND swarm.observed_at >= torrent.state_changed_at AND (
-           swarm.seeders=0 OR (swarm.seeders=1 AND EXISTS (
+       AND swarm.observed_at >= $3::timestamptz-interval '5 minutes'
+       AND swarm.observed_at >= torrent.state_changed_at
+       AND (swarm.seeders=0 OR (swarm.seeders=1 AND EXISTS (
                SELECT 1 FROM economy.zero_seed_rescues previous
-               WHERE previous.torrent_id=$1 AND previous.user_id=$2 AND previous.month_end=$3
-           ) AND EXISTS (
-               SELECT 1 FROM economy.seeding_reward_evidence_items_read proof
-               WHERE proof.user_id=$2 AND proof.torrent_id=$1 AND proof.active_seconds=3600
-                 AND proof.window_start=(SELECT max(window_start) FROM economy.seeding_reward_evidence_windows
-                     WHERE status='complete' AND window_end BETWEEN $4::timestamptz-interval '3 hours' AND $4)
-           ))
-       )
+               WHERE previous.torrent_id=$1 AND previous.user_id=$2 AND previous.settled_at IS NOT NULL
+           )))
 FROM torrents.torrents torrent JOIN catalog.torrent_swarm_stats swarm ON swarm.torrent_id=torrent.id
-WHERE torrent.id=$1 FOR SHARE OF torrent`, torrentID, userID, month, now).Scan(&allowed)
+WHERE torrent.id=$1 FOR SHARE OF torrent`, torrentID, userID, now).Scan(&allowed)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !allowed {
 		return ErrRescueIneligible
 	}
 	if err != nil {
 		return err
 	}
-	var count int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM economy.zero_seed_rescues WHERE user_id=$1 AND month_start=$2`, userID, month).Scan(&count); err != nil {
+	// 每月额度默认取全局策略，保种组等角色或指定用户可用覆盖表放宽；
+	// 多个覆盖同时命中时取最宽松的一档，未命中时回退到全局值。
+	var monthlyLimit int
+	if err := tx.QueryRow(ctx, `
+SELECT coalesce(max(override.monthly_limit), $3::int)
+FROM economy.reseed_rescue_quota_overrides override
+WHERE override.user_id=$1
+   OR (override.role_id IS NOT NULL AND EXISTS (
+       SELECT 1 FROM authz.grants grant_row
+       WHERE grant_row.subject_id=$1 AND grant_row.role_id=override.role_id
+         AND grant_row.revoked_at IS NULL
+         AND grant_row.valid_from<=$2 AND grant_row.valid_until>$2))`,
+		userID, now, policy.RescueMonthlyLimit).Scan(&monthlyLimit); err != nil {
 		return err
 	}
-	if count >= policy.RescueMonthlyLimit {
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM economy.zero_seed_rescues
+WHERE user_id=$1 AND claimed_at>=$2 AND cancelled_at IS NULL`,
+		userID, now.AddDate(0, 0, -30)).Scan(&count); err != nil {
+		return err
+	}
+	if count >= monthlyLimit {
 		return ErrLimit
 	}
+	windowEnd := now.AddDate(0, 0, policy.RescueWindowDays)
 	_, err = tx.Exec(ctx, `
 INSERT INTO economy.zero_seed_rescues (id,torrent_id,user_id,month_start,month_end,claimed_at,starts_at,
-  minimum_hours,first_days,first_magic,top_days,top_magic,decision_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, uuid.New(), torrentID, userID, month,
-		month.AddDate(0, 1, 0), now, nextFullHour(now), policy.RescueMinimumHours,
-		policy.RescueFirstDays, policy.RescueFirstMagic, policy.RescueTopDays, policy.RescueTopMagic, decisionID)
+  first_magic,top_magic,decision_id,window_days,first_hours,top_hours)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, uuid.New(), torrentID, userID, rescueMonth(now),
+		windowEnd, now, nextFullHour(now), policy.RescueFirstMagic, policy.RescueTopMagic, decisionID,
+		policy.RescueWindowDays, policy.RescueFirstHours, policy.RescueTopHours)
 	if err != nil {
 		return err
 	}
@@ -106,8 +165,11 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, uuid.New(), torrentID, use
 }
 
 var (
-	ErrRescueClaimed    = errors.New("another user holds this rescue this month")
-	ErrRescueIneligible = errors.New("tracker does not confirm rescue eligibility")
+	ErrRescueClaimed        = errors.New("another user holds this rescue")
+	ErrRescueIneligible     = errors.New("tracker does not confirm rescue eligibility")
+	ErrRescueBountyConflict = errors.New("torrent has an open bounty")
+	ErrRescueCancelled      = errors.New("rescue was cancelled for this user recently")
+	ErrRescueBanned         = errors.New("too many cancelled rescues")
 )
 
 func rescueMonth(now time.Time) time.Time {
@@ -115,28 +177,76 @@ func rescueMonth(now time.Time) time.Time {
 	return time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
 }
 
+// cancelIdleRescues 把「认领后宽限期内完全没有做种证据」的记录作废，退还名额。
+func (r *Repository) cancelIdleRescues(ctx context.Context, tx pgx.Tx, now time.Time) (bool, error) {
+	policy, err := readPolicy(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	// 只受宽限期约束：即使管理员关闭了新认领，已认领的空闲任务仍要作废，
+	// 否则名额会被永久占用、本人也永远等不到结果。
+	if policy.RescueIdleGraceHours < 1 {
+		return false, nil
+	}
+	tag, err := tx.Exec(ctx, `
+WITH idle AS (
+    SELECT rescue.id
+    FROM economy.zero_seed_rescues rescue
+    WHERE rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL
+      AND rescue.starts_at + make_interval(hours => $2::int) <= $1::timestamptz
+      AND NOT EXISTS (
+          SELECT 1
+          FROM economy.seeding_reward_evidence_windows evidence_window
+          JOIN economy.seeding_reward_evidence_items_read item
+            ON item.window_start=evidence_window.window_start
+           AND item.user_id=rescue.user_id AND item.torrent_id=rescue.torrent_id
+          WHERE evidence_window.status='complete'
+            AND item.active_seconds>0
+            AND evidence_window.window_start>=rescue.starts_at
+            AND evidence_window.window_start<rescue.month_end
+      )
+    ORDER BY rescue.starts_at,rescue.id
+    LIMIT 20
+)
+UPDATE economy.zero_seed_rescues rescue
+SET cancelled_at=$1::timestamptz,cancel_reason='idle'
+FROM idle WHERE rescue.id=idle.id`, now, policy.RescueIdleGraceHours)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	// 作废必须让本人知道：认领资格被禁 30 天，否则用户只会看到「认领按钮点了没反应」。
+	if _, err := tx.Exec(ctx, `
+INSERT INTO community.zero_seed_rescue_notifications (rescue_id,recipient_user_id,kind,created_at)
+SELECT rescue.id,rescue.user_id,'zero_seed_rescue_cancelled',$1::timestamptz
+FROM economy.zero_seed_rescues rescue
+WHERE rescue.cancelled_at=$1::timestamptz AND rescue.cancel_reason='idle'
+ON CONFLICT (rescue_id,recipient_user_id,kind) DO NOTHING`, now); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// settleRescue 结算到期窗口：按累计有效做种小时决定档位，只看时长不看日历。
 func (r *Repository) settleRescue(ctx context.Context, tx pgx.Tx, now time.Time) (bool, error) {
 	var id, userID uuid.UUID
 	var reward int64
 	err := tx.QueryRow(ctx, `
 SELECT rescue.id,rescue.user_id,
-       CASE WHEN proof.seconds<rescue.minimum_hours*3600
-                 OR rescue.month_end<rescue.claimed_at+rescue.first_days*interval '24 hours' THEN 0
-            WHEN rescue.month_end>=rescue.claimed_at+rescue.top_days*interval '24 hours' THEN rescue.top_magic
+       CASE WHEN proof.seconds<rescue.first_hours*3600 THEN 0
+            WHEN proof.seconds>=rescue.top_hours*3600 THEN rescue.top_magic
             ELSE rescue.first_magic END
 FROM economy.zero_seed_rescues rescue
 CROSS JOIN LATERAL (
-    SELECT coalesce(sum(item.active_seconds),0)::bigint AS seconds,count(evidence_window.window_start) AS windows
+    SELECT coalesce(sum(item.active_seconds),0)::bigint AS seconds
     FROM economy.seeding_reward_evidence_windows evidence_window
     LEFT JOIN economy.seeding_reward_evidence_items_read item
       ON item.window_start=evidence_window.window_start AND item.user_id=rescue.user_id AND item.torrent_id=rescue.torrent_id
     WHERE evidence_window.status='complete' AND evidence_window.window_start>=rescue.starts_at AND evidence_window.window_start<rescue.month_end
 ) proof
-WHERE rescue.settled_at IS NULL AND rescue.month_end<=$1 AND (
-    rescue.month_end<rescue.claimed_at+rescue.first_days*interval '24 hours'
-    OR proof.seconds>=rescue.minimum_hours*3600
-    OR proof.windows=extract(epoch FROM rescue.month_end-rescue.starts_at)/3600
-)
+WHERE rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL AND rescue.month_end<=$1
 ORDER BY rescue.month_end,rescue.id LIMIT 1`, now).Scan(&id, &userID, &reward)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -144,7 +254,6 @@ ORDER BY rescue.month_end,rescue.id LIMIT 1`, now).Scan(&id, &userID, &reward)
 	if err != nil {
 		return false, err
 	}
-	// Month-end elapsed time and valid seeding are both required.
 	var receipt *uuid.UUID
 	if reward > 0 {
 		receiptID, err := r.transfer(ctx, tx, id, "zero-seed-rescue", economy.TransactionReseedReward, now,
@@ -157,5 +266,15 @@ ORDER BY rescue.month_end,rescue.id LIMIT 1`, now).Scan(&id, &userID, &reward)
 	}
 	_, err = tx.Exec(ctx, `UPDATE economy.zero_seed_rescues SET reward=$2,transaction_id=$3,settled_at=$4 WHERE id=$1`,
 		id, reward, receipt, now)
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	// 结算无条件通知：0 魔力时用户更需要知道「任务结束了、为什么没达标」。
+	if _, err := tx.Exec(ctx, `
+INSERT INTO community.zero_seed_rescue_notifications (rescue_id,recipient_user_id,kind,created_at)
+VALUES ($1,$2,'zero_seed_rescue_settled',$3)
+ON CONFLICT (rescue_id,recipient_user_id,kind) DO NOTHING`, id, userID, now); err != nil {
+		return false, err
+	}
+	return true, nil
 }

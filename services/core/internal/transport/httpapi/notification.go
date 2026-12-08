@@ -193,6 +193,14 @@ func notificationPageDTO(page notifications.Page) generated.MyNotificationPage {
 			dto.TorrentId = &torrentID
 			dto.TorrentTitle = &item.TorrentReseed.TorrentTitle
 			dto.ReseedReward = reseedRewardOfferDTO(item.TorrentReseed.Reward)
+		case notifications.KindReseedBountyAccepted, notifications.KindZeroSeedRescueSettled, notifications.KindZeroSeedRescueCancelled:
+			torrentID := int64(item.ReseedTask.TorrentID)
+			magic := item.ReseedTask.MagicAmount
+			cancelled := item.ReseedTask.Cancelled
+			dto.TorrentId = &torrentID
+			dto.TorrentTitle = &item.ReseedTask.TorrentTitle
+			dto.ReseedTaskMagic = &magic
+			dto.ReseedTaskCancelled = &cancelled
 		case notifications.KindTorrentReview:
 			torrentID := int64(item.TorrentReview.TorrentID)
 			outcome := notificationOutcomeDTO(item.TorrentReview.Outcome)
