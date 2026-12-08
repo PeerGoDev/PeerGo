@@ -111,7 +111,6 @@ WHERE window_start=$1`, hour)
 	require(err)
 	policy.Enabled, policy.SeedingHours, policy.ContinuationDays = true, 2, 1
 	policy.RescueEnabled = true
-	policy.RescueMinimumHours = 2
 	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	balance(poolAccount, 30_000)
@@ -127,8 +126,8 @@ WHERE window_start=$1`, hour)
 	expiring := Publish{ID: uuid.New(), UserID: actor, DecisionID: uuid.New(), TorrentID: torrent(now), Amount: 750}
 	require(repo.Publish(ctx, expiring, now))
 	require(repo.Publish(ctx, expiring, now))
-	balance(actor, 1_190)
-	balance(escrowAccount, 810)
+	balance(actor, 1_250)
+	balance(escrowAccount, 750)
 	if err := repo.Accept(ctx, expiring.ID, sameIP, uuid.New(), now); !errors.Is(err, ErrRelated) {
 		t.Fatalf("same address got %v, want ErrRelated", err)
 	}
@@ -148,7 +147,7 @@ WHERE window_start=$1`, hour)
 
 	official := Publish{ID: uuid.New(), UserID: actor, DecisionID: uuid.New(), TorrentID: torrent(now), Amount: 1000, Official: true}
 	require(repo.Publish(ctx, official, now))
-	balance(poolAccount, 28_920)
+	balance(poolAccount, 29_000)
 	if err := repo.Accept(ctx, official.ID, uploader, uuid.New(), now); !errors.Is(err, ErrUploader) {
 		t.Fatalf("official uploader got %v, want ErrUploader", err)
 	}
@@ -184,13 +183,13 @@ WHERE window_start=$1`, hour)
 			}
 		}
 	}
-	balance(winner, 1_000)
-	balance(poolAccount, 29_000)
+	balance(winner, 920)
+	balance(poolAccount, 29_080)
 	balance(escrowAccount, 0)
 	items, err := repo.List(ctx, winner, nil)
 	require(err)
 	if len(items) != 1 || items[0].State != "paid" || items[0].SeedingHours != 2 ||
-		items[0].ContinuationDays != 1 || items[0].Payout != 1000 {
+		items[0].ContinuationDays != 1 || items[0].Payout != 920 {
 		t.Fatalf("winner claim list = %+v", items)
 	}
 	items, err = repo.List(ctx, first, nil)
@@ -208,7 +207,7 @@ WHERE window_start=$1`, hour)
 	recordHour(monthEnd.Add(-time.Hour), winner, rescueID)
 	settle(monthEnd)
 	settle(monthEnd)
-	balance(winner, 11_000)
+	balance(winner, 10_920)
 	balance(uploader, 4_000)
 	rescues, err := repo.ListRescues(ctx, winner, nil, monthEnd)
 	require(err)
@@ -232,10 +231,12 @@ WHERE window_start=$1`, hour)
 
 	self := Publish{ID: uuid.New(), UserID: actor, DecisionID: uuid.New(), TorrentID: torrent(now), Amount: 500}
 	require(repo.Publish(ctx, self, now))
-	require(repo.Accept(ctx, self.ID, actor, uuid.New(), now))
+	if err := repo.Accept(ctx, self.ID, actor, uuid.New(), now); !errors.Is(err, ErrSelfClaim) {
+		t.Fatalf("publisher claiming own bounty got %v, want ErrSelfClaim", err)
+	}
 	items, err = repo.List(ctx, actor, []int64{self.TorrentID})
 	require(err)
-	if len(items) != 1 || !items[0].SelfClaim || items[0].SeedingHours != 48 || items[0].ContinuationDays != 2 || items[0].Payout != 500 {
-		t.Fatalf("self claim and edited policy = %+v", items)
+	if len(items) != 1 || items[0].SelfClaim || items[0].SeedingHours != 48 || items[0].ContinuationDays != 2 || items[0].Payout != 400 {
+		t.Fatalf("edited policy snapshot = %+v", items)
 	}
 }

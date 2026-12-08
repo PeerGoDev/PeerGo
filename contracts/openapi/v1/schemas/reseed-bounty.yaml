@@ -1,11 +1,14 @@
 ReseedBountyPolicy:
   type: object
   additionalProperties: false
-  required: [enabled, seeding_hours, continuation_days, acceptance_days, fee_percent, maximum_magic, publish_per_week, accept_per_month, pool_initial_magic, pool_maximum_magic, trial_months, survival_days, target_pool_magic, target_completion_percent, target_survival_percent, suggested_amounts, rescue_enabled, rescue_monthly_limit, rescue_minimum_hours, rescue_first_days, rescue_first_magic, rescue_top_days, rescue_top_magic]
+  required: [enabled, official_bounty_enabled, seeding_hours, continuation_days, official_seeding_hours, official_continuation_days, acceptance_days, fee_percent, maximum_magic, publish_per_week, accept_per_month, pool_initial_magic, pool_maximum_magic, trial_months, survival_days, target_pool_magic, target_completion_percent, target_survival_percent, suggested_amounts, rescue_enabled, rescue_monthly_limit, rescue_first_magic, rescue_top_magic, rescue_window_days, rescue_idle_grace_hours, rescue_first_hours, rescue_top_hours, rescue_ban_after_cancels]
   properties:
     enabled: { type: boolean }
+    official_bounty_enabled: { type: boolean }
     seeding_hours: { type: integer }
     continuation_days: { type: integer }
+    official_seeding_hours: { type: integer }
+    official_continuation_days: { type: integer }
     acceptance_days: { type: integer }
     fee_percent: { type: integer }
     maximum_magic: { type: integer, format: int64 }
@@ -20,11 +23,13 @@ ReseedBountyPolicy:
     target_survival_percent: { type: integer }
     rescue_enabled: { type: boolean }
     rescue_monthly_limit: { type: integer }
-    rescue_minimum_hours: { type: integer }
-    rescue_first_days: { type: integer }
     rescue_first_magic: { type: integer, format: int64 }
-    rescue_top_days: { type: integer }
     rescue_top_magic: { type: integer, format: int64 }
+    rescue_window_days: { type: integer }
+    rescue_idle_grace_hours: { type: integer }
+    rescue_first_hours: { type: integer }
+    rescue_top_hours: { type: integer }
+    rescue_ban_after_cancels: { type: integer }
     suggested_amounts: { type: array, minItems: 4, maxItems: 4, items: { $ref: '#/ReseedBountySuggestedAmount' } }
 
 ReseedBountySuggestedAmount:
@@ -60,25 +65,32 @@ ReseedBountyOffer:
 ReseedBountyList:
   type: object
   additionalProperties: false
-  required: [policy, items, rescues]
+  required: [policy, pool_balance, items, rescues]
   properties:
     policy: { $ref: '#/ReseedBountyPolicy' }
+    pool_balance: { type: integer, format: int64 }
     items: { type: array, items: { $ref: '#/ReseedBountyOffer' } }
     rescues: { type: array, items: { $ref: '#/ZeroSeedRescue' } }
 
 ZeroSeedRescue:
   type: object
   additionalProperties: false
-  required: [id, torrent_id, title, mine, claimed_at, month_end, reward]
+  required: [id, torrent_id, title, mine, claimant_name, claimed_at, month_end, reward, window_days, first_hours, top_hours]
   properties:
     id: { type: string, format: uuid }
     torrent_id: { type: integer, format: int64 }
     title: { type: string }
     mine: { type: boolean }
+    claimant_name: { type: string, description: 认领人显示名，用于列表占位提示 }
     claimed_at: { type: string, format: date-time }
-    month_end: { type: string, format: date-time }
+    month_end: { type: string, format: date-time, description: 认领窗口结束时间 }
     settled_at: { type: string, format: date-time }
     reward: { type: integer, format: int64 }
+    cancelled_at: { type: string, format: date-time }
+    cancel_reason: { type: string, description: 作废原因，目前仅 idle }
+    window_days: { type: integer }
+    first_hours: { type: integer }
+    top_hours: { type: integer }
 
 ReseedBountyPublish:
   type: object

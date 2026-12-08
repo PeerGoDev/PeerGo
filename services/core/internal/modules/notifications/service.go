@@ -214,6 +214,25 @@ func validNotification(notification Notification) bool {
 		payload := notification.TorrentReseed
 		return payload != nil && payload.TorrentID > 0 &&
 			utf8.ValidString(payload.TorrentTitle) && strings.TrimSpace(payload.TorrentTitle) != ""
+	case KindReseedBountyAccepted, KindZeroSeedRescueSettled, KindZeroSeedRescueCancelled:
+		return validReseedTaskNotification(notification.Kind, notification.ReseedTask)
+	default:
+		return false
+	}
+}
+
+func validReseedTaskNotification(kind Kind, notification *ReseedTaskNotification) bool {
+	if notification == nil || notification.TorrentID < 1 ||
+		!utf8.ValidString(notification.TorrentTitle) || strings.TrimSpace(notification.TorrentTitle) == "" {
+		return false
+	}
+	switch kind {
+	case KindReseedBountyAccepted:
+		return notification.MagicAmount > 0 && !notification.Cancelled
+	case KindZeroSeedRescueSettled:
+		return notification.MagicAmount > 0 && !notification.Cancelled
+	case KindZeroSeedRescueCancelled:
+		return notification.MagicAmount == 0 && notification.Cancelled
 	default:
 		return false
 	}
@@ -230,6 +249,7 @@ func notificationPayloadCount(notification Notification) int {
 		notification.MemberGift != nil,
 		notification.ContentTip != nil,
 		notification.TorrentReseed != nil,
+		notification.ReseedTask != nil,
 	} {
 		if present {
 			count++
