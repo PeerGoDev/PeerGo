@@ -399,6 +399,7 @@ WITH affected AS MATERIALIZED (
                COALESCE(sum(definition.magic_bonus_bps) FILTER (
                    WHERE holding.id IS NOT NULL
                      AND (holding.expires_at IS NULL OR holding.expires_at > $2)
+                     AND holding.state <> 'commemorative'
                      AND (definition.is_workgroup OR holding.state = 'wearing')
                ), 0)
            )::bigint AS next_bonus
@@ -461,6 +462,7 @@ WITH affected AS MATERIALIZED (
                COALESCE(sum(definition.magic_bonus_bps) FILTER (
                    WHERE holding.id IS NOT NULL
                      AND (holding.expires_at IS NULL OR holding.expires_at > $3)
+                     AND holding.state <> 'commemorative'
                      AND (definition.is_workgroup OR holding.state = 'wearing')
                ), 0)
            )::bigint AS next_bonus

@@ -133,6 +133,7 @@ JOIN economy.medal_definitions AS definition ON definition.id = holding.medal_id
 WHERE holding.user_id = $1
   AND definition.display_on_page
   AND (holding.expires_at IS NULL OR holding.expires_at > $2)
+  AND holding.state <> 'commemorative'
   AND (definition.is_workgroup OR holding.state = 'wearing')
 ORDER BY holding.priority DESC, definition.priority DESC, definition.id`, post.Author.ID, now)
 		if err != nil {

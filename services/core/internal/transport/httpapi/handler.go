@@ -338,6 +338,9 @@ type MedalAdministrationService interface {
 	Create(context.Context, authz.StaffActor, medals.DefinitionInput) (medals.Definition, error)
 	Update(context.Context, authz.StaffActor, int64, int64, medals.DefinitionInput) (medals.Definition, error)
 	Grant(context.Context, authz.StaffActor, uuid.UUID, uuid.UUID, int64, string) (medals.GrantReceipt, error)
+	ListManagedHoldings(context.Context, authz.StaffActor, uuid.UUID) (medals.ManagedHoldings, error)
+	Revoke(context.Context, authz.StaffActor, uuid.UUID, uuid.UUID, int64, string) (medals.RevokeReceipt, error)
+	Reinstate(context.Context, authz.StaffActor, uuid.UUID, uuid.UUID, int64, string) (medals.ReinstateReceipt, error)
 }
 
 type MemberMedalService interface {

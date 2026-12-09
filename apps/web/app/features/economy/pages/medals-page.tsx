@@ -426,8 +426,11 @@ function MedalCard({
   onPriority: (direction: "up" | "down") => void
 }) {
   const holdingActive = isHoldingActive(medal)
+  const commemorative = medal.holding?.state === "commemorative"
   const isWearing =
-    holdingActive && (medal.is_workgroup || medal.holding?.state === "wearing")
+    holdingActive &&
+    !commemorative &&
+    (medal.is_workgroup || medal.holding?.state === "wearing")
   const image = medal.image_large_path ?? medal.image_small_path
   const displayOnly = shop && medal.acquisition_method !== "purchase"
 
@@ -511,6 +514,10 @@ function MedalCard({
                   ? "购买"
                   : medal.purchase_unavailable_reason || "暂不可购买"}
               </Button>
+            ) : commemorative ? (
+              <Button variant="outline" className="flex-1" disabled>
+                已收回 · 仅作纪念
+              </Button>
             ) : medal.is_workgroup ? (
               <Button variant="outline" className="flex-1" disabled>
                 工作组权益自动生效
@@ -564,6 +571,9 @@ function MedalCard({
 }
 
 function BenefitBadges({ medal }: { medal: MemberMedal }) {
+  if (medal.holding?.state === "commemorative") {
+    return <Badge variant="outline">纪念勋章 · 无加成</Badge>
+  }
   const benefits = [
     medal.upload_bonus_bps > 0
       ? `上传 ${formatBPS(medal.upload_bonus_bps, "+")}`
@@ -602,6 +612,7 @@ function filteredMedals(items: MemberMedal[], filter: MedalFilter) {
       .filter(
         (item) =>
           isHoldingActive(item) &&
+          item.holding?.state !== "commemorative" &&
           (item.is_workgroup || item.holding?.state === "wearing")
       )
       .sort(
@@ -623,7 +634,7 @@ const showcaseDescription: Partial<
 }
 
 function isHoldingActive(medal: MemberMedal) {
-  if (!medal.holding) return false
+  if (!medal.holding || medal.holding.state === "commemorative") return false
   return (
     !medal.holding.expires_at ||
     Date.parse(medal.holding.expires_at) > Date.now()

@@ -705,6 +705,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/medal-holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出指定用户持有的勋章（含纪念态） */
+        get: operations["listManagedUserMedalHoldings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/medals/{medal_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 收回指定用户的一枚勋章并转为纪念态 */
+        post: operations["revokeManagedUserMedal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/medals/{medal_id}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 恢复指定用户已收回的勋章为有效持有 */
+        post: operations["reinstateManagedUserMedal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/seedboxes": {
         parameters: {
             query?: never;
@@ -8483,6 +8534,40 @@ export interface components {
             /** Format: date-time */
             expires_at?: string;
         };
+        ManagedUserMedalHolding: {
+            user_medal_id: components["schemas"]["UnsignedIntegerText"];
+            medal_id: components["schemas"]["UnsignedIntegerText"];
+            name: string;
+            image_path?: string | null;
+            /** @enum {string} */
+            state: "owned" | "wearing" | "commemorative";
+            is_workgroup: boolean;
+            /** Format: date-time */
+            acquired_at: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        ManagedUserMedalHoldings: {
+            items: components["schemas"]["ManagedUserMedalHolding"][];
+        };
+        RevokeUserMedalRequest: {
+            reason: string;
+        };
+        ReinstateUserMedalRequest: {
+            reason: string;
+        };
+        RevokeUserMedalReceipt: {
+            medal_id: components["schemas"]["UnsignedIntegerText"];
+            user_medal_id: components["schemas"]["UnsignedIntegerText"];
+            /** Format: date-time */
+            revoked_at: string;
+        };
+        ReinstateUserMedalReceipt: {
+            medal_id: components["schemas"]["UnsignedIntegerText"];
+            user_medal_id: components["schemas"]["UnsignedIntegerText"];
+            /** Format: date-time */
+            reinstated_at: string;
+        };
         /** @enum {string} */
         SeedboxReportStatus: "pending" | "approved" | "rejected";
         DecideSeedboxReportRequest: {
@@ -8744,7 +8829,7 @@ export interface components {
         MemberMedalHolding: {
             id: components["schemas"]["UnsignedIntegerText"];
             /** @enum {string} */
-            state: "owned" | "wearing";
+            state: "owned" | "wearing" | "commemorative";
             /** Format: int64 */
             priority: number;
             /** Format: date-time */
@@ -8774,6 +8859,7 @@ export interface components {
             magic_bonus_bps: number;
             invite_bonus: components["schemas"]["UnsignedIntegerText"];
             is_workgroup: boolean;
+            workgroup_kind?: string | null;
             /** Format: date-time */
             sale_begin_at?: string | null;
             /** Format: date-time */
@@ -11061,6 +11147,7 @@ export interface components {
             magic_bonus_bps: number;
             invite_bonus: components["schemas"]["UnsignedIntegerText"];
             is_workgroup: boolean;
+            workgroup_kind?: string | null;
             pool_eligible: boolean;
             periodic_reward_magic: components["schemas"]["UnsignedIntegerText"];
             /** @enum {string|null} */
@@ -12978,6 +13065,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GrantUserMedalReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            404: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listManagedUserMedalHoldings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 该用户当前持有的勋章列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedUserMedalHoldings"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    revokeManagedUserMedal: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前 staff session 绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["StaffCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                user_id: string;
+                medal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeUserMedalRequest"];
+            };
+        };
+        responses: {
+            /** @description 勋章已转为纪念态，权益同步清除。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeUserMedalReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            404: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    reinstateManagedUserMedal: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前 staff session 绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["StaffCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                user_id: string;
+                medal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReinstateUserMedalRequest"];
+            };
+        };
+        responses: {
+            /** @description 勋章已恢复为有效持有，权益同步重算。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReinstateUserMedalReceipt"];
                 };
             };
             400: components["responses"]["ProblemResponse"];
