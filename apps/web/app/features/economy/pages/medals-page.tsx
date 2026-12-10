@@ -1,3 +1,4 @@
+import { Popover } from "@base-ui/react/popover"
 import * as React from "react"
 import { Link } from "react-router"
 import {
@@ -441,9 +442,37 @@ function MedalCard({
       )}
     >
       <CardHeader className="grid-cols-[4rem_1fr_auto] gap-x-4 gap-y-1 has-data-[slot=card-action]:grid-cols-[4rem_1fr_auto]">
-        <div className="row-span-2 flex size-16 items-center justify-center overflow-hidden rounded-lg border bg-muted">
-          <MedalArtwork name={medal.name} image={image} />
-        </div>
+        <Popover.Root>
+          <Popover.Trigger
+            openOnHover
+            delay={150}
+            closeDelay={100}
+            aria-label={`查看勋章 ${medal.name} 大图`}
+            className="row-span-2 flex size-16 items-center justify-center overflow-hidden rounded-lg border bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <MedalArtwork name={medal.name} image={image} />
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner sideOffset={8} className="z-50">
+              <Popover.Popup className="flex w-56 flex-col items-center gap-2 rounded-xl border bg-popover p-4 text-center text-popover-foreground shadow-dialog outline-none">
+                {/* 悬停预览用大图地址；未配置大图时回退到小图 */}
+                <MedalArtwork
+                  name={medal.name}
+                  image={medal.image_large_path ?? medal.image_small_path}
+                  className="size-40"
+                />
+                <Popover.Title className="text-sm font-medium break-words">
+                  {medal.name}
+                </Popover.Title>
+                {medal.description ? (
+                  <p className="text-xs leading-snug break-words whitespace-pre-line text-muted-foreground">
+                    {medal.description}
+                  </p>
+                ) : null}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
         <CardTitle className="col-start-2 row-start-1 min-w-0 break-words">
           {medal.name}
         </CardTitle>

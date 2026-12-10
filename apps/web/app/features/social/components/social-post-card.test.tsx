@@ -138,7 +138,7 @@ describe("SocialPostCard", () => {
     const medalPreview = await screen.findByRole("dialog", { name: "首批成员" })
     expect(
       within(medalPreview).getByRole("img", { name: "首批成员" })
-    ).toHaveClass("size-20")
+    ).toHaveClass("size-40")
     await user.keyboard("{Escape}")
     expect(screen.getByLabelText("演示用户在线")).toBeVisible()
     expect(metadata?.querySelector("[title]")).toBeInTheDocument()
