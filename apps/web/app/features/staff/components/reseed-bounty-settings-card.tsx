@@ -17,20 +17,27 @@ import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
 import { formatCompactDateTime } from "~/shared/formatters/date-time"
 import { formatInteger } from "~/shared/formatters/integer"
 
+function percent(value: number, total: number): string {
+  if (total <= 0) return "—"
+  return `${Math.round((value / total) * 100)}%`
+}
+
 type Policy = components["schemas"]["ReseedBountyPolicy"]
 type Overview = components["schemas"]["ReseedBountyAdministration"]
 type NumberKey = Exclude<
   keyof Policy,
-  "enabled" | "rescue_enabled" | "suggested_amounts"
+  "enabled" | "official_bounty_enabled" | "rescue_enabled" | "suggested_amounts"
 >
 const settingsPath = "/api/v1/admin/settings/reseed-bounties"
 const settingsKey = ["staff", "reseed-bounty-settings"]
 
 const fields: Array<[NumberKey, string]> = [
-  ["seeding_hours", "达标所需连续做种小时"],
-  ["continuation_days", "达标后的续保天数"],
+  ["seeding_hours", "个人悬赏：连续做种小时"],
+  ["continuation_days", "个人悬赏：续保天数"],
+  ["official_seeding_hours", "官方悬赏：连续做种小时"],
+  ["official_continuation_days", "官方悬赏：续保天数"],
   ["acceptance_days", "开放接单和接单后开始做种期限（天）"],
-  ["fee_percent", "发布方额外承担的费率（%）"],
+  ["fee_percent", "从悬赏额内扣的手续费（%）"],
   ["maximum_magic", "单笔悬赏上限（魔力）"],
   ["publish_per_week", "每人每周发布上限"],
   ["accept_per_month", "每人每月接单上限"],
@@ -44,12 +51,14 @@ const fields: Array<[NumberKey, string]> = [
 ]
 
 const rescueFields: Array<[NumberKey, string]> = [
-  ["rescue_monthly_limit", "每人每月认领上限"],
-  ["rescue_minimum_hours", "单种最低有效做种小时"],
-  ["rescue_first_days", "第一档天数"],
+  ["rescue_monthly_limit", "每人 30 天内认领上限"],
+  ["rescue_window_days", "认领窗口天数"],
+  ["rescue_idle_grace_hours", "未开始做种作废时限（小时）"],
+  ["rescue_first_hours", "第一档累计做种小时"],
   ["rescue_first_magic", "第一档奖励（魔力）"],
-  ["rescue_top_days", "最高档天数"],
+  ["rescue_top_hours", "最高档累计做种小时"],
   ["rescue_top_magic", "最高档奖励（魔力）"],
+  ["rescue_ban_after_cancels", "作废达几次后暂停认领"],
 ]
 
 export function ReseedBountySettingsCard({
@@ -90,7 +99,7 @@ export function ReseedBountySettingsCard({
       <CardHeader>
         <CardTitle>补种悬赏</CardTitle>
         <CardDescription>
-          发布方预留奖金和手续费，接单人完成做种和续保后领取全额奖金。
+          手续费从悬赏额内扣，接单人完成做种和续保后领取扣除手续费后的金额。
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -147,11 +156,12 @@ function BountyPolicyForm({
         ) : null}
         <p>
           已有 {data.accepted} 单被领取，已完成 {data.completed} /{" "}
-          {data.evaluated} 单，存活 {data.surviving} / {data.survival_evaluated}{" "}
-          单。
+          {data.evaluated} 单（完成率 {percent(data.completed, data.evaluated)}
+          ），存活 {data.surviving} / {data.survival_evaluated} 单（存活率{" "}
+          {percent(data.surviving, data.survival_evaluated)}）。
         </p>
         <Link className="w-fit text-link" to="/torrents/reseed">
-          前往补种专区挑选官方悬赏
+          前往补种中心挑选官方悬赏
         </Link>
       </div>
       <fieldset className="grid gap-4" disabled={disabled}>
@@ -167,6 +177,22 @@ function BountyPolicyForm({
         </label>
         <p className="text-sm text-muted-foreground">
           首次开启时注入一次性启动金。已发布悬赏按发布时的金额、费率和期限结算。
+        </p>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={policy.official_bounty_enabled}
+            onChange={(event) =>
+              setPolicy({
+                ...policy,
+                official_bounty_enabled: event.target.checked,
+              })
+            }
+          />
+          开放官方悬赏（由官方奖金池出资）
+        </label>
+        <p className="text-sm text-muted-foreground">
+          默认关闭。开启后管理员才可在发布弹窗选择由奖金池出资；关闭时所有悬赏均为个人悬赏，8% 手续费仍注入奖金池。
         </p>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {fields.map(([key, title]) => (
@@ -234,10 +260,10 @@ function BountyPolicyForm({
                 setPolicy({ ...policy, rescue_enabled: event.target.checked })
               }
             />
-            开放救援认领
+            开放救援认领（全体用户可领）
           </label>
           <p className="text-sm text-muted-foreground">
-            按 UTC 自然月累计有效做种时长。月末按达成的最高档发放一次。
+            认领后按滚动窗口累计有效做种时长，窗口结束时按达成的最高档发放一次；窗口内一直没有做种记录会自动作废并退还名额。奖励由系统铸造，关闭此开关可随时停止新增认领。
           </p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {rescueFields.map(([key, title]) => (

@@ -705,6 +705,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/medal-holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出指定用户持有的勋章（含纪念态） */
+        get: operations["listManagedUserMedalHoldings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/medals/{medal_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 收回指定用户的一枚勋章并转为纪念态 */
+        post: operations["revokeManagedUserMedal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/medals/{medal_id}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 恢复指定用户已收回的勋章为有效持有 */
+        post: operations["reinstateManagedUserMedal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/seedboxes": {
         parameters: {
             query?: never;
@@ -6405,7 +6456,7 @@ export interface components {
             bookmarked_at: string;
         };
         /** @enum {string} */
-        MyNotificationKind: "torrent_review" | "ratio_watch" | "ratio_appeal" | "hnr" | "hnr_appeal" | "workgroup_contribution" | "member_gift" | "content_tip" | "torrent_reseed_requested" | "torrent_reseed_restored" | "torrent_reseed_rewarded";
+        MyNotificationKind: "torrent_review" | "ratio_watch" | "ratio_appeal" | "hnr" | "hnr_appeal" | "workgroup_contribution" | "member_gift" | "content_tip" | "torrent_reseed_requested" | "torrent_reseed_restored" | "torrent_reseed_rewarded" | "reseed_bounty_accepted" | "zero_seed_rescue_settled" | "zero_seed_rescue_cancelled";
         MyNotification: {
             /** Format: uuid */
             id: string;
@@ -6414,6 +6465,13 @@ export interface components {
             torrent_id?: number;
             torrent_title?: string;
             reseed_reward?: components["schemas"]["ReseedRewardOffer"];
+            /**
+             * Format: int64
+             * @description 悬赏金额或 0 种救援实际发放的魔力；作废通知为 0。
+             */
+            reseed_task_magic?: number;
+            /** @description 仅 zero_seed_rescue_cancelled 为 true，表示认领因长期未做种被作废。 */
+            reseed_task_cancelled?: boolean;
             /** @enum {string} */
             outcome?: "published" | "rejected";
             reason_code?: components["schemas"]["TorrentReviewReasonCode"];
@@ -8476,6 +8534,40 @@ export interface components {
             /** Format: date-time */
             expires_at?: string;
         };
+        ManagedUserMedalHolding: {
+            user_medal_id: components["schemas"]["UnsignedIntegerText"];
+            medal_id: components["schemas"]["UnsignedIntegerText"];
+            name: string;
+            image_path?: string | null;
+            /** @enum {string} */
+            state: "owned" | "wearing" | "commemorative";
+            is_workgroup: boolean;
+            /** Format: date-time */
+            acquired_at: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        ManagedUserMedalHoldings: {
+            items: components["schemas"]["ManagedUserMedalHolding"][];
+        };
+        RevokeUserMedalRequest: {
+            reason: string;
+        };
+        ReinstateUserMedalRequest: {
+            reason: string;
+        };
+        RevokeUserMedalReceipt: {
+            medal_id: components["schemas"]["UnsignedIntegerText"];
+            user_medal_id: components["schemas"]["UnsignedIntegerText"];
+            /** Format: date-time */
+            revoked_at: string;
+        };
+        ReinstateUserMedalReceipt: {
+            medal_id: components["schemas"]["UnsignedIntegerText"];
+            user_medal_id: components["schemas"]["UnsignedIntegerText"];
+            /** Format: date-time */
+            reinstated_at: string;
+        };
         /** @enum {string} */
         SeedboxReportStatus: "pending" | "approved" | "rejected";
         DecideSeedboxReportRequest: {
@@ -8737,7 +8829,7 @@ export interface components {
         MemberMedalHolding: {
             id: components["schemas"]["UnsignedIntegerText"];
             /** @enum {string} */
-            state: "owned" | "wearing";
+            state: "owned" | "wearing" | "commemorative";
             /** Format: int64 */
             priority: number;
             /** Format: date-time */
@@ -8767,6 +8859,7 @@ export interface components {
             magic_bonus_bps: number;
             invite_bonus: components["schemas"]["UnsignedIntegerText"];
             is_workgroup: boolean;
+            workgroup_kind?: string | null;
             /** Format: date-time */
             sale_begin_at?: string | null;
             /** Format: date-time */
@@ -9790,8 +9883,11 @@ export interface components {
         };
         ReseedBountyPolicy: {
             enabled: boolean;
+            official_bounty_enabled: boolean;
             seeding_hours: number;
             continuation_days: number;
+            official_seeding_hours: number;
+            official_continuation_days: number;
             acceptance_days: number;
             fee_percent: number;
             /** Format: int64 */
@@ -9810,13 +9906,15 @@ export interface components {
             target_survival_percent: number;
             rescue_enabled: boolean;
             rescue_monthly_limit: number;
-            rescue_minimum_hours: number;
-            rescue_first_days: number;
             /** Format: int64 */
             rescue_first_magic: number;
-            rescue_top_days: number;
             /** Format: int64 */
             rescue_top_magic: number;
+            rescue_window_days: number;
+            rescue_idle_grace_hours: number;
+            rescue_first_hours: number;
+            rescue_top_hours: number;
+            rescue_ban_after_cancels: number;
             suggested_amounts: components["schemas"]["ReseedBountySuggestedAmount"][];
         };
         ReseedBountyOffer: {
@@ -9850,6 +9948,8 @@ export interface components {
             torrent_id: number;
             title: string;
             mine: boolean;
+            /** 认领人显示名，用于列表占位提示 */
+            claimant_name: string;
             /** Format: date-time */
             claimed_at: string;
             /** Format: date-time */
@@ -9858,9 +9958,17 @@ export interface components {
             settled_at?: string;
             /** Format: int64 */
             reward: number;
+            /** Format: date-time */
+            cancelled_at?: string;
+            cancel_reason?: string;
+            window_days: number;
+            first_hours: number;
+            top_hours: number;
         };
         ReseedBountyList: {
             policy: components["schemas"]["ReseedBountyPolicy"];
+            /** Format: int64 */
+            pool_balance: number;
             items: components["schemas"]["ReseedBountyOffer"][];
             rescues: components["schemas"]["ZeroSeedRescue"][];
         };
@@ -11039,6 +11147,7 @@ export interface components {
             magic_bonus_bps: number;
             invite_bonus: components["schemas"]["UnsignedIntegerText"];
             is_workgroup: boolean;
+            workgroup_kind?: string | null;
             pool_eligible: boolean;
             periodic_reward_magic: components["schemas"]["UnsignedIntegerText"];
             /** @enum {string|null} */
@@ -12956,6 +13065,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GrantUserMedalReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            404: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    listManagedUserMedalHoldings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 该用户当前持有的勋章列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedUserMedalHoldings"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    revokeManagedUserMedal: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前 staff session 绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["StaffCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                user_id: string;
+                medal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeUserMedalRequest"];
+            };
+        };
+        responses: {
+            /** @description 勋章已转为纪念态，权益同步清除。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeUserMedalReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            404: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    reinstateManagedUserMedal: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前 staff session 绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["StaffCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                user_id: string;
+                medal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReinstateUserMedalRequest"];
+            };
+        };
+        responses: {
+            /** @description 勋章已恢复为有效持有，权益同步重算。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReinstateUserMedalReceipt"];
                 };
             };
             400: components["responses"]["ProblemResponse"];

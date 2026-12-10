@@ -11,14 +11,15 @@ CREATE TABLE economy.reseed_bounty_settings (
 );
 
 INSERT INTO economy.reseed_bounty_settings (singleton, document) VALUES (true, '{
-  "enabled": false, "seeding_hours": 72, "continuation_days": 7, "acceptance_days": 7, "fee_percent": 8,
+  "enabled": true, "official_bounty_enabled": false,
+  "seeding_hours": 72, "continuation_days": 7, "acceptance_days": 7, "fee_percent": 8,
   "maximum_magic": 5000, "publish_per_week": 2, "accept_per_month": 5,
   "pool_initial_magic": 30000, "pool_maximum_magic": 90000, "trial_months": 3,
   "survival_days": 30, "target_pool_magic": 20000, "target_completion_percent": 70,
   "target_survival_percent": 60,
-  "rescue_enabled": false, "rescue_monthly_limit": 10, "rescue_minimum_hours": 168,
-  "rescue_first_days": 14, "rescue_first_magic": 4000,
-  "rescue_top_days": 21, "rescue_top_magic": 10000,
+  "rescue_enabled": true, "rescue_monthly_limit": 5, "rescue_minimum_hours": 168,
+  "rescue_first_days": 14, "rescue_first_magic": 2000,
+  "rescue_top_days": 21, "rescue_top_magic": 5000,
   "suggested_amounts": [
     {"upper_gib": 5, "minimum": 200, "maximum": 500},
     {"upper_gib": 20, "minimum": 500, "maximum": 1000},

@@ -18,6 +18,7 @@ type settlement struct {
 	Official      bool
 	Amount        int64
 	Fee           int64
+	FeeMode       string
 	RequiredHours int
 	Window        time.Time
 	Refund        bool
@@ -37,22 +38,31 @@ func (r *Repository) SettleNext(ctx context.Context, now time.Time) (bool, error
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	// 空闲作废优先执行，避免被悬赏结算长期挤在后面。
+	cancelled, err := r.cancelIdleRescues(ctx, tx, now)
+	if err != nil {
+		return false, err
+	}
+	if cancelled {
+		return true, tx.Commit(ctx)
+	}
 	var job settlement
 	err = tx.QueryRow(ctx, `
 WITH candidates AS (
     SELECT b.*, t.state<>'published' OR (b.accept_until<=$1 AND NOT EXISTS(
-        SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL
+        SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL AND NOT c.is_self_claim
     )) AS refund
     FROM economy.reseed_bounties b JOIN torrents.torrents t ON t.id=b.torrent_id
     WHERE b.state='open'
 )
-SELECT id,torrent_id,publisher_id,channel='official',amount,fee,seeding_hours+continuation_days*24,next_window,refund
+SELECT id,torrent_id,publisher_id,channel='official',amount,fee,fee_mode,
+       seeding_hours+continuation_days*24,next_window,refund
 FROM candidates b WHERE refund OR (
-    EXISTS (SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL)
+    EXISTS (SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL AND NOT c.is_self_claim)
     AND EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_windows w
                 WHERE w.window_start=b.next_window AND w.status='complete' AND w.window_end<=$1)
 ) ORDER BY refund DESC,next_window,id LIMIT 1`, now).Scan(&job.ID, &job.TorrentID, &job.PublisherID,
-		&job.Official, &job.Amount, &job.Fee, &job.RequiredHours, &job.Window, &job.Refund)
+		&job.Official, &job.Amount, &job.Fee, &job.FeeMode, &job.RequiredHours, &job.Window, &job.Refund)
 	if errors.Is(err, pgx.ErrNoRows) {
 		changed, err := r.settleRescue(ctx, tx, now)
 		if err == nil && !changed {
@@ -78,7 +88,7 @@ SELECT claim.user_id,member.status='active',claim.consecutive_hours,claim.start_
        coalesce((SELECT active_seconds FROM economy.seeding_reward_evidence_items_read
                  WHERE window_start=$2 AND user_id=claim.user_id AND torrent_id=$3),0) AS seconds
 FROM economy.reseed_bounty_claims claim JOIN identity.users member ON member.id=claim.user_id
-WHERE claim.bounty_id=$1 AND claim.failed_at IS NULL AND claim.starts_at<=$2
+WHERE claim.bounty_id=$1 AND claim.failed_at IS NULL AND NOT claim.is_self_claim AND claim.starts_at<=$2
 ORDER BY claim.accepted_at,claim.user_id`, job.ID, job.Window, job.TorrentID)
 	if err != nil {
 		return false, err
@@ -96,7 +106,7 @@ ORDER BY claim.accepted_at,claim.user_id`, job.ID, job.Window, job.TorrentID)
 		if !failed && full {
 			candidate.Hours++
 		}
-		if !failed && candidate.Hours >= job.RequiredHours && candidate.UserID != job.PublisherID {
+		if !failed && candidate.Hours >= job.RequiredHours {
 			related, err := relatedMembers(ctx, tx, job.PublisherID, candidate.UserID)
 			if err != nil {
 				return false, err
@@ -113,7 +123,7 @@ WHERE bounty_id=$1 AND user_id=$2`, job.ID, candidate.UserID, candidate.Hours, f
 				return false, err
 			}
 		}
-		if !failed && candidate.Hours >= job.RequiredHours {
+		if !failed && candidate.UserID != job.PublisherID && candidate.Hours >= job.RequiredHours {
 			if err := r.close(ctx, tx, job, candidate.UserID, now); err != nil {
 				return false, err
 			}
@@ -127,7 +137,7 @@ WHERE bounty_id=$1 AND user_id=$2`, job.ID, candidate.UserID, candidate.Hours, f
 }
 
 func (r *Repository) close(ctx context.Context, tx pgx.Tx, job settlement, winner uuid.UUID, now time.Time) error {
-	reservedAmount := job.Amount + job.Fee
+	reservedAmount, payout := amountsForMode(job.Amount, job.Fee, job.FeeMode)
 	postings := []economy.PostingInput{{AccountID: escrowAccount, Amount: -reservedAmount}}
 	var recipient = job.PublisherID
 	var winnerColumn *uuid.UUID
@@ -140,7 +150,7 @@ func (r *Repository) close(ctx context.Context, tx pgx.Tx, job settlement, winne
 	} else {
 		winnerColumn = &winner
 		state, action, kind = "paid", "payout", economy.TransactionReseedBountyPayout
-		postings = append(postings, economy.PostingInput{AccountID: winner, Amount: job.Amount})
+		postings = append(postings, economy.PostingInput{AccountID: winner, Amount: payout})
 		if job.Fee > 0 {
 			policy, err := readPolicy(ctx, tx)
 			if err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peergo/peergo/contracts/go/workgroupbenefitv1"
+	"github.com/peergo/peergo/services/core/internal/modules/economy/medals"
 )
 
 const applicationSelect = `
@@ -1599,6 +1600,11 @@ INSERT INTO workgroups.membership_transitions (
 			return ErrIdempotencyConflict
 		}
 		return fmt.Errorf("append workgroup membership transition: %w", err)
+	}
+	// Keep the workgroup medal in step with membership: grant on join/reactivation,
+	// mark commemorative on leave/suspension/end.  Unmapped groups are a no-op.
+	if err := medals.SyncWorkgroupMedal(ctx, tx, userID, string(kind), to == MembershipActive, occurredAt); err != nil {
+		return fmt.Errorf("sync workgroup medal: %w", err)
 	}
 	if kind == GroupRetention {
 		benefitCommand := workgroupbenefitv1.Command{

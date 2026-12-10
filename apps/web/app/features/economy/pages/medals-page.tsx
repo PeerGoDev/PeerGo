@@ -1,3 +1,4 @@
+import { Popover } from "@base-ui/react/popover"
 import * as React from "react"
 import { Link } from "react-router"
 import {
@@ -426,8 +427,11 @@ function MedalCard({
   onPriority: (direction: "up" | "down") => void
 }) {
   const holdingActive = isHoldingActive(medal)
+  const commemorative = medal.holding?.state === "commemorative"
   const isWearing =
-    holdingActive && (medal.is_workgroup || medal.holding?.state === "wearing")
+    holdingActive &&
+    !commemorative &&
+    (medal.is_workgroup || medal.holding?.state === "wearing")
   const image = medal.image_large_path ?? medal.image_small_path
   const displayOnly = shop && medal.acquisition_method !== "purchase"
 
@@ -438,9 +442,37 @@ function MedalCard({
       )}
     >
       <CardHeader className="grid-cols-[4rem_1fr_auto] gap-x-4 gap-y-1 has-data-[slot=card-action]:grid-cols-[4rem_1fr_auto]">
-        <div className="row-span-2 flex size-16 items-center justify-center overflow-hidden rounded-lg border bg-muted">
-          <MedalArtwork name={medal.name} image={image} />
-        </div>
+        <Popover.Root>
+          <Popover.Trigger
+            openOnHover
+            delay={150}
+            closeDelay={100}
+            aria-label={`查看勋章 ${medal.name} 大图`}
+            className="row-span-2 flex size-16 items-center justify-center overflow-hidden rounded-lg border bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <MedalArtwork name={medal.name} image={image} />
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner sideOffset={8} className="z-50">
+              <Popover.Popup className="flex w-56 flex-col items-center gap-2 rounded-xl border bg-popover p-4 text-center text-popover-foreground shadow-dialog outline-none">
+                {/* 悬停预览用大图地址；未配置大图时回退到小图 */}
+                <MedalArtwork
+                  name={medal.name}
+                  image={medal.image_large_path ?? medal.image_small_path}
+                  className="size-40"
+                />
+                <Popover.Title className="text-sm font-medium break-words">
+                  {medal.name}
+                </Popover.Title>
+                {medal.description ? (
+                  <p className="text-xs leading-snug break-words whitespace-pre-line text-muted-foreground">
+                    {medal.description}
+                  </p>
+                ) : null}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
         <CardTitle className="col-start-2 row-start-1 min-w-0 break-words">
           {medal.name}
         </CardTitle>
@@ -511,6 +543,10 @@ function MedalCard({
                   ? "购买"
                   : medal.purchase_unavailable_reason || "暂不可购买"}
               </Button>
+            ) : commemorative ? (
+              <Button variant="outline" className="flex-1" disabled>
+                已收回 · 仅作纪念
+              </Button>
             ) : medal.is_workgroup ? (
               <Button variant="outline" className="flex-1" disabled>
                 工作组权益自动生效
@@ -564,6 +600,9 @@ function MedalCard({
 }
 
 function BenefitBadges({ medal }: { medal: MemberMedal }) {
+  if (medal.holding?.state === "commemorative") {
+    return <Badge variant="outline">纪念勋章 · 无加成</Badge>
+  }
   const benefits = [
     medal.upload_bonus_bps > 0
       ? `上传 ${formatBPS(medal.upload_bonus_bps, "+")}`
@@ -602,6 +641,7 @@ function filteredMedals(items: MemberMedal[], filter: MedalFilter) {
       .filter(
         (item) =>
           isHoldingActive(item) &&
+          item.holding?.state !== "commemorative" &&
           (item.is_workgroup || item.holding?.state === "wearing")
       )
       .sort(
@@ -623,7 +663,7 @@ const showcaseDescription: Partial<
 }
 
 function isHoldingActive(medal: MemberMedal) {
-  if (!medal.holding) return false
+  if (!medal.holding || medal.holding.state === "commemorative") return false
   return (
     !medal.holding.expires_at ||
     Date.parse(medal.holding.expires_at) > Date.now()

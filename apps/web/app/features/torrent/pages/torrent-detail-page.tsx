@@ -69,9 +69,12 @@ import { TorrentSwarmOverview } from "~/features/torrent/components/torrent-swar
 import { TorrentRichContent } from "~/features/torrent/components/torrent-rich-content"
 import { TorrentRelatedVersions } from "~/features/torrent/components/torrent-related-versions"
 import { TorrentReportDialog } from "~/features/torrent/components/torrent-report-dialog"
-import { TorrentReseedBounty } from "~/features/torrent/components/reseed-bounty-actions"
-import { TorrentReseedButton } from "~/features/torrent/components/torrent-reseed-button"
-import { TorrentReseedReward } from "~/features/torrent/components/torrent-reseed-reward"
+import {
+  TorrentReseedBounty,
+  ZeroSeedRescueAction,
+  useReseedBountyList,
+} from "~/features/torrent/components/reseed-bounty-actions"
+
 import {
   type TorrentBookmarkControls,
   useTorrentBookmarkControls,
@@ -85,6 +88,7 @@ import {
   formatCompactDateTime,
   formatDateTime,
 } from "~/shared/formatters/date-time"
+import { formatInteger } from "~/shared/formatters/integer"
 import { cn } from "~/lib/utils"
 
 const filePageSize = 50
@@ -230,6 +234,24 @@ function TorrentDetailContent({
     (facet) => facet.values.length === 1
   )
   const tagFacets = groupedFacets.filter((facet) => facet.values.length > 1)
+  const rescueList = useReseedBountyList(userId, [detail.id])
+  const bountyPolicy = rescueList.data?.policy
+  const rescueRows = rescueList.data?.rescues ?? []
+  // 与补种中心列表保持同一套判定：只认活跃认领，历史作废/结算记录不算占位。
+  const activeRescue = rescueRows.find(
+    (item) =>
+      item.torrent_id === detail.id &&
+      !item.settled_at &&
+      !item.cancelled_at &&
+      Date.parse(item.month_end) > Date.now()
+  )
+  const recentRescueCancel = rescueRows.find(
+    (item) =>
+      item.torrent_id === detail.id && item.mine && Boolean(item.cancelled_at)
+  )
+  const openReseedOffer = rescueList.data?.items?.find(
+    (item) => item.torrent_id === detail.id
+  )
   const promotionLabel = torrentPromotionLabel(detail.promotion)
   const published = detail.state === "published"
   const swarm = useTorrentSwarm(detail.id, published)
@@ -393,12 +415,68 @@ function TorrentDetailContent({
                   暂无做种者，内容可能无法下载完成。
                 </p>
                 {userId && csrfToken ? (
-                  <TorrentReseedButton
-                    key={`${userId}:${detail.id}`}
-                    torrentId={detail.id}
-                    userId={userId}
-                    csrfToken={csrfToken}
-                  />
+                  <>
+                    {bountyPolicy && bountyPolicy.rescue_enabled ? (
+                      activeRescue ? (
+                        <div className="grid gap-1">
+                          <Button size="sm" variant="outline" disabled>
+                            {activeRescue.mine
+                              ? "我已认领救援"
+                              : `${activeRescue.claimant_name} 已认领`}
+                          </Button>
+                          <p className="text-xs text-muted-foreground">
+                            {activeRescue.mine
+                              ? "你正在救援这颗种子"
+                              : "名额已被占用，其他人暂不能认领"}
+                            {" · 窗口至 "}
+                            {formatCompactDateTime(activeRescue.month_end)}
+                          </p>
+                        </div>
+                      ) : openReseedOffer ? (
+                        <div className="grid gap-1">
+                          <Button size="sm" variant="outline" disabled>
+                            已有进行中悬赏
+                          </Button>
+                          <p className="text-xs text-muted-foreground">
+                            {formatInteger(openReseedOffer.amount)} 魔力 ·{" "}
+                            <Link
+                              className="text-link"
+                              to="/torrents/reseed?view=bounty"
+                            >
+                              去悬赏区接单
+                            </Link>
+                          </p>
+                        </div>
+                      ) : recentRescueCancel ? (
+                        <div className="grid gap-1">
+                          <Button size="sm" variant="outline" disabled>
+                            暂不可认领
+                          </Button>
+                          <p className="text-xs text-muted-foreground">
+                            你近期作废过这颗种子，30 天内不能重新认领。
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid gap-1">
+                          <p className="text-xs leading-tight text-muted-foreground">
+                            0 种救援：认领后 {bountyPolicy.rescue_window_days}{" "}
+                            天窗口，累计做种满 {bountyPolicy.rescue_first_hours}{" "}
+                            小时得{" "}
+                            {formatInteger(bountyPolicy.rescue_first_magic)}
+                            、满 {bountyPolicy.rescue_top_hours} 小时得{" "}
+                            {formatInteger(bountyPolicy.rescue_top_magic)}{" "}
+                            魔力；{bountyPolicy.rescue_idle_grace_hours}{" "}
+                            小时未开始做种自动作废。
+                          </p>
+                          <ZeroSeedRescueAction
+                            torrentId={detail.id}
+                            csrfToken={csrfToken}
+                            policy={bountyPolicy}
+                          />
+                        </div>
+                      )
+                    ) : null}
+                  </>
                 ) : null}
               </div>
             ) : null}
@@ -428,16 +506,18 @@ function TorrentDetailContent({
                   torrentId={detail.id}
                   sizeBytes={detail.total_size_bytes}
                 />
+                {bountyPolicy ? (
+                  <p className="col-span-full text-xs leading-tight text-muted-foreground">
+                    个人悬赏规则：{bountyPolicy.fee_percent}% 入池（结算成功才收），做种{" "}
+                    {bountyPolicy.seeding_hours} 小时 + 续保{" "}
+                    {bountyPolicy.continuation_days} 天，
+                    {bountyPolicy.acceptance_days} 天无人接单全额退。
+                  </p>
+                ) : null}
               </>
             ) : null}
           </div>
         </div>
-
-        {published && swarm.isSuccess && swarm.data.reseed_reward ? (
-          <div className="mt-4">
-            <TorrentReseedReward reward={swarm.data.reseed_reward} />
-          </div>
-        ) : null}
 
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 border-t pt-3.5">
           <div className="flex items-center gap-2">

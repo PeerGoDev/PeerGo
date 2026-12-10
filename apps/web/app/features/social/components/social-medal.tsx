@@ -25,11 +25,11 @@ export function SocialMedal({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={6} className="z-50">
-          <Popover.Popup className="flex w-36 flex-col items-center gap-2 rounded-xl border bg-popover p-3 text-center text-popover-foreground shadow-dialog outline-none">
+          <Popover.Popup className="flex w-56 flex-col items-center gap-2 rounded-xl border bg-popover p-4 text-center text-popover-foreground shadow-dialog outline-none">
             <MedalArtwork
               name={medal.name}
               image={medal.image_path}
-              className="size-20"
+              className="size-40"
             />
             <Popover.Title className="text-sm leading-snug font-medium break-words">
               {medal.name}
