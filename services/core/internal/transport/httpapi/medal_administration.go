@@ -51,7 +51,7 @@ func (h *Handler) GrantManagedUserMedal(ctx context.Context, request generated.G
 		return generated.GrantManagedUserMedal404ApplicationProblemPlusJSONResponse(
 			newProblemFromContext(ctx, http.StatusNotFound, "medal_not_found", "勋章不存在", "请刷新勋章列表后重试。")), nil
 	case errors.Is(err, medals.ErrAlreadyOwned):
-		return conflict("medal_already_owned", "该用户已经持有这枚有效勋章。"), nil
+		return conflict("medal_already_owned", "该用户已有这枚勋章（若已收回则为纪念态），不能重复发放；如需恢复请在「持有勋章与收回」中点「恢复佩戴」。"), nil
 	case errors.Is(err, medals.ErrDisabled):
 		return conflict("medals_disabled", "站点的勋章功能已关闭。"), nil
 	case errors.Is(err, medals.ErrNotGrantable):
@@ -279,7 +279,7 @@ func medalDefinitionDTO(value medals.Definition) generated.MedalDefinition {
 		DisplayOnPage: value.DisplayOnPage, Priority: value.Priority,
 		UploadBonusBps: value.UploadBonusBPS, DownloadDiscountBps: value.DownloadDiscountBPS,
 		MagicBonusBps: value.MagicBonusBPS, InviteBonus: strconv.FormatInt(value.InviteBonus, 10),
-		IsWorkgroup: value.IsWorkgroup, PoolEligible: value.PoolEligible,
+		IsWorkgroup: value.IsWorkgroup, WorkgroupKind: value.WorkgroupKind, PoolEligible: value.PoolEligible,
 		PeriodicRewardMagic: strconv.FormatInt(value.PeriodicRewardMagic, 10),
 		RewardCycle:         rewardCycle, SaleBeginAt: value.SaleBeginAt, SaleEndAt: value.SaleEndAt,
 		Inventory: optionalInt64Text(value.Inventory), ConditionsCount: strconv.FormatInt(value.ConditionsCount, 10),
@@ -315,4 +315,139 @@ func medalInputProblem(ctx context.Context) generated.Problem {
 
 func medalSettingsInputProblem(ctx context.Context) generated.Problem {
 	return newProblemFromContext(ctx, http.StatusBadRequest, "invalid_medal_settings", "全站勋章规则无效", "请检查启用状态、佩戴数量、权益上限、版本和变更理由。")
+}
+
+func (h *Handler) ListManagedUserMedalHoldings(ctx context.Context, request generated.ListManagedUserMedalHoldingsRequestObject) (generated.ListManagedUserMedalHoldingsResponseObject, error) {
+	session, problem, err := h.authenticateStaffRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		if problem.Status == http.StatusUnauthorized {
+			return generated.ListManagedUserMedalHoldings401ApplicationProblemPlusJSONResponse(*problem), nil
+		}
+		return generated.ListManagedUserMedalHoldings403ApplicationProblemPlusJSONResponse(*problem), nil
+	}
+	holdings, err := h.medalAdministration.ListManagedHoldings(ctx, staffActor(session), request.UserId)
+	if errors.Is(err, authz.ErrForbidden) {
+		return generated.ListManagedUserMedalHoldings403ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusForbidden, "medal_revoke_denied", "无法查看用户勋章", "当前后台身份缺少 economy.medal.revoke 权限。")), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	items := make([]generated.ManagedUserMedalHolding, 0, len(holdings.Items))
+	for _, item := range holdings.Items {
+		items = append(items, generated.ManagedUserMedalHolding{
+			UserMedalId: strconv.FormatInt(item.UserMedalID, 10),
+			MedalId:     strconv.FormatInt(item.MedalID, 10),
+			Name:        item.Name,
+			ImagePath:   item.ImagePath,
+			State:       generated.ManagedUserMedalHoldingState(item.State),
+			IsWorkgroup: item.IsWorkgroup,
+			AcquiredAt:  item.AcquiredAt,
+			ExpiresAt:   item.ExpiresAt,
+		})
+	}
+	return generated.ListManagedUserMedalHoldings200JSONResponse{Items: items}, nil
+}
+
+func (h *Handler) RevokeManagedUserMedal(ctx context.Context, request generated.RevokeManagedUserMedalRequestObject) (generated.RevokeManagedUserMedalResponseObject, error) {
+	badRequest := func() generated.RevokeManagedUserMedal400ApplicationProblemPlusJSONResponse {
+		return generated.RevokeManagedUserMedal400ApplicationProblemPlusJSONResponse{
+			ProblemResponseApplicationProblemPlusJSONResponse: generated.ProblemResponseApplicationProblemPlusJSONResponse(
+				newProblemFromContext(ctx, http.StatusBadRequest, "invalid_medal_revoke", "勋章收回参数无效", "请检查勋章和收回原因。")),
+		}
+	}
+	if request.Body == nil {
+		return badRequest(), nil
+	}
+	session, problem, err := h.authenticateStaffWrite(ctx, request.Params.XCSRFToken)
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		if problem.Status == http.StatusUnauthorized {
+			return generated.RevokeManagedUserMedal401ApplicationProblemPlusJSONResponse(*problem), nil
+		}
+		return generated.RevokeManagedUserMedal403ApplicationProblemPlusJSONResponse(*problem), nil
+	}
+	medalID := request.MedalId
+	if medalID < 1 {
+		return badRequest(), nil
+	}
+	receipt, err := h.medalAdministration.Revoke(ctx, staffActor(session), request.Params.IdempotencyKey, request.UserId, medalID, request.Body.Reason)
+	conflict := func(code, message string) generated.RevokeManagedUserMedal409ApplicationProblemPlusJSONResponse {
+		return generated.RevokeManagedUserMedal409ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusConflict, code, "无法收回勋章", message))
+	}
+	switch {
+	case errors.Is(err, medals.ErrInput):
+		return badRequest(), nil
+	case errors.Is(err, authz.ErrForbidden):
+		return generated.RevokeManagedUserMedal403ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusForbidden, "medal_revoke_denied", "没有勋章收回权限", "当前后台身份缺少收回勋章的权限。")), nil
+	case errors.Is(err, medals.ErrHoldingNotFound):
+		return generated.RevokeManagedUserMedal404ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusNotFound, "medal_holding_not_found", "用户未持有该勋章", "请刷新用户勋章列表后重试。")), nil
+	case errors.Is(err, medals.ErrIdempotencyConflict):
+		return conflict("medal_revoke_request_conflict", "该请求编号已用于其他勋章收回操作。"), nil
+	case err != nil:
+		return nil, err
+	}
+	return generated.RevokeManagedUserMedal201JSONResponse{
+		MedalId: strconv.FormatInt(receipt.MedalID, 10), UserMedalId: strconv.FormatInt(receipt.UserMedalID, 10),
+		RevokedAt: receipt.RevokedAt,
+	}, nil
+}
+
+func (h *Handler) ReinstateManagedUserMedal(ctx context.Context, request generated.ReinstateManagedUserMedalRequestObject) (generated.ReinstateManagedUserMedalResponseObject, error) {
+	badRequest := func() generated.ReinstateManagedUserMedal400ApplicationProblemPlusJSONResponse {
+		return generated.ReinstateManagedUserMedal400ApplicationProblemPlusJSONResponse{
+			ProblemResponseApplicationProblemPlusJSONResponse: generated.ProblemResponseApplicationProblemPlusJSONResponse(
+				newProblemFromContext(ctx, http.StatusBadRequest, "invalid_medal_reinstate", "勋章恢复参数无效", "请检查勋章和恢复原因。")),
+		}
+	}
+	if request.Body == nil {
+		return badRequest(), nil
+	}
+	session, problem, err := h.authenticateStaffWrite(ctx, request.Params.XCSRFToken)
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		if problem.Status == http.StatusUnauthorized {
+			return generated.ReinstateManagedUserMedal401ApplicationProblemPlusJSONResponse(*problem), nil
+		}
+		return generated.ReinstateManagedUserMedal403ApplicationProblemPlusJSONResponse(*problem), nil
+	}
+	medalID := request.MedalId
+	if medalID < 1 {
+		return badRequest(), nil
+	}
+	receipt, err := h.medalAdministration.Reinstate(ctx, staffActor(session), request.Params.IdempotencyKey, request.UserId, medalID, request.Body.Reason)
+	conflict := func(code, message string) generated.ReinstateManagedUserMedal409ApplicationProblemPlusJSONResponse {
+		return generated.ReinstateManagedUserMedal409ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusConflict, code, "无法恢复勋章", message))
+	}
+	switch {
+	case errors.Is(err, medals.ErrInput):
+		return badRequest(), nil
+	case errors.Is(err, authz.ErrForbidden):
+		return generated.ReinstateManagedUserMedal403ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusForbidden, "medal_reinstate_denied", "没有勋章恢复权限", "当前后台身份缺少收回或恢复勋章的权限。")), nil
+	case errors.Is(err, medals.ErrHoldingNotFound):
+		return generated.ReinstateManagedUserMedal404ApplicationProblemPlusJSONResponse(
+			newProblemFromContext(ctx, http.StatusNotFound, "medal_holding_not_found", "用户未持有该勋章", "请刷新用户勋章列表后重试。")), nil
+	case errors.Is(err, medals.ErrNotCommemorative):
+		return conflict("medal_not_commemorative", "该勋章已处于有效状态，无需恢复。"), nil
+	case errors.Is(err, medals.ErrIdempotencyConflict):
+		return conflict("medal_reinstate_request_conflict", "该请求编号已用于其他勋章恢复操作。"), nil
+	case err != nil:
+		return nil, err
+	}
+	return generated.ReinstateManagedUserMedal201JSONResponse{
+		MedalId: strconv.FormatInt(receipt.MedalID, 10), UserMedalId: strconv.FormatInt(receipt.UserMedalID, 10),
+		ReinstatedAt: receipt.ReinstatedAt,
+	}, nil
 }

@@ -54,6 +54,7 @@ const (
 	ActionEconomyMedalManageRead                  Action = "economy.medal.manage.read"
 	ActionEconomyMedalPurchaseSelf                Action = "economy.medal.purchase.self"
 	ActionEconomyMedalReadSelf                    Action = "economy.medal.read.self"
+	ActionEconomyMedalRevoke                      Action = "economy.medal.revoke"
 	ActionEconomyMedalUpdate                      Action = "economy.medal.update"
 	ActionEconomyMedalWearSelf                    Action = "economy.medal.wear.self"
 	ActionEconomyMemberGiftCreateSelf             Action = "economy.membergift.create.self"
@@ -455,6 +456,11 @@ var permissionCatalog = []PermissionDefinition{
 	{
 		Action: ActionEconomyMedalReadSelf, Description: "查看自己的勋章、佩戴加成和勋章商店", Risk: RiskLow,
 		Relationship: RelationshipSelf, CredentialAudience: AudienceWebSession,
+		Grantable: true, Discoverable: true,
+	},
+	{
+		Action: ActionEconomyMedalRevoke, Description: "收回指定用户的勋章并转为纪念态", Risk: RiskHigh,
+		Relationship: RelationshipNone, CredentialAudience: AudienceStaffSession,
 		Grantable: true, Discoverable: true,
 	},
 	{

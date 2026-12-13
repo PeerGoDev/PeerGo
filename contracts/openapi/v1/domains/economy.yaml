@@ -1113,6 +1113,107 @@ ManagedUserMedalGrantsPath:
       "409": { $ref: "../responses.yaml#/ProblemResponse" }
       default: { $ref: "../responses.yaml#/ProblemResponse" }
 
+ManagedUserMedalHoldingsPath:
+  get:
+    operationId: listManagedUserMedalHoldings
+    summary: 列出指定用户持有的勋章（含纪念态）
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.medal.revoke
+    x-credential-audience: staff-session
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    responses:
+      "200":
+        description: 该用户当前持有的勋章列表。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/economy.yaml#/ManagedUserMedalHoldings" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+ManagedUserMedalRevokePath:
+  post:
+    operationId: revokeManagedUserMedal
+    summary: 收回指定用户的一枚勋章并转为纪念态
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.medal.revoke
+    x-credential-audience: staff-session
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: medal_id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - $ref: "../domains/authz.yaml#/StaffCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/economy.yaml#/RevokeUserMedalRequest" }
+    responses:
+      "201":
+        description: 勋章已转为纪念态，权益同步清除。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/economy.yaml#/RevokeUserMedalReceipt" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "404": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+ManagedUserMedalReinstatePath:
+  post:
+    operationId: reinstateManagedUserMedal
+    summary: 恢复指定用户已收回的勋章为有效持有
+    tags: [economy]
+    x-audience: [staff]
+    x-owner: core-economy
+    x-permission: economy.medal.revoke
+    x-credential-audience: staff-session
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: medal_id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - $ref: "../domains/authz.yaml#/StaffCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../schemas/economy.yaml#/ReinstateUserMedalRequest" }
+    responses:
+      "201":
+        description: 勋章已恢复为有效持有，权益同步重算。
+        content:
+          application/json:
+            schema: { $ref: "../schemas/economy.yaml#/ReinstateUserMedalReceipt" }
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "404": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MedalDefinitionPath:
   parameters:
     - name: medal_id

@@ -28,6 +28,17 @@ var (
 	ErrNoChange            = errors.New("medal state did not change")
 	ErrInsufficientMagic   = errors.New("magic balance is insufficient")
 	ErrIdempotencyConflict = errors.New("medal idempotency key was reused")
+	ErrHoldingNotFound     = errors.New("medal holding was not found")
+	ErrAlreadyRevoked      = errors.New("medal holding was already revoked")
+	ErrNotCommemorative    = errors.New("medal holding is not commemorative")
+)
+
+// Holding states.  A commemorative holding is kept for sentiment only: it is
+// never wearable and never contributes to reward benefits.
+const (
+	StateOwned         = "owned"
+	StateWearing       = "wearing"
+	StateCommemorative = "commemorative"
 )
 
 type AcquisitionMethod string
@@ -93,6 +104,7 @@ type Definition struct {
 	MagicBonusBPS       int64
 	InviteBonus         int64
 	IsWorkgroup         bool
+	WorkgroupKind       *string
 	PoolEligible        bool
 	PeriodicRewardMagic int64
 	RewardCycle         *string
@@ -170,6 +182,60 @@ type GrantReceipt struct {
 	ExpiresAt   *time.Time
 }
 
+// RevokeCommand marks one user's medal holding as commemorative.  The holding
+// row stays so the member keeps the sentimental record and its acquisition
+// date, while benefit calculations and the wear slot exclude it.
+type RevokeCommand struct {
+	RequestID     uuid.UUID
+	UserID        uuid.UUID
+	MedalID       int64
+	Reason        string
+	ActorID       uuid.UUID
+	OccurredAt    time.Time
+	Authorization authz.Decision
+}
+
+type RevokeReceipt struct {
+	MedalID     int64
+	UserMedalID int64
+	RevokedAt   time.Time
+}
+
+// ReinstateCommand restores a previously commemorative holding to an owned
+// one.  The original acquired_at is deliberately preserved: reinstatement is a
+// lifecycle transition on the same holding, not a fresh grant.
+type ReinstateCommand struct {
+	RequestID     uuid.UUID
+	UserID        uuid.UUID
+	MedalID       int64
+	Reason        string
+	ActorID       uuid.UUID
+	OccurredAt    time.Time
+	Authorization authz.Decision
+}
+
+type ReinstateReceipt struct {
+	MedalID      int64
+	UserMedalID  int64
+	ReinstatedAt time.Time
+}
+
+// ManagedHolding is one medal held by a user, projected for the staff sheet.
+type ManagedHolding struct {
+	UserMedalID int64
+	MedalID     int64
+	Name        string
+	ImagePath   *string
+	State       string
+	IsWorkgroup bool
+	AcquiredAt  time.Time
+	ExpiresAt   *time.Time
+}
+
+type ManagedHoldings struct {
+	Items []ManagedHolding
+}
+
 type BenefitSummary struct {
 	UploadBonusBPS      int64
 	DownloadDiscountBPS int64
@@ -203,6 +269,7 @@ type MemberMedal struct {
 	MagicBonusBPS             int64
 	InviteBonus               int64
 	IsWorkgroup               bool
+	WorkgroupKind             *string
 	SaleBeginAt               *time.Time
 	SaleEndAt                 *time.Time
 	Inventory                 *int64

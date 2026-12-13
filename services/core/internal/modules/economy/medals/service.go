@@ -26,6 +26,9 @@ type Repository interface {
 	Create(context.Context, CreateCommand) (Definition, error)
 	Update(context.Context, UpdateCommand) (Definition, error)
 	Grant(context.Context, GrantCommand) (GrantReceipt, error)
+	ListManagedHoldings(context.Context, uuid.UUID) (ManagedHoldings, error)
+	Revoke(context.Context, RevokeCommand) (RevokeReceipt, error)
+	Reinstate(context.Context, ReinstateCommand) (ReinstateReceipt, error)
 }
 
 func (service *Service) UpdateSettings(ctx context.Context, actor authz.StaffActor, input SettingsInput) (Settings, error) {
@@ -114,6 +117,53 @@ func (service *Service) Grant(ctx context.Context, actor authz.StaffActor, reque
 		return GrantReceipt{}, err
 	}
 	return service.repository.Grant(ctx, GrantCommand{
+		RequestID: requestID, UserID: userID, MedalID: medalID, Reason: reason,
+		ActorID: actor.Subject.ID, OccurredAt: now, Authorization: decision,
+	})
+}
+
+func (service *Service) ListManagedHoldings(ctx context.Context, actor authz.StaffActor, userID uuid.UUID) (ManagedHoldings, error) {
+	now := service.now().UTC()
+	if _, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomyMedalRevoke, authz.SiteScope(), now, "economy-medal-revoke"); err != nil {
+		return ManagedHoldings{}, err
+	}
+	return service.repository.ListManagedHoldings(ctx, userID)
+}
+
+func (service *Service) Revoke(ctx context.Context, actor authz.StaffActor, requestID, userID uuid.UUID, medalID int64, reason string) (RevokeReceipt, error) {
+	reason = strings.TrimSpace(reason)
+	if requestID == uuid.Nil || userID == uuid.Nil || medalID < 1 ||
+		!utf8.ValidString(reason) || utf8.RuneCountInString(reason) < minimumReasonRunes ||
+		utf8.RuneCountInString(reason) > maximumReasonRunes {
+		return RevokeReceipt{}, ErrInput
+	}
+	now := service.now().UTC().Truncate(time.Microsecond)
+	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomyMedalRevoke, authz.SiteScope(), now, "economy-medal-revoke")
+	if err != nil {
+		return RevokeReceipt{}, err
+	}
+	return service.repository.Revoke(ctx, RevokeCommand{
+		RequestID: requestID, UserID: userID, MedalID: medalID, Reason: reason,
+		ActorID: actor.Subject.ID, OccurredAt: now, Authorization: decision,
+	})
+}
+
+// Reinstate restores a commemorative holding to an owned one.  It shares the
+// staff revoke permission because both are administrator lifecycle actions on
+// the same medal holding.
+func (service *Service) Reinstate(ctx context.Context, actor authz.StaffActor, requestID, userID uuid.UUID, medalID int64, reason string) (ReinstateReceipt, error) {
+	reason = strings.TrimSpace(reason)
+	if requestID == uuid.Nil || userID == uuid.Nil || medalID < 1 ||
+		!utf8.ValidString(reason) || utf8.RuneCountInString(reason) < minimumReasonRunes ||
+		utf8.RuneCountInString(reason) > maximumReasonRunes {
+		return ReinstateReceipt{}, ErrInput
+	}
+	now := service.now().UTC().Truncate(time.Microsecond)
+	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomyMedalRevoke, authz.SiteScope(), now, "economy-medal-reinstate")
+	if err != nil {
+		return ReinstateReceipt{}, err
+	}
+	return service.repository.Reinstate(ctx, ReinstateCommand{
 		RequestID: requestID, UserID: userID, MedalID: medalID, Reason: reason,
 		ActorID: actor.Subject.ID, OccurredAt: now, Authorization: decision,
 	})
