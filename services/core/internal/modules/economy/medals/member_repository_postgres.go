@@ -68,7 +68,7 @@ ORDER BY definition.priority DESC, definition.id`, userID)
 		if err != nil {
 			return MemberOverview{}, err
 		}
-			activeHolding := item.Holding != nil && item.Holding.State != StateCommemorative && (item.Holding.ExpiresAt == nil || item.Holding.ExpiresAt.After(now))
+		activeHolding := item.Holding != nil && item.Holding.State != StateCommemorative && (item.Holding.ExpiresAt == nil || item.Holding.ExpiresAt.After(now))
 		if activeHolding {
 			result.OwnedCount++
 			activeBenefit := item.IsWorkgroup || item.Holding.State == StateWearing
