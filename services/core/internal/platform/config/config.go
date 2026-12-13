@@ -28,6 +28,7 @@ type Config struct {
 	AllowedOrigins              []string
 	TrustedProxyCIDRs           []netip.Prefix
 	PublicOrigin                string
+	IYUUIndexToken              string
 	WebAuthnRPID                string
 	WebAuthnOrigins             []string
 	WebAuthnRecordKey           []byte
@@ -296,6 +297,7 @@ func Load() (Config, error) {
 		AllowedOrigins:              allowedOrigins,
 		TrustedProxyCIDRs:           trustedProxyCIDRs,
 		PublicOrigin:                publicOrigin,
+		IYUUIndexToken:              os.Getenv("PEERGO_IYUU_INDEX_TOKEN"),
 		WebAuthnRPID:                webAuthnRPID,
 		WebAuthnOrigins:             webAuthnOrigins,
 		WebAuthnRecordKey:           []byte(webAuthnRecordKey),

@@ -608,6 +608,11 @@ func main() {
 		logger.Error("compose torrent download service", "error", err)
 		os.Exit(1)
 	}
+	iyuuIndexHandler, err := httpapi.NewIYUUIndexHandler(settings.IYUUIndexToken, torrentDownloadRepository, torrentDownloadService)
+	if err != nil {
+		logger.Error("compose IYUU index handler", "error", err)
+		os.Exit(1)
+	}
 	personalAPIKeyRepository, err := personalapikey.NewPostgresRepository(pool)
 	if err != nil {
 		logger.Error("compose personal API key repository", "error", err)
@@ -1162,6 +1167,7 @@ func main() {
 		PromotionAdministration:     promotionApplication,
 		PersonalAPIKeys:             personalAPIKeyService,
 		MoviePilot:                  moviePilotService,
+		IYUUIndex:                   iyuuIndexHandler,
 		RSS:                         rssService,
 		TorrentUploadMaxBytes:       settings.TorrentUploadMaxBytes,
 		SessionCookie: httpapi.SessionCookieConfig{

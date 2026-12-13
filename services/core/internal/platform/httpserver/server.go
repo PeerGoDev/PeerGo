@@ -83,6 +83,7 @@ type Dependencies struct {
 	PromotionAdministration     httpapi.PromotionAdministrationService
 	PersonalAPIKeys             httpapi.PersonalAPIKeyService
 	MoviePilot                  httpapi.MoviePilotService
+	IYUUIndex                   http.Handler
 	RSS                         httpapi.RSSService
 	TorrentUploadMaxBytes       int
 	SessionCookie               httpapi.SessionCookieConfig
@@ -143,6 +144,9 @@ func New(dependencies Dependencies, logger *slog.Logger) (http.Handler, error) {
 		router.Use(httpapi.MoviePilotCompatibility(dependencies.PersonalAPIKeys, dependencies.MoviePilot))
 	}
 	router.Use(httpapi.EnforceSameOrigin(dependencies.AllowedOrigins))
+	if dependencies.IYUUIndex != nil {
+		router.Mount(httpapi.IYUUIndexPath, dependencies.IYUUIndex)
+	}
 
 	// A retired feed URL must stay distinct from the private token endpoint.
 	router.Get("/rss/feed", func(w http.ResponseWriter, _ *http.Request) {

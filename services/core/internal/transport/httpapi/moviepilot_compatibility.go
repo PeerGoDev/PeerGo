@@ -70,6 +70,9 @@ func MoviePilotCompatibility(apiKeys PersonalAPIKeyService, service MoviePilotSe
 			legacy, legacyAvailable := service.(legacyAPIService)
 			torrentRouteID, torrentAction, torrentRoute := legacyTorrentRoute(r.URL.Path)
 			switch {
+			case r.Method == http.MethodPost && r.URL.Path == IYUUIndexPath+"/enclosure":
+				handleIYUUEnclosure(apiKeys, service, w, r)
+				return
 			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/profile":
 				handleMoviePilotProfile(apiKeys, service, w, r)
 				return
@@ -519,6 +522,35 @@ func handleMoviePilotTorrentList(apiKeys PersonalAPIKeyService, service MoviePil
 		"torrents": items, "total": result.Total, "page": result.Page,
 		"page_size": result.PageSize, "total_pages": result.TotalPages,
 	}})
+}
+
+// MoviePilot's IYUU plugin posts the site's torrent ID as a query parameter to a
+// download template without placeholders. It expects the signed URL in data.
+func handleIYUUEnclosure(apiKeys PersonalAPIKeyService, service MoviePilotService, w http.ResponseWriter, r *http.Request) {
+	keys := r.Header.Values("X-Api-Key")
+	if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" {
+		writeInvalidIntegrationCredential(w)
+		return
+	}
+	credential, ok := authenticateIntegrationCredential(apiKeys, strings.TrimSpace(keys[0]), w, r)
+	if !ok {
+		return
+	}
+	ids := r.URL.Query()["id"]
+	if len(ids) != 1 {
+		writeMoviePilotServiceError(w, moviepilot.ErrInput)
+		return
+	}
+	id, err := strconv.ParseInt(ids[0], 10, 64)
+	if err != nil || id < 1 {
+		writeMoviePilotServiceError(w, moviepilot.ErrInput)
+		return
+	}
+	result, err := service.Torrent(r.Context(), credential, id)
+	if writeMoviePilotServiceError(w, err) {
+		return
+	}
+	writeMoviePilotJSON(w, http.StatusOK, moviePilotResponse{Code: 0, Message: "success", Data: result.DownloadURL})
 }
 
 func handleMoviePilotTorrent(apiKeys PersonalAPIKeyService, service MoviePilotService, w http.ResponseWriter, r *http.Request) {

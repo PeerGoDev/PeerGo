@@ -1,0 +1,226 @@
+diff --git a/app/admin/services/reseed/ReseedDownloadServices.php b/app/admin/services/reseed/ReseedDownloadServices.php
+index 1c0a1ab..df04a19 100644
+--- a/app/admin/services/reseed/ReseedDownloadServices.php
++++ b/app/admin/services/reseed/ReseedDownloadServices.php
+@@ -133,6 +133,7 @@ class ReseedDownloadServices
+                 'id' => $reseed->reseed_id,
+                 'sid' => $reseed->sid,
+                 'torrent_id' => $reseed->torrent_id,
++                'info_hash' => (string)$reseed->info_hash,
+                 'group_id' => $reseed->group_id,
+             ]);
+             $step = '1.准备下载种子';
+diff --git a/app/admin/services/site/LayuiTemplate.php b/app/admin/services/site/LayuiTemplate.php
+index c232bfb..71eed51 100644
+--- a/app/admin/services/site/LayuiTemplate.php
++++ b/app/admin/services/site/LayuiTemplate.php
+@@ -73,7 +73,6 @@ class LayuiTemplate
+             'ptlsp',
+             'ptsbao',
+             'pttime',
+-            'rousi',
+             'shadowflow',
+             'sharkpt',
+             'skyeysnow',
+@@ -130,6 +129,7 @@ class LayuiTemplate
+             'hdpost', 'monikadesign' => Decorator::make([NexusPHP::class, OptionsRsskey::class, OptionsRssUrl::class], $default),
+             'dicmusic',
+             'greatposterwall' => Decorator::make([DicMusic::class, OptionsLimit::class, OptionsRssUrl::class], $default),
++            'rousi' => Decorator::make([OptionsXApiKey::class], $default),
+             'm-team' => Decorator::make([NexusPHP::class, OptionsXApiKey::class, OptionsLimit::class, OptionsUrlJoin::class, OptionsRssUrl::class], $default),
+             'hdcity' => Decorator::make([NexusPHP::class, OptionsCuHashByHdcity::class], $default),
+             'audiences' => Decorator::make([NexusPHP::class, OptionsUid::class, OptionsRsskey::class, OptionsLimit::class], $default),
+diff --git a/composer/site-manager/src/Driver/DriverRousi.php b/composer/site-manager/src/Driver/DriverRousi.php
+index b8a4da3..44b9cf8 100644
+--- a/composer/site-manager/src/Driver/DriverRousi.php
++++ b/composer/site-manager/src/Driver/DriverRousi.php
+@@ -3,19 +3,180 @@
+ namespace Iyuu\SiteManager\Driver;
+
+ use Iyuu\SiteManager\BaseDriver;
+-use Iyuu\SiteManager\Contracts\Processor;
+ use Iyuu\SiteManager\Contracts\ProcessorXml;
+-use Iyuu\SiteManager\Frameworks\NexusPhp\HasRss;
++use Iyuu\SiteManager\Contracts\Response;
++use Iyuu\SiteManager\Contracts\Torrent;
++use Iyuu\SiteManager\Exception\TorrentException;
++use Iyuu\SiteManager\Spider\SpiderClient;
++use Iyuu\SiteManager\Spider\SpiderTorrents;
++use Ledc\Curl\Curl;
++use Rhilip\Bencode\Bencode;
++use RuntimeException;
++use Throwable;
+
+-/**
+- * rousi
+- */
+-class DriverRousi extends BaseDriver implements Processor, ProcessorXml
++/** RousiPro on PeerGo. Keep the existing IYUU site code during reindexing. */
++class DriverRousi extends BaseDriver implements ProcessorXml
+ {
+-    use HasRss;
++    public const SITE_NAME = 'rousi';
++    private const ORIGIN = 'https://rousi.pro';
++    private const INDEX_PATH = '/api/compat/iyuu/v1/torrents';
++
++    public function downloadLink(Torrent $torrent): string
++    {
++        $id = $torrent->torrent_id;
++        $hash = $this->expectedHash($torrent);
++        $key = (string)$this->getConfig()->getOptions('x_api_key', '');
++        if ($key === '') {
++            throw new TorrentException('请为 Rousi 配置有种子读取和下载权限的个人 API Key。');
++        }
++
++        $body = $this->getPeerGo(self::ORIGIN . '/api/v1/torrents/' . $id, 'application/json', $key);
++        $reply = json_decode($body, true);
++        $detail = $reply['data'] ?? null;
++        if (($reply['code'] ?? null) !== 0 || !is_array($detail)
++            || (string)($detail['id'] ?? '') !== (string)$id
++            || !hash_equals($hash, strtolower((string)($detail['info_hash'] ?? '')))) {
++            throw new TorrentException('Rousi 候选编号与哈希不符，请更新 IYUU 站点索引。');
++        }
++
++        $url = (string)($detail['download_url'] ?? '');
++        $path = '/api/compat/moviepilot/v1/torrents/' . $id . '/download';
++        $parts = parse_url($url);
++        if (!$parts || ($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') !== 'rousi.pro'
++            || ($parts['path'] ?? '') !== $path || empty($parts['query'])
++            || isset($parts['user']) || isset($parts['pass']) || isset($parts['port']) || isset($parts['fragment'])) {
++            throw new TorrentException('Rousi 未返回当前种子的有效下载地址，请检查下载权限。');
++        }
++        parse_str($parts['query'], $query);
++        if (!is_string($query['capability'] ?? null) || $query['capability'] === '') {
++            throw new TorrentException('Rousi 下载凭据无效。');
++        }
++        $torrent->setDownload($url, false);
++        return $url;
++    }
++
++    public function download(Torrent $torrent): Response
++    {
++        $payload = $this->getPeerGo($this->downloadLink($torrent), 'application/x-bittorrent');
++        $this->verifyMetainfo($payload, $this->expectedHash($torrent));
++        return new Response($payload, true);
++    }
+
+     /**
+-     * 站点名称
++     * Operator-side indexing through the existing IYUU spider client.
++     * Run only after the Rousi rows with legacy IDs have been cleared upstream.
+      */
+-    public const SITE_NAME = 'rousi';
++    public function processXml(string $url): array
++    {
++        $key = getenv('IYUU_ROUSI_INDEX_TOKEN') ?: '';
++        if ($key === '' || !getenv('IYUU_APPID') || !getenv('IYUU_SECRET') || !SpiderTorrents::existsDecoder()) {
++            throw new RuntimeException('Rousi 索引需要站点索引凭据、IYUU 上报权限和种子解码器。');
++        }
++        $params = [];
++        parse_str((string)parse_url($url, PHP_URL_QUERY), $params);
++        $query = array_intersect_key($params, array_flip(['after_changed_at', 'after_id', 'limit']));
++        $client = SpiderClient::getInstance();
++        $decoder = SpiderTorrents::DECODER;
++        $items = [];
++        do {
++            $body = $this->getPeerGo(self::ORIGIN . self::INDEX_PATH . '?' . http_build_query($query), 'application/json', $key);
++            $page = json_decode($body, true);
++            if (!is_array($page['items'] ?? null) || !is_array($page['next'] ?? null)
++                || !is_bool($page['has_more'] ?? null) || !is_string($page['next']['changed_at'] ?? null)
++                || !is_int($page['next']['torrent_id'] ?? null) || ($page['has_more'] && !$page['items'])) {
++                throw new RuntimeException('Rousi 返回了无效的索引分页。');
++            }
++            foreach ($page['items'] as $item) {
++                $id = $item['torrent_id'] ?? null;
++                if (!is_int($id) || $id < 1 || !is_bool($item['available'] ?? null)) {
++                    throw new RuntimeException('Rousi 返回了无效的索引记录。');
++                }
++                if (!$item['available']) {
++                    echo "Rousi 不可用的种子 ID：{$id}，请在 IYUU 索引中撤下。" . PHP_EOL;
++                    continue;
++                }
++                $hash = $item['info_hash'] ?? '';
++                if (!is_string($hash) || !preg_match('/\A[0-9a-f]{40}\z/', $hash)) {
++                    throw new RuntimeException('Rousi 索引没有有效的种子哈希。');
++                }
++                try {
++                    $client->findTorrent(self::SITE_NAME, $id);
++                } catch (RuntimeException $error) {
++                    if ($error->getCode() === SpiderClient::TORRENT_EXIST_CODE) {
++                        continue;
++                    }
++                    throw $error;
++                }
++                $metadataURL = self::ORIGIN . self::INDEX_PATH . '/' . $id . '/metainfo?info_hash=' . $hash;
++                $metadata = $this->getPeerGo($metadataURL, 'application/x-bittorrent', $key);
++                $this->verifyMetainfo($metadata, $hash);
++                $fingerprints = $decoder::reseed($metadata);
++                if (isset($fingerprints['info_hash']) && strtolower((string)$fingerprints['info_hash']) !== $hash) {
++                    throw new RuntimeException("IYUU 解码器计算的 Rousi 特征码与站点不一致，种子 ID {$id}。");
++                }
++                $client->createTorrent(self::SITE_NAME, new SpiderTorrents(['id' => $id]), $fingerprints);
++                $items[] = ['id' => $id, 'details' => self::ORIGIN . '/torrents/' . $id];
++            }
++            $query['after_changed_at'] = $page['next']['changed_at'];
++            $query['after_id'] = $page['next']['torrent_id'];
++            echo 'Rousi 已同步至 ' . http_build_query($query) . PHP_EOL;
++        } while ($page['has_more']);
++        return $items;
++    }
++
++    private function expectedHash(Torrent $torrent): string
++    {
++        $hash = strtolower((string)$torrent->get('info_hash', ''));
++        if ($torrent->torrent_id < 1 || !preg_match('/\A[0-9a-f]{40}\z/', $hash)) {
++            throw new TorrentException('Rousi 辅种需要有效的种子编号和 IYUU 候选哈希。');
++        }
++        return $hash;
++    }
++
++    private function getPeerGo(string $url, string $contentType, string $token = ''): string
++    {
++        $curl = new Curl();
++        $this->getConfig()->setCurlOptions($curl);
++        $curl->setOpt(CURLOPT_FOLLOWLOCATION, false);
++        $curl->setOpt(CURLOPT_SSL_VERIFYPEER, true);
++        $curl->setOpt(CURLOPT_SSL_VERIFYHOST, 2);
++        if ($token !== '') {
++            $curl->setHeader('Authorization', 'Bearer ' . $token);
++        }
++        $curl->get($url);
++        $responseType = strtolower(trim(explode(';', (string)$curl->getOpt(CURLINFO_CONTENT_TYPE), 2)[0]));
++        if (!$curl->isSuccess() || $curl->http_status_code !== 200 || $responseType !== $contentType
++            || !is_string($curl->response) || $curl->response === '') {
++            throw new TorrentException('Rousi 请求失败，HTTP ' . $curl->http_status_code . '。');
++        }
++        return $curl->response;
++    }
++
++    private function verifyMetainfo(string $data, string $expected): void
++    {
++        // Compute the hash over the original info bytes. Re-encoding can change old migrated torrents.
++        try {
++            if ($data[0] !== 'd') {
++                throw new RuntimeException();
++            }
++            $offset = 1;
++            $hash = null;
++            while (($data[$offset] ?? 'e') !== 'e') {
++                $key = Bencode::decode($data, $offset);
++                $start = $offset;
++                $value = Bencode::decode($data, $offset);
++                if ($key === 'info') {
++                    if ($hash !== null || !is_array($value) || $data[$start] !== 'd') {
++                        throw new RuntimeException();
++                    }
++                    $hash = sha1(substr($data, $start, $offset - $start));
++                }
++            }
++            if ($offset !== strlen($data) - 1 || $hash === null || !hash_equals($expected, $hash)) {
++                throw new RuntimeException();
++            }
++        } catch (Throwable) {
++            throw new TorrentException('Rousi 返回的种子元数据与候选哈希不符。');
++        }
++    }
+ }
