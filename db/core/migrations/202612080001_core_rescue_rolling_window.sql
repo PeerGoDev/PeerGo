@@ -1,12 +1,16 @@
 -- +goose Up
 
--- 0 种救援改为「认领日 + 24 天滚动窗口 + 按累计做种小时分档」，并引入空闲作废。
+-- 0 种救援改为「认领日 + 滚动窗口 + 按累计做种小时分档」，并引入空闲作废。
+-- rule_version 区分创建时的结算规则：1 = 旧版（自然月末 + minimum_hours
+-- / first_days / top_days 分档），2 = 新版（滚动窗口 + first_hours / top_hours）。
+-- 存量未结算任务一律标为 1，新认领由 ClaimRescue 显式写 2 并附带策略快照。
 ALTER TABLE economy.zero_seed_rescues
     ADD COLUMN cancelled_at timestamptz,
     ADD COLUMN cancel_reason text CHECK (cancel_reason IN ('idle')),
     ADD COLUMN window_days integer NOT NULL DEFAULT 24 CHECK (window_days BETWEEN 1 AND 90),
     ADD COLUMN first_hours integer NOT NULL DEFAULT 336 CHECK (first_hours > 0),
-    ADD COLUMN top_hours integer NOT NULL DEFAULT 576 CHECK (top_hours > first_hours);
+    ADD COLUMN top_hours integer NOT NULL DEFAULT 576 CHECK (top_hours > first_hours),
+    ADD COLUMN rule_version integer NOT NULL DEFAULT 1 CHECK (rule_version IN (1, 2));
 
 -- 同一种子同时只允许一条活跃认领（跨月可续），作废或结算后放开。
 ALTER TABLE economy.zero_seed_rescues
@@ -20,23 +24,19 @@ CREATE INDEX zero_seed_rescues_idle_scan
     ON economy.zero_seed_rescues (starts_at, id)
     WHERE settled_at IS NULL AND cancelled_at IS NULL;
 
--- 存量未结算记录：窗口终点从「自然月末」改为「认领日 + 24 天」，档位快照改成新阈值。
-UPDATE economy.zero_seed_rescues
-SET month_end   = claimed_at + make_interval(days => 24),
-    window_days = 24,
-    first_hours = 280,
-    top_hours   = 480,
-    minimum_hours = 280
-WHERE settled_at IS NULL AND cancelled_at IS NULL;
+-- 存量未结算任务的 month_end、minimum_hours、first_days、top_days 均不改写：
+-- 它们按创建时的规则由 settleRescue 的 rule_version=1 分支结算。
+-- 新规则只作用于新任务，且数值来自后台设置而非迁移硬编码。
 
--- 策略文档补齐新参数；旧字段保留用于展示与兼容。
+-- 策略文档仅补齐缺失的新参数；管理员已在后台配置过的数值一律保留
+-- （jsonb_build_object(...) || document 让既有键优先）。
 UPDATE economy.reseed_bounty_settings
-SET document = document || jsonb_build_object(
+SET document = jsonb_build_object(
         'rescue_window_days', 24,
         'rescue_idle_grace_hours', 72,
         'rescue_first_hours', 280,
         'rescue_top_hours', 480,
-        'rescue_ban_after_cancels', 3)
+        'rescue_ban_after_cancels', 3) || document
 WHERE singleton;
 
 -- 额度口径由「自然月」改为「任意连续 30 天」，金额档位统一到 2000/5000：
@@ -64,12 +64,16 @@ BEGIN
     IF EXISTS (SELECT 1 FROM economy.zero_seed_rescues WHERE cancelled_at IS NOT NULL) THEN
         RAISE EXCEPTION 'rescue cancellation history exists; roll forward';
     END IF;
+    IF EXISTS (SELECT 1 FROM economy.zero_seed_rescues WHERE rule_version = 2) THEN
+        RAISE EXCEPTION 'new-rule rescues exist; roll forward';
+    END IF;
 END
 $$;
 -- +goose StatementEnd
 DROP INDEX IF EXISTS economy.zero_seed_rescues_idle_scan;
 DROP INDEX IF EXISTS economy.zero_seed_rescues_active_torrent;
 ALTER TABLE economy.zero_seed_rescues
+    DROP COLUMN IF EXISTS rule_version,
     DROP COLUMN IF EXISTS top_hours,
     DROP COLUMN IF EXISTS first_hours,
     DROP COLUMN IF EXISTS window_days,

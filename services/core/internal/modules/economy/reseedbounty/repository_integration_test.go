@@ -110,7 +110,8 @@ WHERE window_start=$1`, hour)
 	policy, err := repo.Policy(ctx)
 	require(err)
 	policy.Enabled, policy.SeedingHours, policy.ContinuationDays = true, 2, 1
-	policy.RescueEnabled = true
+	policy.OfficialSeedingHours, policy.OfficialContinuationDays = 2, 1
+	policy.OfficialBountyEnabled, policy.RescueEnabled = true, true
 	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	balance(poolAccount, 30_000)
@@ -198,27 +199,79 @@ WHERE window_start=$1`, hour)
 		t.Fatalf("interrupted claim list = %+v", items)
 	}
 	monthEnd := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	midMonth := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
-	firstTier := torrent(midMonth)
-	require(repo.ClaimRescue(ctx, firstTier, uploader, uuid.New(), midMonth))
-	recordHour(midMonth, uploader, firstTier)
-	recordHour(midMonth.Add(time.Hour), uploader, firstTier)
+	// 证据窗缺失时救援必须等待重试：既不提前作废，也不按 0 魔力结案。
 	recordHour(monthEnd.Add(-2*time.Hour), winner, rescueID)
 	recordHour(monthEnd.Add(-time.Hour), winner, rescueID)
-	settle(monthEnd)
-	settle(monthEnd)
-	balance(winner, 10_920)
-	balance(uploader, 4_000)
-	rescues, err := repo.ListRescues(ctx, winner, nil, monthEnd)
-	require(err)
-	if len(rescues) != 1 || rescues[0].Reward != 10_000 || rescues[0].SettledAt == nil {
-		t.Fatalf("highest rescue tier = %+v", rescues)
+	assertRescuePending := func(stage string) {
+		t.Helper()
+		var settledAt, cancelledAt *time.Time
+		var rescueReward int64
+		require(pool.QueryRow(ctx, `
+SELECT settled_at,cancelled_at,reward FROM economy.zero_seed_rescues WHERE torrent_id=$1`, rescueID,
+		).Scan(&settledAt, &cancelledAt, &rescueReward))
+		if settledAt != nil || cancelledAt != nil || rescueReward != 0 {
+			t.Fatalf("%s: incomplete evidence settled rescue early: settled=%v cancelled=%v reward=%d",
+				stage, settledAt, cancelledAt, rescueReward)
+		}
 	}
+	for i := 0; i < 3; i++ {
+		_, err := repo.SettleNext(ctx, monthEnd)
+		require(err)
+	}
+	assertRescuePending("missing windows")
+	// Tracker 明确标记为「仍在补录」的窗口同样只能等待重试。
+	backfillHour := time.Date(2026, 10, 20, 3, 0, 0, 0, time.UTC)
+	hash := make([]byte, 32)
+	exec(`INSERT INTO economy.seeding_reward_evidence_windows (window_start,window_end,built_at,window_evidence_sha256,
+projection_sha256,snapshot_id,snapshot_sequence,snapshot_observed_at,item_count,chunk_count,created_at)
+VALUES ($1,$2,$2,$3,$3,$4,1,$1,1,1,$2)`, backfillHour, backfillHour.Add(time.Hour), hash, uuid.New())
+	for i := 0; i < 3; i++ {
+		_, err := repo.SettleNext(ctx, monthEnd)
+		require(err)
+	}
+	assertRescuePending("collecting window")
 	exec(`UPDATE catalog.torrent_swarm_stats SET seeders=1,observed_at=$2 WHERE torrent_id=$1`, rescueID, monthEnd)
-	if err := repo.ClaimRescue(ctx, rescueID, first, uuid.New(), monthEnd); !errors.Is(err, ErrRescueIneligible) {
-		t.Fatalf("different user renewing a one-seeder rescue got %v, want ErrRescueIneligible", err)
+	// The rescue is still waiting for evidence, so another user cannot take it.
+	if err := repo.ClaimRescue(ctx, rescueID, first, uuid.New(), monthEnd); !errors.Is(err, ErrRescueClaimed) {
+		t.Fatalf("different user claiming an unsettled rescue got %v, want ErrRescueClaimed", err)
 	}
 	require(repo.ClaimRescue(ctx, rescueID, winner, uuid.New(), monthEnd))
+
+	// 证据延迟补齐后重新评估：把补录窗口转为 complete，并补齐创建时快照
+	// 首档所需的 280 个完整小时窗口；结算应按 rule_version=2 给出首档奖励。
+	recordHours := func(from, to time.Time, count int) {
+		t.Helper()
+		digest := make([]byte, 32)
+		exec(`INSERT INTO economy.seeding_reward_evidence_windows (window_start,window_end,built_at,window_evidence_sha256,
+projection_sha256,snapshot_id,snapshot_sequence,snapshot_observed_at,item_count,chunk_count,created_at)
+SELECT s.hour,s.hour+interval '1 hour',s.hour+interval '1 hour',$3,$3,$4,1,s.hour,1,1,s.hour+interval '1 hour'
+FROM (
+    SELECT g AS hour FROM generate_series($1::timestamptz,$2::timestamptz,interval '1 hour') g
+    WHERE NOT EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_windows w WHERE w.window_start=g)
+    ORDER BY g LIMIT $5::int
+) s`, from, to, digest, uuid.New(), count)
+		exec(`INSERT INTO economy.seeding_reward_evidence_items
+SELECT w.window_start,$3,$4,3600,0,1,0,$5
+FROM economy.seeding_reward_evidence_windows w
+WHERE w.status='collecting' AND w.window_start>=$1 AND w.window_start<=$2`, from, to, winner, rescueID, digest)
+		exec(`UPDATE economy.seeding_reward_evidence_windows SET received_chunk_count=1,status='complete',completed_at=window_end
+WHERE status='collecting' AND window_start>=$1 AND window_start<=$2`, from, to)
+	}
+	recordHours(time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), monthEnd.Add(-time.Hour), 280)
+	settle(monthEnd)
+	rescues, err := repo.ListRescues(ctx, winner, nil, monthEnd)
+	require(err)
+	if len(rescues) != 1 || rescues[0].Reward != 2_000 || rescues[0].SettledAt == nil || rescues[0].CancelledAt != nil {
+		t.Fatalf("delayed evidence reevaluation = %+v", rescues)
+	}
+	balance(winner, 2_920)
+	var notifications int
+	require(pool.QueryRow(ctx, `SELECT count(*) FROM community.zero_seed_rescue_notifications
+WHERE rescue_id=(SELECT id FROM economy.zero_seed_rescues WHERE torrent_id=$1) AND kind='zero_seed_rescue_settled'`, rescueID,
+	).Scan(&notifications))
+	if notifications != 1 {
+		t.Fatalf("rescue settlement notifications = %d, want 1", notifications)
+	}
 
 	now = now.AddDate(0, 0, 30).Add(time.Hour)
 	exec(`UPDATE catalog.torrent_swarm_stats SET seeders=1,observed_at=$2 WHERE torrent_id=$1`, official.TorrentID, now)
@@ -229,14 +282,52 @@ WHERE window_start=$1`, hour)
 		t.Fatalf("trial figures = %+v", stats)
 	}
 
+	// 把新悬赏的门槛调到 1 小时，便于单窗口验证自悬自接达标结算。
+	policy.SeedingHours, policy.ContinuationDays = 1, 0
+	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
 	self := Publish{ID: uuid.New(), UserID: actor, DecisionID: uuid.New(), TorrentID: torrent(now), Amount: 500}
 	require(repo.Publish(ctx, self, now))
-	if err := repo.Accept(ctx, self.ID, actor, uuid.New(), now); !errors.Is(err, ErrSelfClaim) {
-		t.Fatalf("publisher claiming own bounty got %v, want ErrSelfClaim", err)
-	}
+	// Member bounties allow publishing and accepting with the same account.
+	// The fee is charged on publish as usual and the claim is flagged.
+	require(repo.Accept(ctx, self.ID, actor, uuid.New(), now))
 	items, err = repo.List(ctx, actor, []int64{self.TorrentID})
 	require(err)
-	if len(items) != 1 || items[0].SelfClaim || items[0].SeedingHours != 48 || items[0].ContinuationDays != 2 || items[0].Payout != 400 {
+	if len(items) != 1 || !items[0].SelfClaim || items[0].SeedingHours != 1 || items[0].ContinuationDays != 0 || items[0].Payout != 400 {
 		t.Fatalf("edited policy snapshot = %+v", items)
+	}
+	// 达标后照常扣手续费：接单人（即发布者本人）拿到扣除手续费后的金额，
+	// 手续费进入官方奖金池。发布后再改后台规则，已发悬赏仍按创建时快照结算。
+	policy.SeedingHours, policy.ContinuationDays = 48, 2
+	require(repo.SavePolicy(ctx, policy, actor, uuid.New(), now))
+	recordHour(now, actor, self.TorrentID)
+	settle(now.Add(time.Hour))
+	var selfState string
+	var selfWinner uuid.UUID
+	require(pool.QueryRow(ctx, `SELECT state,coalesce(winner_id,'00000000-0000-0000-0000-000000000000'::uuid)
+FROM economy.reseed_bounties WHERE id=$1`, self.ID).Scan(&selfState, &selfWinner))
+	if selfState != "paid" || selfWinner != actor {
+		t.Fatalf("self-claim settlement state=%s winner=%s", selfState, selfWinner)
+	}
+	items, err = repo.List(ctx, actor, nil)
+	require(err)
+	var settledOffer *Offer
+	for index := range items {
+		if items[index].ID == self.ID {
+			settledOffer = &items[index]
+		}
+	}
+	if settledOffer == nil || !settledOffer.SelfClaim || settledOffer.MyClaim != "won" {
+		t.Fatalf("self-claim settlement list = %+v", settledOffer)
+	}
+	balance(actor, 1_900)
+	balance(escrowAccount, 0)
+	balance(poolAccount, 29_180)
+	// Self-claimed bounties settle normally but are excluded from trial samples.
+	statsAfter, err := repo.Administration(ctx)
+	require(err)
+	if statsAfter.Evaluated != stats.Evaluated || statsAfter.Accepted != stats.Accepted ||
+		statsAfter.Completed != stats.Completed || statsAfter.SurvivalEvaluated != stats.SurvivalEvaluated ||
+		statsAfter.Surviving != stats.Surviving {
+		t.Fatalf("self-claim entered trial samples: before %+v after %+v", stats, statsAfter)
 	}
 }

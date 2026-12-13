@@ -152,10 +152,14 @@ WHERE user_id=$1 AND claimed_at>=$2 AND cancelled_at IS NULL`,
 		return ErrLimit
 	}
 	windowEnd := now.AddDate(0, 0, policy.RescueWindowDays)
+	// rule_version=2 标记新任务：窗口与档位全部来自创建时的后台设置快照。
+	// 升级前的存量认领保留 rule_version=1，结算走各自的创建时规则。
 	_, err = tx.Exec(ctx, `
 INSERT INTO economy.zero_seed_rescues (id,torrent_id,user_id,month_start,month_end,claimed_at,starts_at,
-  first_magic,top_magic,decision_id,window_days,first_hours,top_hours)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, uuid.New(), torrentID, userID, rescueMonth(now),
+  first_magic,top_magic,decision_id,window_days,first_hours,top_hours,rule_version,minimum_hours,first_days,top_days)
+-- 旧版门槛列仅为兼容存量而保留；新任务（rule_version=2）不读取它们，
+-- 这里写入历史默认值以满足 NOT NULL 约束。
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,2,280,14,21)`, uuid.New(), torrentID, userID, rescueMonth(now),
 		windowEnd, now, nextFullHour(now), policy.RescueFirstMagic, policy.RescueTopMagic, decisionID,
 		policy.RescueWindowDays, policy.RescueFirstHours, policy.RescueTopHours)
 	if err != nil {
@@ -194,6 +198,14 @@ WITH idle AS (
     FROM economy.zero_seed_rescues rescue
     WHERE rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL
       AND rescue.starts_at + make_interval(hours => $2::int) <= $1::timestamptz
+      -- Tracker 证据窗仍在补录或缺失时先等待重试：只有宽限期内每小时的
+      -- 证据窗都已 complete，才能把「没有做种证据」判定为空闲作废。
+      AND (
+          SELECT count(*) FROM economy.seeding_reward_evidence_windows pending
+          WHERE pending.status='complete'
+            AND pending.window_start>=rescue.starts_at
+            AND pending.window_start<rescue.starts_at + make_interval(hours => $2::int)
+      ) = $2::int
       AND NOT EXISTS (
           SELECT 1
           FROM economy.seeding_reward_evidence_windows evidence_window
@@ -235,18 +247,42 @@ func (r *Repository) settleRescue(ctx context.Context, tx pgx.Tx, now time.Time)
 	var reward int64
 	err := tx.QueryRow(ctx, `
 SELECT rescue.id,rescue.user_id,
-       CASE WHEN proof.seconds<rescue.first_hours*3600 THEN 0
-            WHEN proof.seconds>=rescue.top_hours*3600 THEN rescue.top_magic
-            ELSE rescue.first_magic END
+       CASE WHEN rescue.rule_version=1 THEN
+                -- 旧版任务按创建时的自然月末与按天门槛结算
+                CASE WHEN proof.seconds<rescue.minimum_hours*3600
+                          OR rescue.month_end<rescue.claimed_at+rescue.first_days*interval '24 hours' THEN 0
+                     WHEN rescue.month_end>=rescue.claimed_at+rescue.top_days*interval '24 hours' THEN rescue.top_magic
+                     ELSE rescue.first_magic END
+            ELSE
+                -- 新任务按创建时快照的累计小时分档结算
+                CASE WHEN proof.seconds<rescue.first_hours*3600 THEN 0
+                     WHEN proof.seconds>=rescue.top_hours*3600 THEN rescue.top_magic
+                     ELSE rescue.first_magic END
+       END
 FROM economy.zero_seed_rescues rescue
 CROSS JOIN LATERAL (
-    SELECT coalesce(sum(item.active_seconds),0)::bigint AS seconds
+    SELECT coalesce(sum(item.active_seconds),0)::bigint AS seconds,
+           count(evidence_window.window_start)::bigint AS windows
     FROM economy.seeding_reward_evidence_windows evidence_window
     LEFT JOIN economy.seeding_reward_evidence_items_read item
       ON item.window_start=evidence_window.window_start AND item.user_id=rescue.user_id AND item.torrent_id=rescue.torrent_id
     WHERE evidence_window.status='complete' AND evidence_window.window_start>=rescue.starts_at AND evidence_window.window_start<rescue.month_end
 ) proof
 WHERE rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL AND rescue.month_end<=$1
+  -- 证据窗仍在补录时等待重试，不把未收到的证据当成未做种
+  AND NOT EXISTS (
+      SELECT 1 FROM economy.seeding_reward_evidence_windows pending
+      WHERE pending.status<>'complete'
+        AND pending.window_start>=rescue.starts_at
+        AND pending.window_start<rescue.month_end
+  )
+  -- 只有已达标或证据窗齐全才结案，避免证据延迟补齐前按 0 魔力结案
+  AND (
+      (rescue.rule_version=1 AND rescue.month_end<rescue.claimed_at+rescue.first_days*interval '24 hours')
+      OR proof.seconds >= CASE WHEN rescue.rule_version=1
+                               THEN rescue.minimum_hours*3600 ELSE rescue.first_hours*3600 END
+      OR proof.windows = extract(epoch FROM rescue.month_end-rescue.starts_at)/3600
+  )
 ORDER BY rescue.month_end,rescue.id LIMIT 1`, now).Scan(&id, &userID, &reward)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

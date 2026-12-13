@@ -4,11 +4,11 @@ import "testing"
 
 func TestAmountsForMode(t *testing.T) {
 	cases := []struct {
-		name            string
-		amount, fee     int64
-		mode            string
-		wantReserved    int64
-		wantPayout      int64
+		name         string
+		amount, fee  int64
+		mode         string
+		wantReserved int64
+		wantPayout   int64
 	}{
 		{"deduct holds only bounty", 1000, 80, FeeModeDeduct, 1000, 920},
 		{"deduct zero fee", 1000, 0, FeeModeDeduct, 1000, 1000},

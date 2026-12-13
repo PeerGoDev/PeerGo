@@ -173,6 +173,12 @@ JOIN economy.magic_accounts account ON account.id=$1
 LEFT JOIN economy.reseed_bounties bounty ON NOT bounty.excluded_from_trial
     AND bounty.created_at>=settings.trial_started_at
     AND bounty.created_at<settings.trial_started_at+make_interval(months=>(settings.document->>'trial_months')::integer)
+    -- Self-claimed member bounties still settle normally but must not count
+    -- as automation trial samples.
+    AND NOT EXISTS (
+        SELECT 1 FROM economy.reseed_bounty_claims trial_claim
+        WHERE trial_claim.bounty_id=bounty.id AND trial_claim.is_self_claim
+    )
 WHERE settings.singleton
 GROUP BY settings.singleton,account.balance`, poolAccount).Scan(&result.Policy, &result.PoolBalance, &result.PoolInitialized,
 		&result.TrialStartedAt, &result.TrialEndsAt, &result.PoolReserved, &result.Evaluated, &result.Accepted,

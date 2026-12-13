@@ -268,21 +268,28 @@ WHERE bounty.id=$1 AND bounty.state='open' AND bounty.accept_until>$2 AND torren
 	if err != nil {
 		return err
 	}
-	// A publisher must never claim their own bounty, on either channel.
-	// Allowing self-claims let a member pay the fee back into their own
-	// pocket while the site gained no external seeding at all.
-	if publisher == userID {
+	// Official bounties keep the original restrictions: the publisher and
+	// the original uploader must never claim them. Member bounties allow the
+	// same account to publish and accept (self-claim); the fee is still
+	// charged on publish, and the claim is flagged so trial evaluation can
+	// exclude it as an automation sample.
+	if official && publisher == userID {
 		return ErrSelfClaim
 	}
 	if official && uploader == userID {
 		return ErrUploader
 	}
-	related, err := relatedMembers(ctx, tx, publisher, userID)
-	if err != nil {
-		return err
-	}
-	if related {
-		return ErrRelated
+	selfClaim := publisher == userID
+	// relatedMembers would match an account to itself via the shared-IP
+	// observation, so a self-claim must skip that check entirely.
+	if !selfClaim {
+		related, err := relatedMembers(ctx, tx, publisher, userID)
+		if err != nil {
+			return err
+		}
+		if related {
+			return ErrRelated
+		}
 	}
 	policy, err := readPolicy(ctx, tx)
 	if err != nil {
@@ -301,7 +308,7 @@ WHERE bounty.id=$1 AND bounty.state='open' AND bounty.accept_until>$2 AND torren
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO economy.reseed_bounty_claims (bounty_id,user_id,accepted_at,starts_at,start_by,is_self_claim,decision_id)
-VALUES ($1,$2,$3,$4,$5,false,$6)`, id, userID, now, nextFullHour(now), now.AddDate(0, 0, days), decisionID); err != nil {
+VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, userID, now, nextFullHour(now), now.AddDate(0, 0, days), selfClaim, decisionID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE economy.reseed_bounties SET

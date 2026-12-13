@@ -50,7 +50,7 @@ func (r *Repository) SettleNext(ctx context.Context, now time.Time) (bool, error
 	err = tx.QueryRow(ctx, `
 WITH candidates AS (
     SELECT b.*, t.state<>'published' OR (b.accept_until<=$1 AND NOT EXISTS(
-        SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL AND NOT c.is_self_claim
+        SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL
     )) AS refund
     FROM economy.reseed_bounties b JOIN torrents.torrents t ON t.id=b.torrent_id
     WHERE b.state='open'
@@ -58,7 +58,7 @@ WITH candidates AS (
 SELECT id,torrent_id,publisher_id,channel='official',amount,fee,fee_mode,
        seeding_hours+continuation_days*24,next_window,refund
 FROM candidates b WHERE refund OR (
-    EXISTS (SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL AND NOT c.is_self_claim)
+    EXISTS (SELECT 1 FROM economy.reseed_bounty_claims c WHERE c.bounty_id=b.id AND c.failed_at IS NULL)
     AND EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_windows w
                 WHERE w.window_start=b.next_window AND w.status='complete' AND w.window_end<=$1)
 ) ORDER BY refund DESC,next_window,id LIMIT 1`, now).Scan(&job.ID, &job.TorrentID, &job.PublisherID,
@@ -88,7 +88,7 @@ SELECT claim.user_id,member.status='active',claim.consecutive_hours,claim.start_
        coalesce((SELECT active_seconds FROM economy.seeding_reward_evidence_items_read
                  WHERE window_start=$2 AND user_id=claim.user_id AND torrent_id=$3),0) AS seconds
 FROM economy.reseed_bounty_claims claim JOIN identity.users member ON member.id=claim.user_id
-WHERE claim.bounty_id=$1 AND claim.failed_at IS NULL AND NOT claim.is_self_claim AND claim.starts_at<=$2
+WHERE claim.bounty_id=$1 AND claim.failed_at IS NULL AND claim.starts_at<=$2
 ORDER BY claim.accepted_at,claim.user_id`, job.ID, job.Window, job.TorrentID)
 	if err != nil {
 		return false, err
@@ -106,7 +106,9 @@ ORDER BY claim.accepted_at,claim.user_id`, job.ID, job.Window, job.TorrentID)
 		if !failed && full {
 			candidate.Hours++
 		}
-		if !failed && candidate.Hours >= job.RequiredHours {
+		if !failed && candidate.Hours >= job.RequiredHours && candidate.UserID != job.PublisherID {
+			// A self-claim is accepted on member bounties; relation checks
+			// would otherwise match the publisher to itself by shared IP.
 			related, err := relatedMembers(ctx, tx, job.PublisherID, candidate.UserID)
 			if err != nil {
 				return false, err
@@ -123,7 +125,7 @@ WHERE bounty_id=$1 AND user_id=$2`, job.ID, candidate.UserID, candidate.Hours, f
 				return false, err
 			}
 		}
-		if !failed && candidate.UserID != job.PublisherID && candidate.Hours >= job.RequiredHours {
+		if !failed && candidate.Hours >= job.RequiredHours {
 			if err := r.close(ctx, tx, job, candidate.UserID, now); err != nil {
 				return false, err
 			}
