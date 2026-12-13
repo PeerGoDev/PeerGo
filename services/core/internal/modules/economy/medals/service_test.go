@@ -53,6 +53,18 @@ func (stub *medalRepositoryStub) Grant(_ context.Context, command GrantCommand) 
 	return GrantReceipt{MedalID: command.MedalID, GrantedAt: command.OccurredAt}, nil
 }
 
+func (stub *medalRepositoryStub) ListManagedHoldings(context.Context, uuid.UUID) (ManagedHoldings, error) {
+	return ManagedHoldings{Items: []ManagedHolding{}}, nil
+}
+
+func (stub *medalRepositoryStub) Revoke(_ context.Context, command RevokeCommand) (RevokeReceipt, error) {
+	return RevokeReceipt{MedalID: command.MedalID, RevokedAt: command.OccurredAt}, nil
+}
+
+func (stub *medalRepositoryStub) Reinstate(_ context.Context, command ReinstateCommand) (ReinstateReceipt, error) {
+	return ReinstateReceipt{MedalID: command.MedalID, ReinstatedAt: command.OccurredAt}, nil
+}
+
 func TestServiceUsesTypedMedalActionsAndNormalizesCreate(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.August, 18, 8, 30, 0, 123456789, time.UTC)

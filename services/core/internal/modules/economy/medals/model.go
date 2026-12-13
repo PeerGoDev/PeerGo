@@ -31,6 +31,7 @@ var (
 	ErrHoldingNotFound     = errors.New("medal holding was not found")
 	ErrAlreadyRevoked      = errors.New("medal holding was already revoked")
 	ErrNotCommemorative    = errors.New("medal holding is not commemorative")
+	ErrCommemorative       = errors.New("commemorative medal cannot be worn")
 )
 
 // Holding states.  A commemorative holding is kept for sentiment only: it is

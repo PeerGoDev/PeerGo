@@ -334,6 +334,13 @@ FOR UPDATE OF holding`, command.UserID, command.MedalID).Scan(
 	if holding.Version != command.ExpectedVersion {
 		return Holding{}, ErrVersionConflict
 	}
+	// A revoked (commemorative) holding must never be brought back into the
+	// wearing state by a member request: it grants benefits again as soon as
+	// MemberOverview sees state='wearing'. Only an administrator reinstatement
+	// may return it to 'owned'.
+	if holding.State == StateCommemorative {
+		return Holding{}, ErrCommemorative
+	}
 	if isWorkgroup {
 		return Holding{}, ErrWorkgroupManaged
 	}
