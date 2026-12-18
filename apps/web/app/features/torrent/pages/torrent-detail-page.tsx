@@ -508,9 +508,9 @@ function TorrentDetailContent({
                 />
                 {bountyPolicy ? (
                   <p className="col-span-full text-xs leading-tight text-muted-foreground">
-                    个人悬赏规则：{bountyPolicy.fee_percent}% 入池（结算成功才收），做种{" "}
-                    {bountyPolicy.seeding_hours} 小时 + 续保{" "}
-                    {bountyPolicy.continuation_days} 天，
+                    个人悬赏规则：{bountyPolicy.fee_percent}%
+                    入池（结算成功才收），做种 {bountyPolicy.seeding_hours} 小时
+                    + 续保 {bountyPolicy.continuation_days} 天，
                     {bountyPolicy.acceptance_days} 天无人接单全额退。
                   </p>
                 ) : null}

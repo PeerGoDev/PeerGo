@@ -261,7 +261,10 @@ export function ReseedBountyActions({
                 {selectedContinuationDays > 0
                   ? `并续保 ${selectedContinuationDays} 天`
                   : ""}
-                后结算。手续费只在结算成功时收取，从悬赏额内扣，优先注入官方补种奖金池，用于给更多 0 做种种子发布官方悬赏、奖励补种的人；发布后 {policy.acceptance_days} 天无人接单或保种未达标，冻结金额全额退回，不收手续费。
+                后结算。手续费只在结算成功时收取，从悬赏额内扣，优先注入官方补种奖金池，用于给更多
+                0 做种种子发布官方悬赏、奖励补种的人；发布后{" "}
+                {policy.acceptance_days}{" "}
+                天无人接单或保种未达标，冻结金额全额退回，不收手续费。
               </DialogDescription>
             </DialogHeader>
             <form
@@ -290,7 +293,10 @@ export function ReseedBountyActions({
                   </label>
                   {pool.data ? (
                     <p className="text-xs text-muted-foreground">
-                      官方奖金池当前可用 {formatInteger(pool.data.pool_balance)} 魔力，已冻结 {formatInteger(pool.data.pool_reserved)} 魔力，上限 {formatInteger(policy.pool_maximum_magic)} 魔力。
+                      官方奖金池当前可用 {formatInteger(pool.data.pool_balance)}{" "}
+                      魔力，已冻结 {formatInteger(pool.data.pool_reserved)}{" "}
+                      魔力，上限 {formatInteger(policy.pool_maximum_magic)}{" "}
+                      魔力。
                     </p>
                   ) : null}
                 </div>
@@ -320,11 +326,23 @@ export function ReseedBountyActions({
                 <p className="text-xs text-muted-foreground">
                   {official ? (
                     <>
-                      由官方奖金池出资 {formatInteger(gross)} 魔力，你的魔力余额不变。结算成功时接单人实得 {formatInteger(gross - fee)} 魔力，剩余 {formatInteger(fee)} 魔力（{policy.fee_percent}%）留在奖金池继续轮转；奖金池达到上限后的溢出部分销毁。
+                      由官方奖金池出资 {formatInteger(gross)}{" "}
+                      魔力，你的魔力余额不变。结算成功时接单人实得{" "}
+                      {formatInteger(gross - fee)} 魔力，剩余{" "}
+                      {formatInteger(fee)} 魔力（{policy.fee_percent}
+                      %）留在奖金池继续轮转；奖金池达到上限后的溢出部分销毁。
                     </>
                   ) : (
                     <>
-                      发布时全额冻结 {formatInteger(gross)} 魔力。结算成功时，其中手续费 {formatInteger(fee)} 魔力（{policy.fee_percent}%）从悬赏额内扣，优先注入官方补种奖金池，用于给更多 0 做种种子发布官方悬赏、奖励补种的人；接单人实得 {formatInteger(gross - fee)} 魔力。奖金池达到上限后的溢出部分销毁。{policy.acceptance_days} 天无人接单或保种未达标，{formatInteger(gross)} 魔力全额退回，不收手续费。
+                      发布时全额冻结 {formatInteger(gross)}{" "}
+                      魔力。结算成功时，其中手续费 {formatInteger(fee)} 魔力（
+                      {policy.fee_percent}
+                      %）从悬赏额内扣，优先注入官方补种奖金池，用于给更多 0
+                      做种种子发布官方悬赏、奖励补种的人；接单人实得{" "}
+                      {formatInteger(gross - fee)}{" "}
+                      魔力。奖金池达到上限后的溢出部分销毁。
+                      {policy.acceptance_days} 天无人接单或保种未达标，
+                      {formatInteger(gross)} 魔力全额退回，不收手续费。
                     </>
                   )}
                 </p>
@@ -447,7 +465,8 @@ export function ZeroSeedRescueAction({
           <AlertDialogHeader>
             <AlertDialogTitle>认领前请确认</AlertDialogTitle>
             <AlertDialogDescription>
-              0 种救援需要你实际下载并持续做种，不是点一下就算完成。请先看清规则。
+              0
+              种救援需要你实际下载并持续做种，不是点一下就算完成。请先看清规则。
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -472,9 +491,7 @@ export function ZeroSeedRescueAction({
                   认领后 {policy.rescue_idle_grace_hours} 小时（约 {graceDays}{" "}
                   天）内没有任何做种记录，任务会自动作废，本次不发奖励。
                 </li>
-                <li>
-                  作废后这颗种子 30 天内你不能再次认领，其他人可以接手。
-                </li>
+                <li>作废后这颗种子 30 天内你不能再次认领，其他人可以接手。</li>
                 {policy.rescue_ban_after_cancels > 0 ? (
                   <li>
                     30 天内累计作废达 {policy.rescue_ban_after_cancels}{" "}
@@ -502,7 +519,7 @@ export function ZeroSeedRescueAction({
                 {claim.error instanceof ApiProblemError
                   ? claim.error.code === "zero_seed_rescue_claimed"
                     ? "刚被其他用户抢先认领了，刷新页面可查看认领人。"
-                    : (claim.error.detail?.trim() || claim.error.message)
+                    : claim.error.detail?.trim() || claim.error.message
                   : requestErrorDescription(claim.error)}
               </p>
             ) : null}

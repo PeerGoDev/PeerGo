@@ -268,20 +268,35 @@ CROSS JOIN LATERAL (
       ON item.window_start=evidence_window.window_start AND item.user_id=rescue.user_id AND item.torrent_id=rescue.torrent_id
     WHERE evidence_window.status='complete' AND evidence_window.window_start>=rescue.starts_at AND evidence_window.window_start<rescue.month_end
 ) proof
+CROSS JOIN LATERAL (
+    -- 应到证据窗按整点边界统一计算：第一个整点 >= starts_at，最后一个整点 < month_end。
+    -- 非整点认领时 month_end-starts_at 是 575.5 小时，直接与整数窗数比较会永远不等，
+    -- 导致证据齐全的未达标任务无法结案。
+    SELECT greatest(0::bigint,
+        (extract(epoch FROM (
+            date_trunc('hour', rescue.month_end - interval '1 microsecond')
+            - date_trunc('hour', rescue.starts_at + interval '59 minutes')
+        )) / 3600)::bigint + 1
+    ) AS expected_windows
+) expectation
 WHERE rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL AND rescue.month_end<=$1
-  -- 证据窗仍在补录时等待重试，不把未收到的证据当成未做种
+  -- Tracker 明确标记补录中的窗口一律等待重试（新旧任务都适用）。
   AND NOT EXISTS (
       SELECT 1 FROM economy.seeding_reward_evidence_windows pending
       WHERE pending.status<>'complete'
         AND pending.window_start>=rescue.starts_at
         AND pending.window_start<rescue.month_end
   )
-  -- 只有已达标或证据窗齐全才结案，避免证据延迟补齐前按 0 魔力结案
+  -- 新任务必须所有应到窗口齐全：尚未生成的窗口补齐后可能达到更高档，
+  -- 不能提前按首档结清；未达标但证据齐全时同样正常结案（0 魔力）。
+  -- 存量任务沿用创建时的自然月末与按天门槛规则，不强制窗口齐全。
   AND (
-      (rescue.rule_version=1 AND rescue.month_end<rescue.claimed_at+rescue.first_days*interval '24 hours')
-      OR proof.seconds >= CASE WHEN rescue.rule_version=1
-                               THEN rescue.minimum_hours*3600 ELSE rescue.first_hours*3600 END
-      OR proof.windows = extract(epoch FROM rescue.month_end-rescue.starts_at)/3600
+      (rescue.rule_version=2 AND proof.windows=expectation.expected_windows)
+      OR (rescue.rule_version=1 AND (
+          rescue.month_end<rescue.claimed_at+rescue.first_days*interval '24 hours'
+          OR proof.seconds>=rescue.minimum_hours*3600
+          OR proof.windows=expectation.expected_windows
+      ))
   )
 ORDER BY rescue.month_end,rescue.id LIMIT 1`, now).Scan(&id, &userID, &reward)
 	if errors.Is(err, pgx.ErrNoRows) {

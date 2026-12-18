@@ -239,23 +239,29 @@ VALUES ($1,$2,$2,$3,$3,$4,1,$1,1,1,$2)`, backfillHour, backfillHour.Add(time.Hou
 
 	// 证据延迟补齐后重新评估：把补录窗口转为 complete，并补齐创建时快照
 	// 首档所需的 280 个完整小时窗口；结算应按 rule_version=2 给出首档奖励。
-	recordHours := func(from, to time.Time, count int) {
+	recordHours := func(from, to time.Time, seeded int) {
 		t.Helper()
 		digest := make([]byte, 32)
+		// 结案要求整段应到窗口全部齐全，因此补齐所有整点窗口（包括之前补录中的那个）。
 		exec(`INSERT INTO economy.seeding_reward_evidence_windows (window_start,window_end,built_at,window_evidence_sha256,
 projection_sha256,snapshot_id,snapshot_sequence,snapshot_observed_at,item_count,chunk_count,created_at)
-SELECT s.hour,s.hour+interval '1 hour',s.hour+interval '1 hour',$3,$3,$4,1,s.hour,1,1,s.hour+interval '1 hour'
-FROM (
-    SELECT g AS hour FROM generate_series($1::timestamptz,$2::timestamptz,interval '1 hour') g
-    WHERE NOT EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_windows w WHERE w.window_start=g)
-    ORDER BY g LIMIT $5::int
-) s`, from, to, digest, uuid.New(), count)
-		exec(`INSERT INTO economy.seeding_reward_evidence_items
-SELECT w.window_start,$3,$4,3600,0,1,0,$5
-FROM economy.seeding_reward_evidence_windows w
-WHERE w.status='collecting' AND w.window_start>=$1 AND w.window_start<=$2`, from, to, winner, rescueID, digest)
+SELECT g,g+interval '1 hour',g+interval '1 hour',$3,$3,$4,1,g,1,1,g+interval '1 hour'
+FROM generate_series($1::timestamptz,$2::timestamptz,interval '1 hour') g
+WHERE NOT EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_windows w WHERE w.window_start=g)`,
+			from, to, digest, uuid.New())
 		exec(`UPDATE economy.seeding_reward_evidence_windows SET received_chunk_count=1,status='complete',completed_at=window_end
-WHERE status='collecting' AND window_start>=$1 AND window_start<=$2`, from, to)
+WHERE window_start>=$1 AND window_start<=$2`, from, to)
+		// 只给前 seeded 个窗口记录做种秒数，其余窗口为 0 秒；这样既证据齐全又未达顶格。
+		exec(`INSERT INTO economy.seeding_reward_evidence_items
+SELECT g,$3,$4,3600,0,1,0,$6
+FROM (
+    SELECT g FROM generate_series($1::timestamptz,$2::timestamptz,interval '1 hour') g
+    WHERE NOT EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_items i
+                      WHERE i.window_start=g AND i.user_id=$3 AND i.torrent_id=$4)
+      AND NOT EXISTS (SELECT 1 FROM economy.seeding_reward_evidence_packs p
+                      WHERE p.window_start=g AND p.user_id=$3)
+    ORDER BY g LIMIT $5::int
+) s`, from, to, winner, rescueID, seeded, digest)
 	}
 	recordHours(time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), monthEnd.Add(-time.Hour), 280)
 	settle(monthEnd)

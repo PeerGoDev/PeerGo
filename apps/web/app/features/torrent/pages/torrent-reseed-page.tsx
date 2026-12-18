@@ -123,7 +123,8 @@ export function TorrentReseedPage() {
         <Link
           to="/torrents/reseed"
           className={buttonVariants({
-            variant: showMine || view === "bounty" ? "outline" : "actionSuccess",
+            variant:
+              showMine || view === "bounty" ? "outline" : "actionSuccess",
             size: "sm",
           })}
           aria-current={!showMine && view !== "bounty" ? "page" : undefined}
@@ -319,7 +320,9 @@ function ZeroSeedDirectory({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-50">
           <div>
             <p className="text-sm font-semibold">官方补种奖金池</p>
-            <p className="text-xs opacity-80">用于发布官方悬赏，奖励帮助 0 做种种子恢复做种的用户</p>
+            <p className="text-xs opacity-80">
+              用于发布官方悬赏，奖励帮助 0 做种种子恢复做种的用户
+            </p>
           </div>
           <p className="text-2xl font-bold tabular-nums">
             {formatInteger(bounties.data.pool_balance)}
@@ -385,7 +388,11 @@ function ZeroSeedDirectory({
             </p>
           ) : null}
           <Card className="gap-0 overflow-hidden py-0">
-            <Table aria-label={mode === "bounty" ? "待接单的补种悬赏" : "可认领的 0 种救援种子"}>
+            <Table
+              aria-label={
+                mode === "bounty" ? "待接单的补种悬赏" : "可认领的 0 种救援种子"
+              }
+            >
               <TableHeader>
                 <TableRow>
                   <TableHead>ID</TableHead>

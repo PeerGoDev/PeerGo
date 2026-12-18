@@ -192,7 +192,8 @@ function BountyPolicyForm({
           开放官方悬赏（由官方奖金池出资）
         </label>
         <p className="text-sm text-muted-foreground">
-          默认关闭。开启后管理员才可在发布弹窗选择由奖金池出资；关闭时所有悬赏均为个人悬赏，8% 手续费仍注入奖金池。
+          默认关闭。开启后管理员才可在发布弹窗选择由奖金池出资；关闭时所有悬赏均为个人悬赏，8%
+          手续费仍注入奖金池。
         </p>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {fields.map(([key, title]) => (
