@@ -105,11 +105,14 @@ SET state = 'commemorative', priority = 0, updated_at = $2, version = $3
 WHERE id = $1`, userMedalID, command.OccurredAt, nextVersion); err != nil {
 		return RevokeReceipt{}, fmt.Errorf("mark medal commemorative: %w", err)
 	}
+	// The audit event id must be the request id: readRevokeReceipt looks the
+	// original receipt up by event_id so a replayed request returns the stored
+	// decision instead of re-applying a stale revoke after a reinstatement.
 	if _, err := tx.Exec(ctx, `
 INSERT INTO economy.medal_lifecycle_events (
     event_id, user_id, medal_id, user_medal_id, event_kind, actor_id, reason, occurred_at
 ) VALUES ($1, $2, $3, $4, 'staff_revoke', $5, $6, $7)`,
-		uuid.New(), command.UserID, command.MedalID, userMedalID,
+		command.RequestID, command.UserID, command.MedalID, userMedalID,
 		command.ActorID, command.Reason, command.OccurredAt); err != nil {
 		return RevokeReceipt{}, fmt.Errorf("record medal revoke event: %w", err)
 	}
