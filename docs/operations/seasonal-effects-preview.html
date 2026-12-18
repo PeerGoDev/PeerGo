@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rousi 飘雪特效预览 v3.0 · 飘雪常驻 / 圣诞气息 12 月底自动结束</title>
+<style>
+:root{
+  --bg:#F5F6F4; --card:#FFFFFF; --ink:#1F2D4E; --muted:#7A8394; --line:#E6E9EF;
+  --orange:#F97316; --orange-bg:#FFF2E9; --red:#E5484D; --red-bg:#FDEEEE;
+  --green:#2F9E44; --side:#FFFFFF;
+  --mono:ui-monospace,Menlo,Consolas,"Courier New",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9000}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 22px 80px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:18px}
+.tt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.tt h1{font-size:20px;font-weight:600;margin:0}
+.pill{font-size:12px;padding:2px 9px;border-radius:20px;background:var(--orange-bg);color:#B45309;border:1px solid #FBD9B8}
+.sub{font-size:13px;color:var(--muted);margin:0 0 14px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-size:13px;padding:7px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;transition:.15s}
+button:hover{border-color:#B9C0CC}
+button.on{background:var(--orange);border-color:var(--orange);color:#fff}
+button.ghost{background:#F7F8FA}
+.ctl{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-left:4px}
+.sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+input[type=range]{width:110px;accent-color:var(--orange)}
+label.ck{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.hint{font-size:12px;color:var(--muted);margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.stage{background:#E9ECF1;border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:18px}
+.stage-label{font-size:12px;color:#6B7486;margin:0 0 10px 2px;display:flex;justify-content:space-between}
+.app{display:flex;background:var(--bg);border-radius:10px;overflow:hidden;min-height:520px;position:relative;border:1px solid #DDE2EA}
+.side{width:212px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:18px 12px;position:relative;z-index:2}
+.logo{position:relative;font-size:19px;font-weight:700;color:#22385C;letter-spacing:-.4px;padding:0 8px 20px}
+.logo i{font-style:normal;font-size:10px;font-weight:600;color:var(--orange);background:var(--orange-bg);padding:2px 5px;border-radius:4px;vertical-align:middle;margin-left:4px;letter-spacing:.5px}
+.grp{font-size:11px;color:#9AA3B2;padding:12px 10px 6px;letter-spacing:.5px}
+.nav{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;font-size:13.5px;color:#4A5568;margin-bottom:3px;cursor:default}
+.nav:hover{background:#F5F7FA}
+.nav.sel{background:var(--orange-bg);color:#C2550B;font-weight:600}
+.ico{width:16px;height:16px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:14px;color:#8B94A5}
+.nav.sel .ico{color:#E2660F}
+.main{flex:1;min-width:0;padding:16px 20px 30px;position:relative;z-index:1}
+.stat{display:flex;justify-content:flex-end;gap:18px;align-items:center;font-size:12.5px;color:#5A6475;background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 16px;margin-bottom:14px}
+.stat b{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:5px}
+.warn{background:var(--red-bg);border:1px solid #F7CDCD;border-radius:10px;padding:9px 14px;color:#B93A3E;font-size:13px;margin-bottom:14px}
+.warn span{color:#8E6A6A;font-size:12px;display:block;margin-top:2px}
+.card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:14px}
+.card h2{font-size:19px;font-weight:600;margin:0 0 14px}
+.card h2 em{font-style:normal;color:var(--orange);font-size:15px;margin-left:3px}
+.drop{border:1.5px dashed #D9DEE7;border-radius:10px;padding:26px 16px;text-align:center;color:var(--orange);font-size:13.5px;line-height:1.9}
+.drop .fi{font-size:26px;display:block;color:#F2954A}
+.drop small{display:block;color:#98A1B0;font-size:12px}
+.ed{border:1px solid var(--line);border-radius:9px;margin-top:12px;overflow:hidden}
+.ed .tb{display:flex;gap:14px;padding:8px 12px;background:#FAFBFC;border-bottom:1px solid var(--line);color:#6B7486;font-size:12.5px}
+.ed .bd{padding:12px;font-size:12.5px;color:#4A5568;font-family:var(--mono);line-height:1.9}
+.tools{position:absolute;right:10px;top:150px;width:52px;background:#3C4149;border-radius:9px;padding:5px;display:flex;flex-direction:column;gap:2px;z-index:9100}
+.tools div{font-size:10.5px;color:#E3E6EA;text-align:center;padding:7px 2px;border-radius:5px;line-height:1.3}
+.tools div:hover{background:#555B64}
+.tools div.hd{background:#2E3238;color:#B9C0CC}
+
+.lights,.hat,.minihat,.holly,.stocking,.snowman,.tree,.drift,.cd,.banner{display:none}
+.xmas-on .lights,.xmas-on .hat,.xmas-on .minihat,.xmas-on .holly,.xmas-on .stocking,.xmas-on .snowman,.xmas-on .tree,.xmas-on .drift,.xmas-on .cd{display:block}
+.xmas-on .banner{display:flex;align-items:center;gap:10px}
+.lights{position:absolute;top:4px;left:0;right:0;height:18px;z-index:3;pointer-events:none}
+.lights:before{content:"";position:absolute;top:8px;left:0;right:0;height:1px;background:#DDE2EA}
+.lights i{position:absolute;top:4px;width:9px;height:9px;border-radius:50%;background:currentColor;animation:blink 1.8s infinite ease-in-out}
+.lights b{position:absolute;top:9px;width:11px;height:9px;background:#2F7D3B;clip-path:polygon(50% 0,100% 100%,0 100%);opacity:.85}
+@keyframes blink{0%,100%{opacity:.3;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+.lights i:nth-child(1){left:4%;color:#E5484D;animation-delay:0s}
+.lights i:nth-child(2){left:12%;color:#F5C518;animation-delay:.2s}
+.lights i:nth-child(3){left:20%;color:#2F9E44;animation-delay:.4s}
+.lights i:nth-child(4){left:28%;color:#3B6FE0;animation-delay:.6s}
+.lights i:nth-child(5){left:36%;color:#F97316;animation-delay:.8s}
+.lights i:nth-child(6){left:44%;color:#E5484D;animation-delay:1s}
+.lights i:nth-child(7){left:52%;color:#F5C518;animation-delay:1.2s}
+.lights i:nth-child(8){left:60%;color:#2F9E44;animation-delay:1.4s}
+.lights i:nth-child(9){left:68%;color:#3B6FE0;animation-delay:.1s}
+.lights i:nth-child(10){left:76%;color:#F97316;animation-delay:.3s}
+.lights i:nth-child(11){left:84%;color:#E5484D;animation-delay:.5s}
+.lights i:nth-child(12){left:92%;color:#F5C518;animation-delay:.7s}
+.hat{position:absolute;left:96px;top:6px;width:28px;height:19px;z-index:4;pointer-events:none;transform:rotate(-12deg)}
+.hat b{position:absolute;inset:0;background:#D93A3A;clip-path:polygon(0 100%,58% 0,100% 100%);border-radius:2px}
+.hat em{position:absolute;left:0;right:0;bottom:0;height:5px;background:#fff;border-radius:3px}
+.hat u{position:absolute;top:-4px;right:1px;width:7px;height:7px;border-radius:50%;background:#fff}
+.ava{position:relative;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#DDEBDD;color:#3B6D11;font-size:12px;font-weight:600}
+.minihat{position:absolute;left:12px;top:-7px;width:16px;height:12px;transform:rotate(-12deg)}
+.minihat b{position:absolute;inset:0;background:#D93A3A;clip-path:polygon(0 100%,58% 0,100% 100%)}
+.minihat em{position:absolute;left:0;right:0;bottom:0;height:3px;background:#fff}
+.holly{position:absolute;right:16px;top:10px;z-index:4;pointer-events:none}
+.stocking{position:absolute;left:26px;bottom:22px;z-index:4;pointer-events:none;animation:sway 3.5s ease-in-out infinite;transform-origin:top center}
+@keyframes sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
+.snowman{position:absolute;right:124px;bottom:16px;z-index:3;pointer-events:none}
+.tree{position:absolute;right:72px;bottom:16px;z-index:3;pointer-events:none}
+.drift{position:absolute;left:0;right:0;bottom:0;width:100%;height:26px;z-index:2;pointer-events:none}
+.tools:before{content:"";display:none;position:absolute;top:-11px;left:14px;width:20px;height:14px;background:#D93A3A;clip-path:polygon(0 100%,58% 0,100% 100%);transform:rotate(-14deg)}
+.xmas-on .tools:before{display:block}
+.xmas-on .card:before{content:"❄";position:absolute;right:14px;top:8px;font-size:15px;color:#9FC4DE;pointer-events:none}
+.xmas-on .drop{border-color:#E8B96A;background:#FFFCF5}
+.xmas-on .drop:after{content:"把种子挂进圣诞袜";display:block;font-size:11.5px;color:#B07B2B;margin-top:4px}
+.banner{background:#FFF3E8;border:1px solid #F3DCC4;border-radius:10px;padding:10px 16px;margin-bottom:14px;font-size:13px;color:#8A4B12;position:relative;z-index:2}
+.banner b{color:#B45309}
+.cd{color:#B45309}
+.cd-xmas,.cd-cny{display:none}
+.xmas-on .cd-xmas{display:inline}
+.cny-on .cd-cny{display:inline;color:#C2410C}
+.cny-on .cd-cny b{color:#B45309}
+
+h2.sec{font-size:17px;font-weight:600;margin:28px 0 12px;padding-left:11px;border-left:4px solid var(--orange)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.box h3{font-size:14px;font-weight:600;margin:0 0 8px}
+.box p,.box li{font-size:13px;color:#4A5568;margin:0 0 7px}
+.box ul{padding-left:18px;margin:0}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:10px 13px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#F1F3F7;font-weight:600;color:#3F4757;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+.code{position:relative;background:#F7F8FA;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto}
+.code pre{margin:0;font:12.5px/1.75 var(--mono);color:#33405A;white-space:pre}
+.code button{position:absolute;top:8px;right:8px;font-size:12px;padding:4px 10px}
+.ok{background:#EFF7EC;border:1px solid #CFE3C0;border-radius:10px;padding:12px 16px;font-size:13px;color:#2C520C;margin-top:12px}
+.foot{text-align:center;color:#98A1B0;font-size:12px;margin-top:36px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}.side{width:150px}.tools,.tree,.snowman{display:none}}
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<div class="wrap">
+
+<div class="panel">
+  <div class="tt"><h1>Rousi 飘雪特效预览</h1><span class="pill">v3.1 · 三层生命周期分开</span></div>
+  <p class="sub">飘雪常驻到下次页面改版；圣诞气息 12 月底自动结束，1/1 起状态栏换成春节倒计时（2027/2/6 春节），2/7 自动收工。档期可点「模拟 1/1 / 模拟 2/6 / 模拟节后」逐个验证。下面整块是仿当前 rousi.pro 的界面，特效层与装饰层都浮在最上面，不挡点击。</p>
+  <div class="bar" id="bar">
+    <button data-m="off" class="ghost">关闭飘雪</button>
+    <button data-m="snow" class="on">飘雪</button>
+    <span class="ctl" style="margin-left:12px">雪量</span>
+    <button data-d="35">微雪</button>
+    <button data-d="70" class="on">标准</button>
+    <button data-d="120">大雪</button>
+    <span class="ctl">密度 <input type="range" id="den" min="20" max="140" value="70"><span id="denv">70</span></span>
+    <span class="ctl">速度 <input type="range" id="spd" min="5" max="25" value="10"><span id="spdv">1.0×</span></span>
+    <span class="sep"></span>
+    <span class="ctl">档期</span>
+    <button data-p="real" class="on">当前日期</button>
+    <button data-p="jan">模拟 1/1</button>
+    <button data-p="cny">模拟 2/6</button>
+    <button data-p="post">模拟节后</button>
+    <label class="ck"><input type="checkbox" id="xmasToggle" checked> 圣诞气息</label>
+    <label class="ck"><input type="checkbox" id="rm"> 减弱动效</label>
+  </div>
+  <div class="hint" id="hint">飘雪开启 · 标准雪量 · 1.0× ｜ 圣诞气息开启（12/1–12/31，1/1 自动结束）</div>
+</div>
+
+<div class="stage">
+  <p class="stage-label"><span>界面模拟 · rousi.pro 上传页（配色 / 布局按现有截图还原）</span><span>雪花层 fixed canvas · 装饰层 pointer-events:none</span></p>
+  <div class="app" id="app">
+    <div class="lights"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b style="left:4%"></b><b style="left:12%"></b><b style="left:20%"></b><b style="left:28%"></b><b style="left:36%"></b><b style="left:44%"></b><b style="left:52%"></b><b style="left:60%"></b><b style="left:68%"></b><b style="left:76%"></b><b style="left:84%"></b><b style="left:92%"></b></div>
+    <aside class="side">
+      <div class="logo">RousiPro<i>BETA</i><span class="hat"><b></b><em></em><u></u></span></div>
+      <div class="grp">主要功能</div>
+      <div class="nav"><span class="ico">⌂</span>首页</div>
+      <div class="nav"><span class="ico">☰</span>种子</div>
+      <div class="nav"><span class="ico">⌕</span>搜索</div>
+      <div class="nav sel"><span class="ico">↑</span>上传</div>
+      <div class="grp">社区</div>
+      <div class="nav"><span class="ico">◌</span>动态圈</div>
+      <div class="nav"><span class="ico">▤</span>公告</div>
+      <div class="nav"><span class="ico">★</span>勋章</div>
+      <svg class="stocking" width="34" height="46" viewBox="0 0 34 46"><path d="M9 6 h14 v18 q0 7 7 9 q7 2 7 8 v3 H5 v-9 q0-7 4-11 z" fill="#D93A3A"/><rect x="7" y="3" width="18" height="7" rx="2" fill="#FFFFFF"/><circle cx="27" cy="40" r="3" fill="#F5C518"/></svg>
+    </aside>
+    <main class="main">
+      <div class="stat"><span class="cd cd-xmas">Merry Seedmas · 距圣诞 <b id="days">8</b> 天</span><span class="cd cd-cny" id="cnyText">新春倒计时 · 距春节 <b id="cdays">36</b> 天</span><span><span class="dot"></span><b>51</b> 在线</span><span style="color:var(--green)">↑ 上传 <b>530.2 GB</b></span><span style="color:var(--red)">↓ 下载 <b>377.8 MB</b></span><span>魔力值 <b>1,437,269</b></span><span class="ava">Z<span class="minihat"><b></b><em></em></span></span></div>
+      <div class="banner"><svg width="22" height="26" viewBox="0 0 22 26"><rect x="9" y="21" width="4" height="5" fill="#8B5A2B"/><path d="M11 2 L17 12 L5 12 Z" fill="#2F7D3B"/><path d="M11 9 L19 21 L3 21 Z" fill="#3BAE52"/><circle cx="11" cy="2" r="2" fill="#F5C518"/><circle cx="8" cy="17" r="1.4" fill="#E5484D"/><circle cx="14" cy="19" r="1.4" fill="#F97316"/></svg><span><b>Merry Seedmas</b> · 全站飘雪与圣诞装扮开放中，12/31 24:00 后自动收起</span></div>
+      <div class="warn">ⓘ 服务暂时不可用<span>请稍后重试。请求编号：b49303a5-8ab2-4a22-b4d1-5c2cbe441c4b</span></div>
+      <div class="card">
+        <h2>种子文件 <em>*</em></h2>
+        <div class="drop" id="drop"><span class="fi">📄</span>HND-766.「お前女だろ？？」正義感振りかざして女を助けた女子生徒・身代わり<small>136.4 KB · 点击可重新选择</small></div>
+      </div>
+      <div class="card">
+        <h2>描述 <em>*</em></h2>
+        <div class="ed"><div class="tb"><b>B</b><i>I</i><span>🔗</span><span>❝</span><span>🖼</span><span>≡</span></div><div class="bd">&gt; "ptlsbao 官组作品，感谢原制作者发布。"<br>&gt; 原盘 @MTeam 国语取字港版蓝光<br>&gt; 素材全部由本人二次调整匹配</div></div>
+      </div>
+    </main>
+    <div class="tools"><div class="hd">载种指南</div><div>IMDb</div><div>TMDB</div><div>BOXO</div><div>MAZE</div><div>获取简介</div></div>
+    <svg class="drift" viewBox="0 0 1000 26" preserveAspectRatio="none"><path d="M0 26 L0 16 Q70 4 150 14 T320 12 T480 17 T640 9 T800 15 T1000 11 L1000 26 Z" fill="#FFFFFF" opacity=".92"/></svg>
+    <svg class="tree" width="46" height="62" viewBox="0 0 46 62"><rect x="20" y="50" width="6" height="11" rx="1" fill="#8B5A2B"/><path d="M23 4 L36 26 L10 26 Z" fill="#2F7D3B"/><path d="M23 18 L40 42 L6 42 Z" fill="#2F9E44"/><path d="M23 32 L43 54 L3 54 Z" fill="#3BAE52"/><circle cx="23" cy="4" r="3.5" fill="#F5C518"/><circle cx="17" cy="24" r="2" fill="#E5484D"/><circle cx="31" cy="30" r="2" fill="#F5C518"/><circle cx="14" cy="42" r="2" fill="#3B6FE0"/><circle cx="30" cy="47" r="2" fill="#F97316"/><circle cx="22" cy="38" r="1.8" fill="#FFFFFF"/></svg>
+    <svg class="holly" width="46" height="38" viewBox="0 0 46 38"><path d="M23 20 Q10 6 4 12 Q10 22 23 20 Z" fill="#2F7D3B"/><path d="M23 20 Q36 6 42 12 Q36 22 23 20 Z" fill="#3BAE52"/><circle cx="22" cy="24" r="4" fill="#D93A3A"/><circle cx="28" cy="27" r="3.5" fill="#E5484D"/><circle cx="17" cy="27" r="3.5" fill="#C42F2F"/></svg>
+    <svg class="snowman" width="34" height="46" viewBox="0 0 34 46"><circle cx="17" cy="31" r="11" fill="#FFFFFF" stroke="#CBD8E6" stroke-width="1"/><circle cx="17" cy="16" r="8" fill="#FFFFFF" stroke="#CBD8E6" stroke-width="1"/><path d="M7 7 h20 v3 H7 z" fill="#D93A3A"/><rect x="12" y="3" width="10" height="5" rx="1" fill="#D93A3A"/><circle cx="14" cy="15" r="1" fill="#33405A"/><circle cx="20" cy="15" r="1" fill="#33405A"/><path d="M17 18 l6 2 -6 1 z" fill="#F97316"/><circle cx="17" cy="28" r="1.2" fill="#33405A"/><circle cx="17" cy="34" r="1.2" fill="#33405A"/></svg>
+  </div>
+</div>
+
+<h2 class="sec">01 · 三层分开，各自有自己的生命周期</h2>
+<div class="box">
+  <table style="border:none">
+    <tr><th style="width:20%">层</th><th style="width:22%">有效期</th><th style="width:26%">到点怎么处理</th><th>说明</th></tr>
+    <tr><td><b>飘雪特效</b></td><td><b>常驻，延续到下次页面改版</b></td><td>不设自动下线时间；改版时统一评估保留 / 换实现 / 下线</td><td>中性冬季元素，不带任何节日符号，无时间窗判断</td></tr>
+    <tr><td><b>圣诞气息（装饰层）</b></td><td><b>12/1 – 12/31 24:00</b></td><td><b>1/1 00:00 自动结束</b>：不注入 / 已注入的自动移除</td><td>彩灯、松针、圣诞帽、冬青、圣诞袜、雪人、小树、积雪、横幅等氛围元素</td></tr>
+    <tr><td><b>春节倒计时（状态栏一行字）</b></td><td><b>1/1 – 2/6</b>（2027 春节 2/6）</td><td><b>2/7 00:00 自动收工</b>；2/6 当天显示「春节快乐 · 新春大吉」</td><td>沿用状态栏原有那句的位置与字号，只换文字，不新增灯笼 / 鞭炮 / 福字等装饰</td></tr>
+  </table>
+  <div class="ok"><b>为什么要分开：</b>飘雪是底色可以一直留；圣诞符号 12 月底必须消失，1/1 元旦起换成中国年的春节倒计时，节后也要自动收工，不留过期文案。三层互不依赖 —— 撤任一层不影响其它层。</div>
+</div>
+
+<h2 class="sec">02 · 档期怎么自动切换</h2>
+<div class="grid2">
+  <div class="box">
+    <h3>判定逻辑（很轻）</h3>
+    <ul>
+      <li>圣诞装扮：<span style="font-family:var(--mono);font-size:12px">date.getMonth() === 11</span>，即 12 月内有效，<b>1/1 00:00 起自然为 false</b>。</li>
+      <li>春节倒计时：日期落在 <span style="font-family:var(--mono);font-size:12px">2027/1/1 – 2/6</span> 之间才显示，<b>2/7 起自动收工</b>；春节日期写成一行常量，每年改一行即可。</li>
+      <li><b>刷新页面</b>：不在档期直接不注入，零残留；<b>一直开着没刷新</b>：每 60 秒检查一次，跨档期自动移除 / 切换文字，不用人工撤。</li>
+      <li>倒计时天数每天自动重算；2/6 当天显示拜年语，不留「距春节 0 天」这种怪文案。</li>
+    </ul>
+    <p style="margin-top:10px;color:#B45309">控制条点「模拟 1/1 / 模拟 2/6 / 模拟节后」可以逐个验证；也可用 <span style="font-family:var(--mono);font-size:12px">?after / ?cny / ?aftercny</span> 链接直达。</p>
+  </div>
+  <div class="box">
+    <h3>性能与边界</h3>
+    <ul>
+      <li>雪花：单画布单 <span style="font-family:var(--mono);font-size:12px">requestAnimationFrame</span>，后台暂停、DPR ≤2、移动端减半、尊重减少动态效果。</li>
+      <li>装饰：全部 <span style="font-family:var(--mono);font-size:12px">pointer-events:none</span> 的静态 SVG / CSS，只有彩灯闪烁和圣诞袜轻摆用 CSS 动画，不额外开 rAF。</li>
+      <li>右侧油猴浮动工具条 z-index 高于雪层，不被盖住；表单、拖拽框、输入照常可点。</li>
+      <li>后台上架的勋章 / 挂件 / 活动配置与这两层无关，各自独立，不用排同一张排期表。</li>
+    </ul>
+  </div>
+</div>
+
+<h2 class="sec">03 · 可直接复制的注入代码</h2>
+<p class="sub" style="margin-bottom:10px">三段互相独立：A 飘雪常驻（改版时再动），B 圣诞装饰 12 月底自动结束，C 春节倒计时 1/1 起显示、2/7 收工。都不依赖外部库、不读后台接口。</p>
+
+<h3 style="font-size:14px;font-weight:600;margin:18px 0 8px">A · 飘雪层（无时间窗，延续到下次改版）</h3>
+<div class="code"><button onclick="cp(this,'codeA')">复制</button><pre id="codeA">// ==  Rousi 全站飘雪 · 常驻，下次改版时统一评估  ==
+(function(){
+  var cv=document.createElement('canvas');
+  cv.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9000';
+  document.body.appendChild(cv);
+  var c=cv.getContext('2d'),W=0,H=0,flakes=[];
+  var dpr=Math.min(window.devicePixelRatio||1,2);
+  var MAX=70,SPD=1;
+  var reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function resize(){W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;c.setTransform(dpr,0,0,dpr,0,0)}
+  resize();addEventListener('resize',resize);
+  function flake(y){var r=1+Math.random()*2.8;return{x:Math.random()*W,y:(y===undefined?-10:y),r:r,
+    vy:.25+r*.22,vx:(Math.random()-.5)*.4,ph:Math.random()*6.28,a:.32+r*.2}}
+  function sync(){var n=Math.round(MAX*(reduce?.5:1)*(W&lt;768?.5:1));
+    while(flakes.length&lt;n)flakes.push(flake(Math.random()*H));
+    if(flakes.length&gt;n)flakes.length=n}
+  sync();
+  function frame(){
+    c.clearRect(0,0,W,H);
+    for(var i=0;i&lt;flakes.length;i++){
+      var f=flakes[i];f.ph+=.012*SPD;f.y+=f.vy*SPD;
+      f.x+=(f.vx+(reduce?0:Math.sin(f.ph)*.35))*SPD;
+      if(f.y&gt;H+10){flakes[i]=flake(-10);continue}
+      if(f.x&gt;W+10)f.x=-10;if(f.x&lt;-10)f.x=W+10;
+      c.globalAlpha=f.a;c.beginPath();c.arc(f.x,f.y,f.r,0,6.28);
+      c.fillStyle='#fff';c.shadowColor='rgba(110,145,200,.35)';c.shadowBlur=3;c.fill();c.shadowBlur=0;
+      c.strokeStyle='rgba(120,150,200,.35)';c.lineWidth=.6;c.stroke();
+    }
+    c.globalAlpha=1;
+    if(!document.hidden)requestAnimationFrame(frame);else setTimeout(frame,500);
+  }
+  frame();
+})();</pre></div>
+
+<h3 style="font-size:14px;font-weight:600;margin:22px 0 8px">B · 圣诞气息层（12 月有效，1/1 自动结束）</h3>
+<div class="code"><button onclick="cp(this,'codeB')">复制</button><pre id="codeB">// ==  Rousi 圣诞装扮 · 12/1-12/31，1/1 自动收起  ==
+(function(){
+  function active(d){return d.getMonth()===11}   // 只在 12 月，1/1 00:00 起 false
+  if(!active(new Date()))return;                  // 过期直接不注入，零残留
+
+  var css=[
+    '#xmas-deco{position:fixed;inset:0;pointer-events:none;z-index:9100}',
+    '.xm-lights{position:fixed;top:4px;left:0;right:0;height:18px}',
+    '.xm-lights:before{content:"";position:absolute;top:8px;left:0;right:0;height:1px;background:#DDE2EA}',
+    '.xm-lights i{position:absolute;top:4px;width:9px;height:9px;border-radius:50%;background:currentColor;animation:xmb 1.8s infinite ease-in-out}',
+    '.xm-lights b{position:absolute;top:9px;width:11px;height:9px;background:#2F7D3B;clip-path:polygon(50% 0,100% 100%,0 100%);opacity:.85}',
+    '@keyframes xmb{0%,100%{opacity:.3}50%{opacity:1}}',
+    '.xm-drift{position:fixed;left:0;right:0;bottom:0;height:14px;background:#fff;opacity:.85;border-radius:50% 50% 0 0 / 100% 100% 0 0}',
+    '.xm-hat{position:fixed;right:18%;top:10px;width:28px;height:19px;background:#D93A3A;clip-path:polygon(0 100%,58% 0,100% 100%);transform:rotate(-12deg)}',
+    '.xm-stocking{position:fixed;left:26px;bottom:22px;width:30px;height:40px;background:#D93A3A;clip-path:polygon(20% 0,70% 0,70% 55%,100% 70%,100% 100%,0 100%,0 60%,20% 45%);animation:xms 3.5s ease-in-out infinite;transform-origin:top center}',
+    '@keyframes xms{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}',
+    '.xm-note{position:fixed;left:50%;top:12px;transform:translateX(-50%);font-size:13px;color:#8A4B12;background:#FFF3E8;border:1px solid #F3DCC4;border-radius:20px;padding:5px 16px}'
+  ].join('');
+  var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
+  var box=document.createElement('div');box.id='xmas-deco';document.body.appendChild(box);
+
+  var COL=['#E5484D','#F5C518','#2F9E44','#3B6FE0','#F97316'];
+  var l=document.createElement('div');l.className='xm-lights';
+  for(var i=0;i&lt;12;i++){
+    var b=document.createElement('i');b.style.left=(4+i*8)+'%';
+    b.style.color=COL[i%5];b.style.animationDelay=(i*.2)+'s';l.appendChild(b);
+    var p=document.createElement('b');p.style.left=(4+i*8)+'%';l.appendChild(p);
+  }
+  box.appendChild(l);
+  ['xm-drift','xm-hat','xm-stocking'].forEach(function(k){var e=document.createElement('div');e.className=k;box.appendChild(e)});
+  var note=document.createElement('div');note.className='xm-note';
+  note.textContent='Merry Seedmas · 圣诞装扮 12/31 后自动收起';box.appendChild(note);
+
+  // 不刷新页面也会自动收工：每 60 秒检查，跨到 1 月就移除装饰
+  var t=setInterval(function(){
+    if(!active(new Date())){clearInterval(t);box.remove();st.remove()}
+  },60000);
+})();</pre></div>
+
+<h3 style="font-size:14px;font-weight:600;margin:22px 0 8px">C · 春节倒计时（1/1 起，2/7 自动收工，只换状态栏一行字）</h3>
+<div class="code"><button onclick="cp(this,'codeC')">复制</button><pre id="codeC">// ==  Rousi 春节倒计时 · 1/1-2/6，节后自动收工  ==
+(function(){
+  var CNY=new Date(2027,1,6);                 // 每年改这一行：春节当天
+  var START=new Date(CNY.getFullYear(),0,1);  // 1/1 起显示
+  var END=new Date(CNY.getTime()+86400000);   // 春节次日收工
+  var TARGET='.stat, .status-bar, .status';   // 按实际模板改状态栏选择器
+  function inWin(d){return d&gt;=START&amp;&amp;d&lt;END}
+  if(!inWin(new Date()))return;               // 不在档期直接不注入，零残留
+  var host=document.querySelector(TARGET);if(!host)return;
+  var el=document.createElement('span');
+  el.style.cssText='color:#C2410C;font-weight:600;pointer-events:none;margin-right:4px';
+  host.insertBefore(el,host.firstChild);
+  function render(){
+    var n=Math.ceil((CNY-new Date())/86400000);
+    el.innerHTML=n&gt;0?'新春倒计时 · 距春节 &lt;b&gt;'+n+'&lt;/b&gt; 天':'春节快乐 · 新春大吉';
+  }
+  render();
+  var t=setInterval(function(){
+    if(!inWin(new Date())){clearInterval(t);el.remove()}else render()
+  },60000);
+})();</pre></div>
+
+<p class="foot">Rousi 飘雪特效预览 v3.1 ｜ 2026-12-17 ｜ 飘雪常驻至下次改版 · 圣诞气息 12/31 自动结束 · 1/1 起春节倒计时（2027/2/6）· 与后台配置解耦</p>
+</div>
+
+<script>
+var cv=document.getElementById('snow'),ctx=cv.getContext('2d');
+var W=0,H=0,DPR=Math.min(devicePixelRatio||1,2);
+var mode='snow',flakes=[],density=70,speed=1,sim='real',xmasToggle=true;
+// 春节倒计时档期：2027 春节 2/6，1/1 起显示，2/7 起自动收工
+var C_START=new Date(2027,0,1),C_CNY=new Date(2027,1,6),C_END=new Date(2027,1,7);
+var reduceSys=matchMedia('(prefers-reduced-motion: reduce)').matches,reduced=reduceSys;
+function rs(){W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}
+rs();addEventListener('resize',rs);
+function mk(y){var r=1+Math.random()*2.8;return{x:Math.random()*W,y:(y===undefined?-10:y),r:r,
+  vy:.25+r*.22,vx:(Math.random()-.5)*.4,ph:Math.random()*6.28,a:.32+r*.2}}
+function sync(){var n=Math.round(density*(reduced?.5:1)*(W<768?.5:1));
+  while(flakes.length<n)flakes.push(mk(Math.random()*H));
+  if(flakes.length>n)flakes.length=n;syncHint()}
+var hint=document.getElementById('hint');
+// 档期相：xmas=12 月圣诞装扮 / cny=1/1–2/6 春节倒计时 / none=节后只留飘雪
+function phaseOf(d){
+  if(d.getMonth()===11)return 'xmas';                 // 每年 12 月
+  if(d>=C_START&&d<C_END)return 'cny';                // 2027 春节档期
+  return 'none';
+}
+function curPhase(){return sim==='real'?phaseOf(new Date()):(sim==='jan'||sim==='cny'?'cny':'none')}
+function xmasOn(){return xmasToggle&&curPhase()==='xmas'}
+function cnyOn(){return curPhase()==='cny'}
+function simDate(){return sim==='jan'?C_START:(sim==='cny'?C_CNY:new Date())}
+function syncHint(){
+  var l=density<=45?'微雪':(density>=100?'大雪':'标准');
+  var s=mode==='off'?'飘雪已关闭':'飘雪开启 · '+l+'雪量 · '+speed.toFixed(1)+'×';
+  s+=cnyOn()?' ｜ 春节倒计时（1/1–2/6，节后自动结束）':
+    (xmasOn()?' ｜ 圣诞气息开启（12/1–12/31，1/1 自动结束）':
+      (sim==='post'?' ｜ 模拟节后：装饰与倒计时都收工，只剩飘雪':' ｜ 圣诞气息已关闭'));
+  hint.textContent=s;
+}
+function applySeason(){
+  var app=document.getElementById('app');
+  app.classList.toggle('xmas-on',xmasOn());
+  app.classList.toggle('cny-on',cnyOn());
+  // 倒计时文字：2/6 当天换成拜年语，其余显示剩余天数
+  var d=simDate(),n=Math.ceil((C_CNY-d)/86400000),t=document.getElementById('cnyText');
+  if(d.getFullYear()===2027&&d.getMonth()===1&&d.getDate()===6)t.innerHTML='春节快乐 · 新春大吉';
+  else t.innerHTML='新春倒计时 · 距春节 <b id="cdays">'+(n>0?n:0)+'</b> 天';
+  document.querySelectorAll('[data-p]').forEach(function(b){b.classList.toggle('on',b.dataset.p===sim)});
+  syncHint();
+}
+document.querySelectorAll('#bar button[data-m]').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('#bar button[data-m]').forEach(function(x){x.classList.remove('on')});
+  b.classList.add('on');mode=b.dataset.m;syncHint();};});
+document.querySelectorAll('#bar button[data-d]').forEach(function(b){b.onclick=function(){
+  density=+b.dataset.d;document.getElementById('den').value=density;document.getElementById('denv').textContent=density;
+  document.querySelectorAll('#bar button[data-d]').forEach(function(x){x.classList.toggle('on',x===b)});sync();};});
+document.getElementById('den').oninput=function(){density=+this.value;document.getElementById('denv').textContent=density;
+  document.querySelectorAll('#bar button[data-d]').forEach(function(x){x.classList.remove('on')});sync()};
+document.getElementById('spd').oninput=function(){speed=this.value/10;document.getElementById('spdv').textContent=speed.toFixed(1)+'×';syncHint()};
+document.getElementById('rm').onchange=function(){reduced=this.checked;sync()};
+if(reduceSys)document.getElementById('rm').checked=true;
+document.getElementById('xmasToggle').onchange=function(){xmasToggle=this.checked;applySeason()};
+document.querySelectorAll('#bar button[data-p]').forEach(function(b){b.onclick=function(){sim=b.dataset.p;applySeason()};});
+setInterval(function(){if(sim==='real')applySeason()},60000);
+var d=Math.ceil((new Date(new Date().getFullYear(),11,25)-new Date())/86400000);
+document.getElementById('days').textContent=d>0?String(d):'0';
+if(reduceSys){}
+document.getElementById('drop').onclick=function(){this.style.borderColor='#F97316';var t=this;setTimeout(function(){t.style.borderColor=''},400)};
+function cp(btn,id){var t=document.getElementById(id).innerText;
+  if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){var o=btn.innerText;btn.innerText='已复制';setTimeout(function(){btn.innerText=o},1500)});}
+function tick(){
+  ctx.clearRect(0,0,W,H);
+  if(mode==='snow'){
+    for(var i=0;i<flakes.length;i++){var f=flakes[i];
+      f.ph+=.012*speed;f.y+=f.vy*speed;f.x+=(f.vx+(reduced?0:Math.sin(f.ph)*.35))*speed;
+      if(f.y>H+10){flakes[i]=mk(-10);continue}
+      if(f.x>W+10)f.x=-10;if(f.x<-10)f.x=W+10;
+      ctx.globalAlpha=f.a;ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,6.28);
+      ctx.fillStyle='#fff';ctx.shadowColor='rgba(110,145,200,.35)';ctx.shadowBlur=3;ctx.fill();ctx.shadowBlur=0;
+      ctx.strokeStyle='rgba(120,150,200,.35)';ctx.lineWidth=.6;ctx.stroke();}
+  }
+  ctx.globalAlpha=1;
+  if(!document.hidden)requestAnimationFrame(tick);else setTimeout(tick,500);
+}
+// 可用 ?after(1/1) / ?cny(2/6) / ?aftercny(节后) 直接预览各档期
+var q=location.search;
+if(q.indexOf('aftercny')>=0)sim='post';
+else if(q.indexOf('cny')>=0)sim='cny';
+else if(q.indexOf('after')>=0)sim='jan';
+sync();applySeason();tick();
+</script>
+</body>
+</html>
