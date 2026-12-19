@@ -1313,6 +1313,61 @@ GrantUserMedalReceipt:
     granted_at: { type: string, format: date-time }
     expires_at: { type: string, format: date-time }
 
+RevokeUserMedalRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason: { type: string, minLength: 10, maxLength: 500 }
+
+RevokeUserMedalReceipt:
+  type: object
+  additionalProperties: false
+  required: [medal_id, user_medal_id, revoked_at]
+  properties:
+    medal_id: { $ref: "#/UnsignedIntegerText" }
+    user_medal_id: { $ref: "#/UnsignedIntegerText" }
+    revoked_at: { type: string, format: date-time }
+
+ReinstateUserMedalRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason: { type: string, minLength: 10, maxLength: 500 }
+
+ReinstateUserMedalReceipt:
+  type: object
+  additionalProperties: false
+  required: [medal_id, user_medal_id, reinstated_at]
+  properties:
+    medal_id: { $ref: "#/UnsignedIntegerText" }
+    user_medal_id: { $ref: "#/UnsignedIntegerText" }
+    reinstated_at: { type: string, format: date-time }
+
+ManagedUserMedalHolding:
+  type: object
+  additionalProperties: false
+  required: [user_medal_id, medal_id, name, state, is_workgroup, acquired_at]
+  properties:
+    user_medal_id: { $ref: "#/UnsignedIntegerText" }
+    medal_id: { $ref: "#/UnsignedIntegerText" }
+    name: { type: string, minLength: 1, maxLength: 100 }
+    image_path: { type: string, nullable: true, maxLength: 2048 }
+    state: { type: string, enum: [owned, wearing, commemorative] }
+    is_workgroup: { type: boolean }
+    acquired_at: { type: string, format: date-time }
+    expires_at: { type: string, format: date-time, nullable: true }
+
+ManagedUserMedalHoldings:
+  type: object
+  additionalProperties: false
+  required: [items]
+  properties:
+    items:
+      type: array
+      items: { $ref: "#/ManagedUserMedalHolding" }
+
 MedalAcquisitionMethod:
   type: string
   enum: [purchase, grant, sponsor, workgroup, developer, scratch]
@@ -1323,7 +1378,7 @@ MemberMedalHolding:
   required: [id, state, priority, acquired_at, version]
   properties:
     id: { $ref: "#/UnsignedIntegerText" }
-    state: { type: string, enum: [owned, wearing] }
+    state: { type: string, enum: [owned, wearing, commemorative] }
     priority: { type: integer, format: int64 }
     expires_at: { type: string, format: date-time, nullable: true }
     acquired_at: { type: string, format: date-time }
@@ -1367,6 +1422,7 @@ MemberMedal:
       { type: integer, format: int64, minimum: 0, maximum: 100000 }
     invite_bonus: { $ref: "#/UnsignedIntegerText" }
     is_workgroup: { type: boolean }
+    workgroup_kind: { type: string, nullable: true, maxLength: 20 }
     sale_begin_at: { type: string, format: date-time, nullable: true }
     sale_end_at: { type: string, format: date-time, nullable: true }
     inventory:
@@ -1498,6 +1554,7 @@ MedalDefinition:
       { type: integer, format: int64, minimum: 0, maximum: 100000 }
     invite_bonus: { $ref: "#/UnsignedIntegerText" }
     is_workgroup: { type: boolean }
+    workgroup_kind: { type: string, nullable: true, maxLength: 20 }
     pool_eligible: { type: boolean }
     periodic_reward_magic: { $ref: "#/UnsignedIntegerText" }
     reward_cycle:

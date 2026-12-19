@@ -8,7 +8,7 @@ test("guest entry pages render without browser errors", async ({ page }) => {
   await mockPublicApi(page)
 
   const entries = [
-    { path: "/", heading: "PeerGo" },
+    { path: "/", heading: "登录" },
     { path: "/login", heading: "登录" },
     { path: "/register", heading: "注册" },
     { path: "/forgot-password", heading: "找回密码" },
@@ -17,6 +17,9 @@ test("guest entry pages render without browser errors", async ({ page }) => {
 
   for (const entry of entries) {
     await page.goto(entry.path)
+    if (entry.path === "/") {
+      await expect(page).toHaveURL(/\/login$/)
+    }
     await expect(
       page.getByRole("heading", { name: entry.heading, exact: true })
     ).toBeVisible()

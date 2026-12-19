@@ -84,6 +84,12 @@ paths:
     $ref: "./domains/identity.yaml#/ManagedUserVIPPath"
   /api/v1/admin/users/{user_id}/medals:
     $ref: "./domains/economy.yaml#/ManagedUserMedalGrantsPath"
+  /api/v1/admin/users/{user_id}/medal-holdings:
+    $ref: "./domains/economy.yaml#/ManagedUserMedalHoldingsPath"
+  /api/v1/admin/users/{user_id}/medals/{medal_id}/revoke:
+    $ref: "./domains/economy.yaml#/ManagedUserMedalRevokePath"
+  /api/v1/admin/users/{user_id}/medals/{medal_id}/reinstate:
+    $ref: "./domains/economy.yaml#/ManagedUserMedalReinstatePath"
   /api/v1/admin/seedboxes:
     $ref: "./domains/seedbox.yaml#/AdminSeedboxReportsPath"
   /api/v1/admin/seedboxes/{report_id}/decision:

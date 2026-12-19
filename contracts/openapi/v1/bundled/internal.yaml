@@ -1797,6 +1797,143 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/users/{user_id}/medal-holdings:
+    get:
+      operationId: listManagedUserMedalHoldings
+      summary: 列出指定用户持有的勋章（含纪念态）
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.medal.revoke
+      x-credential-audience: staff-session
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 该用户当前持有的勋章列表。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedUserMedalHoldings'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/users/{user_id}/medals/{medal_id}/revoke:
+    post:
+      operationId: revokeManagedUserMedal
+      summary: 收回指定用户的一枚勋章并转为纪念态
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.medal.revoke
+      x-credential-audience: staff-session
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: medal_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: '#/components/parameters/StaffCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeUserMedalRequest'
+      responses:
+        '201':
+          description: 勋章已转为纪念态，权益同步清除。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokeUserMedalReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/users/{user_id}/medals/{medal_id}/reinstate:
+    post:
+      operationId: reinstateManagedUserMedal
+      summary: 恢复指定用户已收回的勋章为有效持有
+      tags:
+        - economy
+      x-audience:
+        - staff
+      x-owner: core-economy
+      x-permission: economy.medal.revoke
+      x-credential-audience: staff-session
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: medal_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: '#/components/parameters/StaffCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReinstateUserMedalRequest'
+      responses:
+        '201':
+          description: 勋章已恢复为有效持有，权益同步重算。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReinstateUserMedalReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/admin/seedboxes:
     get:
       operationId: listAdminSeedboxReports
@@ -23688,6 +23825,104 @@ components:
         expires_at:
           type: string
           format: date-time
+    ManagedUserMedalHolding:
+      type: object
+      additionalProperties: false
+      required:
+        - user_medal_id
+        - medal_id
+        - name
+        - state
+        - is_workgroup
+        - acquired_at
+      properties:
+        user_medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        image_path:
+          type: string
+          nullable: true
+          maxLength: 2048
+        state:
+          type: string
+          enum:
+            - owned
+            - wearing
+            - commemorative
+        is_workgroup:
+          type: boolean
+        acquired_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+    ManagedUserMedalHoldings:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManagedUserMedalHolding'
+    RevokeUserMedalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+    RevokeUserMedalReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - medal_id
+        - user_medal_id
+        - revoked_at
+      properties:
+        medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        user_medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        revoked_at:
+          type: string
+          format: date-time
+    ReinstateUserMedalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+    ReinstateUserMedalReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - medal_id
+        - user_medal_id
+        - reinstated_at
+      properties:
+        medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        user_medal_id:
+          $ref: '#/components/schemas/UnsignedIntegerText'
+        reinstated_at:
+          type: string
+          format: date-time
     SeedboxReportStatus:
       type: string
       enum:
@@ -24438,6 +24673,7 @@ components:
           enum:
             - owned
             - wearing
+            - commemorative
         priority:
           type: integer
           format: int64
@@ -24518,6 +24754,10 @@ components:
           $ref: '#/components/schemas/UnsignedIntegerText'
         is_workgroup:
           type: boolean
+        workgroup_kind:
+          type: string
+          nullable: true
+          maxLength: 20
         sale_begin_at:
           type: string
           format: date-time
@@ -31302,6 +31542,10 @@ components:
           $ref: '#/components/schemas/UnsignedIntegerText'
         is_workgroup:
           type: boolean
+        workgroup_kind:
+          type: string
+          nullable: true
+          maxLength: 20
         pool_eligible:
           type: boolean
         periodic_reward_magic:

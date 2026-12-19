@@ -68,11 +68,11 @@ ORDER BY definition.priority DESC, definition.id`, userID)
 		if err != nil {
 			return MemberOverview{}, err
 		}
-		activeHolding := item.Holding != nil && (item.Holding.ExpiresAt == nil || item.Holding.ExpiresAt.After(now))
+		activeHolding := item.Holding != nil && item.Holding.State != StateCommemorative && (item.Holding.ExpiresAt == nil || item.Holding.ExpiresAt.After(now))
 		if activeHolding {
 			result.OwnedCount++
-			activeBenefit := item.IsWorkgroup || item.Holding.State == "wearing"
-			if !item.IsWorkgroup && item.Holding.State == "wearing" {
+			activeBenefit := item.IsWorkgroup || item.Holding.State == StateWearing
+			if !item.IsWorkgroup && item.Holding.State == StateWearing {
 				result.WearingCount++
 			}
 			if activeBenefit {
@@ -334,6 +334,13 @@ FOR UPDATE OF holding`, command.UserID, command.MedalID).Scan(
 	if holding.Version != command.ExpectedVersion {
 		return Holding{}, ErrVersionConflict
 	}
+	// A revoked (commemorative) holding must never be brought back into the
+	// wearing state by a member request: it grants benefits again as soon as
+	// MemberOverview sees state='wearing'. Only an administrator reinstatement
+	// may return it to 'owned'.
+	if holding.State == StateCommemorative {
+		return Holding{}, ErrCommemorative
+	}
 	if isWorkgroup {
 		return Holding{}, ErrWorkgroupManaged
 	}
@@ -488,6 +495,7 @@ WITH latest AS MATERIALIZED (
         COALESCE(sum(definition.magic_bonus_bps) FILTER (
             WHERE holding.id IS NOT NULL
               AND (holding.expires_at IS NULL OR holding.expires_at > $3)
+              AND holding.state <> 'commemorative'
               AND (definition.is_workgroup OR holding.state = 'wearing')
         ), 0)
     )::bigint AS next_bonus
