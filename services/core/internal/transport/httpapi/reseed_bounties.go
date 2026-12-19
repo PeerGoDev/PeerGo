@@ -51,23 +51,11 @@ func (h *Handler) ListMyReseedBounties(ctx context.Context, request generated.Li
 	if h.reseedBounties == nil {
 		return nil, errors.New("reseed bounty repository is unavailable")
 	}
-	policy, err := h.reseedBounties.Policy(ctx)
-	if err != nil {
-		return nil, err
-	}
-	poolBalance, err := h.reseedBounties.PoolBalance(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var torrentIDs []int64
 	if request.Params.TorrentIds != nil {
 		torrentIDs = *request.Params.TorrentIds
 	}
-	items, err := h.reseedBounties.List(ctx, session.User.ID, torrentIDs)
-	if err != nil {
-		return nil, err
-	}
-	rescues, err := h.reseedBounties.ListRescues(ctx, session.User.ID, torrentIDs, time.Now().UTC())
+	policy, poolBalance, items, rescues, err := loadReseedBountyDashboard(ctx, h.reseedBounties, session.User.ID, torrentIDs, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -89,12 +77,49 @@ func (h *Handler) ListMyReseedBounties(ctx context.Context, request generated.Li
 		response.Rescues = append(response.Rescues, generated.ZeroSeedRescue{
 			Id: rescue.ID, TorrentId: rescue.TorrentID, Title: rescue.Title, Mine: rescue.Mine,
 			ClaimantName: rescue.ClaimantName,
-			ClaimedAt: rescue.ClaimedAt, MonthEnd: rescue.MonthEnd, SettledAt: rescue.SettledAt, Reward: rescue.Reward,
+			ClaimedAt:    rescue.ClaimedAt, MonthEnd: rescue.MonthEnd, SettledAt: rescue.SettledAt, Reward: rescue.Reward,
 			CancelledAt: rescue.CancelledAt, CancelReason: rescue.CancelReason,
 			WindowDays: rescue.WindowDays, FirstHours: rescue.FirstHours, TopHours: rescue.TopHours,
 		})
 	}
 	return response, nil
+}
+
+// loadReseedBountyDashboard 聚合补种中心的展示数据。
+//
+// Policy 决定前端是否渲染发布入口，读取失败必须向上返回，不能静默降级成空策略，
+// 否则会掩盖策略缺失并让入口消失。其余三块都是补充展示：奖池余额、已有悬赏、
+// 0 种救援列表。线上若因迁移未跑齐导致其中某张表/列缺失，只让对应区块为空，
+// 不能把整个接口变成 500——否则前端拿不到 policy，连发布个人悬赏按钮都不渲染。
+// 写操作（Publish/Accept/Claim）不经过此函数，仍会正常暴露真实错误，不会被掩盖。
+func loadReseedBountyDashboard(
+	ctx context.Context,
+	repository ReseedBountyRepository,
+	userID uuid.UUID,
+	torrentIDs []int64,
+	now time.Time,
+) (reseedbounty.Policy, int64, []reseedbounty.Offer, []reseedbounty.Rescue, error) {
+	policy, err := repository.Policy(ctx)
+	if err != nil {
+		return reseedbounty.Policy{}, 0, nil, nil, err
+	}
+
+	var poolBalance int64
+	if balance, balanceErr := repository.PoolBalance(ctx); balanceErr == nil {
+		poolBalance = balance
+	}
+
+	var offers []reseedbounty.Offer
+	if listed, listErr := repository.List(ctx, userID, torrentIDs); listErr == nil {
+		offers = listed
+	}
+
+	var rescues []reseedbounty.Rescue
+	if listed, listErr := repository.ListRescues(ctx, userID, torrentIDs, now); listErr == nil {
+		rescues = listed
+	}
+
+	return policy, poolBalance, offers, rescues, nil
 }
 
 func (h *Handler) ClaimZeroSeedRescue(ctx context.Context, request generated.ClaimZeroSeedRescueRequestObject) (generated.ClaimZeroSeedRescueResponseObject, error) {
