@@ -1,7 +1,8 @@
 # 季节特效：全站飘雪、圣诞装扮与春节倒计时
 
-三段纯前端展示层资源，彼此独立、不依赖外部库、不读任何后台接口、不改业务代码。
-资源已放在 Web 静态目录下，**本 PR 不接线**：是否启用、何时启用由维护者决定。
+三段纯前端展示层资源，彼此独立、不依赖外部库、不读任何后台接口、不改业务逻辑。
+资源在 Web 静态目录下，**已由 `apps/web/app/root.tsx` 的 `Layout` 引入**（三行 `<script defer>`），
+合并部署后生效；是否启用、何时下线仍由维护者控制（删对应 `<script>` 行即可）。
 
 效果预览见同目录 `seasonal-effects-preview.html`（单文件、离线可开）。
 
@@ -19,7 +20,7 @@
 
 ## 接入方式
 
-在 `apps/web/app/root.tsx` 的 `Layout` 里追加三行（Vite `public/` 直接映射到 `/`）：
+已接在 `apps/web/app/root.tsx` 的 `Layout` 的 `<head>` 里（Vite `public/` 直接映射到 `/`）：
 
 ```tsx
 <head>
@@ -30,14 +31,14 @@
 </head>
 ```
 
-顺序无所谓。只启用其中一段就只加对应那一行。
+顺序无所谓。只启用其中一段就只留对应那一行。三个脚本都带防重复判断（同一 id 已存在则直接返回），
+即使被重复引入也只生效一次。
 
 ### 春节倒计时的挂载点
 
-`rousi-cny.js` 的 `TARGET` 默认包含 `[data-seasonal-countdown]`。推荐在
-`apps/web/app/features/shell/components/header-traffic-summary.tsx` 的最外层容器上加
-`data-seasonal-countdown`，即可把文字插到状态栏最前；也可以把 `TARGET` 改成实际选择器。
-找不到容器时脚本直接返回，不会往页面上乱插。
+`rousi-cny.js` 的 `TARGET` 默认包含 `[data-seasonal-countdown]`，该属性已加在
+`apps/web/app/features/shell/components/header-traffic-summary.tsx` 的 header 外层容器上
+（加载态与正常态各一处），文字会插到状态栏最前。找不到容器时脚本直接返回，不会往页面上乱插。
 
 ### 按主题微调
 
