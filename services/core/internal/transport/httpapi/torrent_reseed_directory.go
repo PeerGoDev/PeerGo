@@ -14,7 +14,7 @@ func (h *Handler) ListZeroSeedTorrents(ctx context.Context, request generated.Li
 	params := request.Params
 	page, err := h.catalog.ListZeroSeedTorrents(ctx, params.Limit, params.Offset, valueOrDefault(params.ExcludeNsfw, true), valueOrDefault(params.Sort, "oldest") == "largest")
 	if errors.Is(err, catalog.ErrInvalidLimit) || errors.Is(err, catalog.ErrInvalidTorrentPage) {
-		problem := newProblemFromContext(ctx, http.StatusBadRequest, "invalid_query", "请求参数无效", "请检查补种专区的分页参数。")
+		problem := newProblemFromContext(ctx, http.StatusBadRequest, "invalid_query", "请求参数无效", "请检查补种中心的分页参数。")
 		return generated.ListZeroSeedTorrentsdefaultApplicationProblemPlusJSONResponse{Body: problem, StatusCode: http.StatusBadRequest}, nil
 	}
 	if err != nil {
@@ -35,7 +35,7 @@ func (h *Handler) ListOpenTorrentReseedRequests(ctx context.Context, request gen
 	excludeNSFW := request.Params.ExcludeNsfw == nil || *request.Params.ExcludeNsfw
 	page, err := h.catalog.ListOpenTorrentReseedRequests(ctx, request.Params.Limit, request.Params.Offset, excludeNSFW)
 	if errors.Is(err, catalog.ErrInvalidLimit) || errors.Is(err, catalog.ErrInvalidTorrentPage) {
-		problem := newProblemFromContext(ctx, http.StatusBadRequest, "invalid_query", "请求参数无效", "请检查补种专区的分页参数。")
+		problem := newProblemFromContext(ctx, http.StatusBadRequest, "invalid_query", "请求参数无效", "请检查补种中心的分页参数。")
 		return generated.ListOpenTorrentReseedRequestsdefaultApplicationProblemPlusJSONResponse{
 			Body: problem, StatusCode: http.StatusBadRequest,
 		}, nil

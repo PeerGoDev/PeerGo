@@ -43,6 +43,10 @@ const (
 	KindTorrentReseedRequested Kind = "torrent_reseed_requested"
 	KindTorrentReseedRestored  Kind = "torrent_reseed_restored"
 	KindTorrentReseedRewarded  Kind = "torrent_reseed_rewarded"
+	// 补种任务相关：悬赏被接单通知发布者，0 种救援结算与作废通知认领人。
+	KindReseedBountyAccepted      Kind = "reseed_bounty_accepted"
+	KindZeroSeedRescueSettled     Kind = "zero_seed_rescue_settled"
+	KindZeroSeedRescueCancelled   Kind = "zero_seed_rescue_cancelled"
 )
 
 // Notification is a private inbox envelope around exactly one typed source.
@@ -62,12 +66,22 @@ type Notification struct {
 	MemberGift            *MemberGiftNotification
 	ContentTip            *ContentTipNotification
 	TorrentReseed         *TorrentReseedNotification
+	ReseedTask            *ReseedTaskNotification
 }
 
 type TorrentReseedNotification struct {
 	TorrentID    torrents.TorrentID
 	TorrentTitle string
 	Reward       *reseedreward.Offer
+}
+
+// ReseedTaskNotification 描述一次补种接力的事实结果：悬赏被接单、0 种救援
+// 结算或作废。只暴露种子公开身份与金额，不含接单人身份或账本细节。
+type ReseedTaskNotification struct {
+	TorrentID    torrents.TorrentID
+	TorrentTitle string
+	MagicAmount  int64
+	Cancelled    bool
 }
 
 type TorrentReviewNotification struct {

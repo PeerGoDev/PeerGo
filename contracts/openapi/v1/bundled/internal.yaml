@@ -17754,6 +17754,9 @@ components:
         - torrent_reseed_requested
         - torrent_reseed_restored
         - torrent_reseed_rewarded
+        - reseed_bounty_accepted
+        - zero_seed_rescue_settled
+        - zero_seed_rescue_cancelled
     MyNotification:
       type: object
       additionalProperties: false
@@ -17778,6 +17781,14 @@ components:
           maxLength: 240
         reseed_reward:
           $ref: '#/components/schemas/ReseedRewardOffer'
+        reseed_task_magic:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 悬赏金额或 0 种救援实际发放的魔力；作废通知为 0。
+        reseed_task_cancelled:
+          type: boolean
+          description: 仅 zero_seed_rescue_cancelled 为 true，表示认领因长期未做种被作废。
         outcome:
           type: string
           enum:
@@ -27496,8 +27507,11 @@ components:
       additionalProperties: false
       required:
         - enabled
+        - official_bounty_enabled
         - seeding_hours
         - continuation_days
+        - official_seeding_hours
+        - official_continuation_days
         - acceptance_days
         - fee_percent
         - maximum_magic
@@ -27513,17 +27527,25 @@ components:
         - suggested_amounts
         - rescue_enabled
         - rescue_monthly_limit
-        - rescue_minimum_hours
-        - rescue_first_days
         - rescue_first_magic
-        - rescue_top_days
         - rescue_top_magic
+        - rescue_window_days
+        - rescue_idle_grace_hours
+        - rescue_first_hours
+        - rescue_top_hours
+        - rescue_ban_after_cancels
       properties:
         enabled:
+          type: boolean
+        official_bounty_enabled:
           type: boolean
         seeding_hours:
           type: integer
         continuation_days:
+          type: integer
+        official_seeding_hours:
+          type: integer
+        official_continuation_days:
           type: integer
         acceptance_days:
           type: integer
@@ -27557,18 +27579,22 @@ components:
           type: boolean
         rescue_monthly_limit:
           type: integer
-        rescue_minimum_hours:
-          type: integer
-        rescue_first_days:
-          type: integer
         rescue_first_magic:
           type: integer
           format: int64
-        rescue_top_days:
-          type: integer
         rescue_top_magic:
           type: integer
           format: int64
+        rescue_window_days:
+          type: integer
+        rescue_idle_grace_hours:
+          type: integer
+        rescue_first_hours:
+          type: integer
+        rescue_top_hours:
+          type: integer
+        rescue_ban_after_cancels:
+          type: integer
         suggested_amounts:
           type: array
           minItems: 4
@@ -27645,9 +27671,13 @@ components:
         - torrent_id
         - title
         - mine
+        - claimant_name
         - claimed_at
         - month_end
         - reward
+        - window_days
+        - first_hours
+        - top_hours
       properties:
         id:
           type: string
@@ -27659,28 +27689,48 @@ components:
           type: string
         mine:
           type: boolean
+        claimant_name:
+          type: string
+          description: 认领人显示名，用于列表占位提示
         claimed_at:
           type: string
           format: date-time
         month_end:
           type: string
           format: date-time
+          description: 认领窗口结束时间
         settled_at:
           type: string
           format: date-time
         reward:
           type: integer
           format: int64
+        cancelled_at:
+          type: string
+          format: date-time
+        cancel_reason:
+          type: string
+          description: 作废原因，目前仅 idle
+        window_days:
+          type: integer
+        first_hours:
+          type: integer
+        top_hours:
+          type: integer
     ReseedBountyList:
       type: object
       additionalProperties: false
       required:
         - policy
+        - pool_balance
         - items
         - rescues
       properties:
         policy:
           $ref: '#/components/schemas/ReseedBountyPolicy'
+        pool_balance:
+          type: integer
+          format: int64
         items:
           type: array
           items:

@@ -84,6 +84,22 @@ archived_reseeds AS (
       AND archived_at IS NULL
       AND created_at <= $1::timestamptz
     RETURNING 1
+),
+archived_reseed_bounties AS (
+    UPDATE community.reseed_bounty_notifications
+    SET archived_at = $1::timestamptz
+    WHERE recipient_user_id = $2::uuid
+      AND archived_at IS NULL
+      AND created_at <= $1::timestamptz
+    RETURNING 1
+),
+archived_zero_seed_rescues AS (
+    UPDATE community.zero_seed_rescue_notifications
+    SET archived_at = $1::timestamptz
+    WHERE recipient_user_id = $2::uuid
+      AND archived_at IS NULL
+      AND created_at <= $1::timestamptz
+    RETURNING 1
 )
 SELECT (
     (SELECT count(*) FROM archived_reviews)
@@ -95,6 +111,8 @@ SELECT (
     + (SELECT count(*) FROM archived_member_gifts)
     + (SELECT count(*) FROM archived_content_tips)
     + (SELECT count(*) FROM archived_reseeds)
+    + (SELECT count(*) FROM archived_reseed_bounties)
+    + (SELECT count(*) FROM archived_zero_seed_rescues)
 )::bigint AS updated_count
 `
 
@@ -154,6 +172,16 @@ WITH inbox AS (
     UNION ALL
     SELECT notification.read_at
     FROM community.torrent_reseed_notifications AS notification
+    WHERE notification.recipient_user_id = $2::uuid
+      AND notification.archived_at IS NULL
+    UNION ALL
+    SELECT notification.read_at
+    FROM community.reseed_bounty_notifications AS notification
+    WHERE notification.recipient_user_id = $2::uuid
+      AND notification.archived_at IS NULL
+    UNION ALL
+    SELECT notification.read_at
+    FROM community.zero_seed_rescue_notifications AS notification
     WHERE notification.recipient_user_id = $2::uuid
       AND notification.archived_at IS NULL
 )
@@ -345,6 +373,28 @@ WITH inbox AS (
     FROM community.torrent_reseed_notifications AS notification
     WHERE notification.recipient_user_id = $4::uuid
       AND notification.archived_at IS NULL
+
+    UNION ALL
+
+    SELECT
+        notification.id,
+        notification.kind,
+        notification.created_at,
+        notification.read_at
+    FROM community.reseed_bounty_notifications AS notification
+    WHERE notification.recipient_user_id = $4::uuid
+      AND notification.archived_at IS NULL
+
+    UNION ALL
+
+    SELECT
+        notification.id,
+        notification.kind,
+        notification.created_at,
+        notification.read_at
+    FROM community.zero_seed_rescue_notifications AS notification
+    WHERE notification.recipient_user_id = $4::uuid
+      AND notification.archived_at IS NULL
 )
 SELECT
     inbox.id,
@@ -416,6 +466,10 @@ SELECT
     coalesce(reseed_reward.status, CASE WHEN upcoming_reward.required_hours IS NOT NULL THEN 'upcoming' END, '')::text AS reseed_reward_status,
     coalesce(reseed_reward.required_hours, upcoming_reward.required_hours, 0)::integer AS reseed_reward_required_hours,
     coalesce(reseed_reward.magic_amount, upcoming_reward.magic_amount, 0)::bigint AS reseed_reward_magic_amount,
+    task_torrent.id AS reseed_task_torrent_id,
+    task_torrent.title AS reseed_task_torrent_title,
+    coalesce(bounty_task.amount, rescue_task.reward, 0)::bigint AS reseed_task_magic_amount,
+    (rescue_task.cancelled_at IS NOT NULL)::boolean AS reseed_task_cancelled,
     inbox.created_at,
     inbox.read_at
 FROM inbox
@@ -513,6 +567,18 @@ LEFT JOIN economy.reseed_reward_round_offers AS reseed_reward
   ON reseed_reward.request_id = reseed_request.id
 LEFT JOIN economy.current_reseed_reward_offer AS upcoming_reward
   ON reseed_notification.kind = 'torrent_reseed_requested' AND reseed_request.restored_at IS NULL
+LEFT JOIN community.reseed_bounty_notifications AS bounty_notification
+  ON bounty_notification.id = inbox.id
+ AND bounty_notification.kind = inbox.kind
+LEFT JOIN economy.reseed_bounties AS bounty_task
+  ON bounty_task.id = bounty_notification.bounty_id
+LEFT JOIN community.zero_seed_rescue_notifications AS rescue_notification
+  ON rescue_notification.id = inbox.id
+ AND rescue_notification.kind = inbox.kind
+LEFT JOIN economy.zero_seed_rescues AS rescue_task
+  ON rescue_task.id = rescue_notification.rescue_id
+LEFT JOIN torrents.torrents AS task_torrent
+  ON task_torrent.id = coalesce(bounty_task.torrent_id, rescue_task.torrent_id)
 WHERE NOT $1::boolean OR inbox.read_at IS NULL
 ORDER BY inbox.created_at DESC, inbox.id DESC
 LIMIT $3::integer
@@ -584,6 +650,10 @@ type ListMyNotificationsRow struct {
 	ReseedRewardStatus          string
 	ReseedRewardRequiredHours   int32
 	ReseedRewardMagicAmount     int64
+	ReseedTaskTorrentID         pgtype.Int8
+	ReseedTaskTorrentTitle      pgtype.Text
+	ReseedTaskMagicAmount       int64
+	ReseedTaskCancelled         bool
 	CreatedAt                   pgtype.Timestamptz
 	ReadAt                      pgtype.Timestamptz
 }
@@ -660,6 +730,10 @@ func (q *Queries) ListMyNotifications(ctx context.Context, arg ListMyNotificatio
 			&i.ReseedRewardStatus,
 			&i.ReseedRewardRequiredHours,
 			&i.ReseedRewardMagicAmount,
+			&i.ReseedTaskTorrentID,
+			&i.ReseedTaskTorrentTitle,
+			&i.ReseedTaskMagicAmount,
+			&i.ReseedTaskCancelled,
 			&i.CreatedAt,
 			&i.ReadAt,
 		); err != nil {
@@ -754,6 +828,24 @@ updated_reseeds AS (
       AND archived_at IS NULL
       AND created_at <= $1::timestamptz
     RETURNING 1
+),
+updated_reseed_bounties AS (
+    UPDATE community.reseed_bounty_notifications
+    SET read_at = $1::timestamptz
+    WHERE recipient_user_id = $2::uuid
+      AND read_at IS NULL
+      AND archived_at IS NULL
+      AND created_at <= $1::timestamptz
+    RETURNING 1
+),
+updated_zero_seed_rescues AS (
+    UPDATE community.zero_seed_rescue_notifications
+    SET read_at = $1::timestamptz
+    WHERE recipient_user_id = $2::uuid
+      AND read_at IS NULL
+      AND archived_at IS NULL
+      AND created_at <= $1::timestamptz
+    RETURNING 1
 )
 SELECT (
     (SELECT count(*) FROM updated_reviews)
@@ -765,6 +857,8 @@ SELECT (
     + (SELECT count(*) FROM updated_member_gifts)
     + (SELECT count(*) FROM updated_content_tips)
     + (SELECT count(*) FROM updated_reseeds)
+    + (SELECT count(*) FROM updated_reseed_bounties)
+    + (SELECT count(*) FROM updated_zero_seed_rescues)
 )::bigint AS updated_count
 `
 
@@ -924,6 +1018,38 @@ updated_reseed AS (
     WHERE notification.id = target.id
     RETURNING notification.id, notification.read_at,
         (target.read_at IS NOT NULL)::boolean AS already_read
+),
+reseed_bounty_target AS (
+    SELECT id, read_at
+    FROM community.reseed_bounty_notifications
+    WHERE id = $1::uuid
+      AND recipient_user_id = $2::uuid
+      AND archived_at IS NULL
+    FOR UPDATE
+),
+updated_reseed_bounty AS (
+    UPDATE community.reseed_bounty_notifications AS notification
+    SET read_at = COALESCE(target.read_at, greatest(notification.created_at, $3::timestamptz))
+    FROM reseed_bounty_target AS target
+    WHERE notification.id = target.id
+    RETURNING notification.id, notification.read_at,
+        (target.read_at IS NOT NULL)::boolean AS already_read
+),
+zero_seed_rescue_target AS (
+    SELECT id, read_at
+    FROM community.zero_seed_rescue_notifications
+    WHERE id = $1::uuid
+      AND recipient_user_id = $2::uuid
+      AND archived_at IS NULL
+    FOR UPDATE
+),
+updated_zero_seed_rescue AS (
+    UPDATE community.zero_seed_rescue_notifications AS notification
+    SET read_at = COALESCE(target.read_at, greatest(notification.created_at, $3::timestamptz))
+    FROM zero_seed_rescue_target AS target
+    WHERE notification.id = target.id
+    RETURNING notification.id, notification.read_at,
+        (target.read_at IS NOT NULL)::boolean AS already_read
 )
 SELECT id, read_at, already_read FROM updated_review
 UNION ALL
@@ -942,6 +1068,10 @@ UNION ALL
 SELECT id, read_at, already_read FROM updated_content_tip
 UNION ALL
 SELECT id, read_at, already_read FROM updated_reseed
+UNION ALL
+SELECT id, read_at, already_read FROM updated_reseed_bounty
+UNION ALL
+SELECT id, read_at, already_read FROM updated_zero_seed_rescue
 LIMIT 1
 `
 

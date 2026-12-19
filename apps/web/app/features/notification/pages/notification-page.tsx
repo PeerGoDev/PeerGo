@@ -664,6 +664,23 @@ function notificationPresentation(
         title: notificationListTitle(notification),
         sender: "系统",
       }
+    case "reseed_bounty_accepted":
+    case "zero_seed_rescue_settled":
+      return {
+        category: "补种",
+        icon: CoinsIcon,
+        tone: "success",
+        title: notificationListTitle(notification),
+        sender: "系统",
+      }
+    case "zero_seed_rescue_cancelled":
+      return {
+        category: "补种",
+        icon: CircleAlertIcon,
+        tone: "destructive",
+        title: notificationListTitle(notification),
+        sender: "系统",
+      }
     case "content_tip":
       return {
         category: "魔力值",
@@ -929,6 +946,10 @@ function NotificationDetailBody({
     case "torrent_reseed_restored":
     case "torrent_reseed_rewarded":
       return <TorrentReseedNotificationDetail notification={notification} />
+    case "reseed_bounty_accepted":
+    case "zero_seed_rescue_settled":
+    case "zero_seed_rescue_cancelled":
+      return <ReseedTaskNotificationDetail notification={notification} />
     case "content_tip":
       return <ContentTipNotificationDetail notification={notification} />
     case "member_gift":
@@ -1045,6 +1066,65 @@ function TorrentReseedNotificationDetail({
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             查看魔力明细
+          </Link>
+        ) : null}
+      </DetailActions>
+    </>
+  )
+}
+
+function ReseedTaskNotificationDetail({
+  notification,
+}: {
+  notification: MyNotification
+}) {
+  const cancelled = notification.kind === "zero_seed_rescue_cancelled"
+  const accepted = notification.kind === "reseed_bounty_accepted"
+  const magic = notification.reseed_task_magic ?? 0
+
+  return (
+    <>
+      <DetailText>
+        {accepted
+          ? "有成员接下了你发布的补种悬赏，正在核实做种时长。达标后系统自动结算并把魔力付给接单人，未达标或到期无人完成则全额退回。"
+          : cancelled
+            ? "你认领的 0 种救援在宽限期内没有观测到任何做种，已自动作废，本次不发放奖励，且 30 天内不能再认领该种子。"
+            : "你认领的 0 种救援已完成结算，奖励已记入魔力明细。"}
+      </DetailText>
+      <DetailFacts>
+        <DetailFact label="种子">
+          {notification.torrent_title ?? "—"}
+        </DetailFact>
+        <DetailFact
+          label={accepted ? "悬赏金额" : "到账魔力"}
+          emphasis={!cancelled}
+        >
+          {formatInteger(cancelled ? 0 : magic)} 魔力
+        </DetailFact>
+      </DetailFacts>
+      <DetailActions>
+        {notification.torrent_id ? (
+          <Link
+            to={`/torrents/${notification.torrent_id}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            查看种子
+          </Link>
+        ) : null}
+        {notification.kind === "zero_seed_rescue_settled" ? (
+          <Link
+            to="/account/economy"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            查看魔力明细
+          </Link>
+        ) : null}
+        {cancelled ? (
+          <Link
+            to="/torrents/reseed"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            返回补种中心
           </Link>
         ) : null}
       </DetailActions>
@@ -1375,6 +1455,15 @@ function notificationListTitle(notification: MyNotification) {
   }
   if (notification.kind === "torrent_reseed_rewarded") {
     return `「${notification.torrent_title ?? "种子"}」复活奖励已到账`
+  }
+  if (notification.kind === "reseed_bounty_accepted") {
+    return `有人接了「${notification.torrent_title ?? "种子"}」的补种悬赏`
+  }
+  if (notification.kind === "zero_seed_rescue_settled") {
+    return `「${notification.torrent_title ?? "种子"}」0 种救援已结算`
+  }
+  if (notification.kind === "zero_seed_rescue_cancelled") {
+    return `「${notification.torrent_title ?? "种子"}」0 种救援已作废`
   }
   if (notification.kind === "content_tip") {
     const sender =

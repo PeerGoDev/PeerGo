@@ -6405,7 +6405,7 @@ export interface components {
             bookmarked_at: string;
         };
         /** @enum {string} */
-        MyNotificationKind: "torrent_review" | "ratio_watch" | "ratio_appeal" | "hnr" | "hnr_appeal" | "workgroup_contribution" | "member_gift" | "content_tip" | "torrent_reseed_requested" | "torrent_reseed_restored" | "torrent_reseed_rewarded";
+        MyNotificationKind: "torrent_review" | "ratio_watch" | "ratio_appeal" | "hnr" | "hnr_appeal" | "workgroup_contribution" | "member_gift" | "content_tip" | "torrent_reseed_requested" | "torrent_reseed_restored" | "torrent_reseed_rewarded" | "reseed_bounty_accepted" | "zero_seed_rescue_settled" | "zero_seed_rescue_cancelled";
         MyNotification: {
             /** Format: uuid */
             id: string;
@@ -6414,6 +6414,13 @@ export interface components {
             torrent_id?: number;
             torrent_title?: string;
             reseed_reward?: components["schemas"]["ReseedRewardOffer"];
+            /**
+             * Format: int64
+             * @description 悬赏金额或 0 种救援实际发放的魔力；作废通知为 0。
+             */
+            reseed_task_magic?: number;
+            /** @description 仅 zero_seed_rescue_cancelled 为 true，表示认领因长期未做种被作废。 */
+            reseed_task_cancelled?: boolean;
             /** @enum {string} */
             outcome?: "published" | "rejected";
             reason_code?: components["schemas"]["TorrentReviewReasonCode"];
@@ -9790,8 +9797,11 @@ export interface components {
         };
         ReseedBountyPolicy: {
             enabled: boolean;
+            official_bounty_enabled: boolean;
             seeding_hours: number;
             continuation_days: number;
+            official_seeding_hours: number;
+            official_continuation_days: number;
             acceptance_days: number;
             fee_percent: number;
             /** Format: int64 */
@@ -9810,13 +9820,15 @@ export interface components {
             target_survival_percent: number;
             rescue_enabled: boolean;
             rescue_monthly_limit: number;
-            rescue_minimum_hours: number;
-            rescue_first_days: number;
             /** Format: int64 */
             rescue_first_magic: number;
-            rescue_top_days: number;
             /** Format: int64 */
             rescue_top_magic: number;
+            rescue_window_days: number;
+            rescue_idle_grace_hours: number;
+            rescue_first_hours: number;
+            rescue_top_hours: number;
+            rescue_ban_after_cancels: number;
             suggested_amounts: components["schemas"]["ReseedBountySuggestedAmount"][];
         };
         ReseedBountyOffer: {
@@ -9850,6 +9862,8 @@ export interface components {
             torrent_id: number;
             title: string;
             mine: boolean;
+            /** 认领人显示名，用于列表占位提示 */
+            claimant_name: string;
             /** Format: date-time */
             claimed_at: string;
             /** Format: date-time */
@@ -9858,9 +9872,17 @@ export interface components {
             settled_at?: string;
             /** Format: int64 */
             reward: number;
+            /** Format: date-time */
+            cancelled_at?: string;
+            cancel_reason?: string;
+            window_days: number;
+            first_hours: number;
+            top_hours: number;
         };
         ReseedBountyList: {
             policy: components["schemas"]["ReseedBountyPolicy"];
+            /** Format: int64 */
+            pool_balance: number;
             items: components["schemas"]["ReseedBountyOffer"][];
             rescues: components["schemas"]["ZeroSeedRescue"][];
         };

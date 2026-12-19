@@ -13,6 +13,9 @@ MyNotificationKind:
       torrent_reseed_requested,
       torrent_reseed_restored,
       torrent_reseed_rewarded,
+      reseed_bounty_accepted,
+      zero_seed_rescue_settled,
+      zero_seed_rescue_cancelled,
     ]
 
 MyRatioWatchNotificationStatus:
@@ -58,6 +61,14 @@ MyNotification:
       maxLength: 240
     reseed_reward:
       $ref: "../schemas/economy.yaml#/ReseedRewardOffer"
+    reseed_task_magic:
+      type: integer
+      format: int64
+      minimum: 0
+      description: 悬赏金额或 0 种救援实际发放的魔力；作废通知为 0。
+    reseed_task_cancelled:
+      type: boolean
+      description: 仅 zero_seed_rescue_cancelled 为 true，表示认领因长期未做种被作废。
     outcome:
       type: string
       enum: [published, rejected]

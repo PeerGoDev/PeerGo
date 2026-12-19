@@ -20,6 +20,8 @@ const buttonVariantClasses = cva(
           "bg-action-success text-action-success-foreground hover:brightness-110 focus-visible:border-action-success/40 focus-visible:ring-action-success/20",
         actionInfo:
           "bg-info text-info-foreground hover:brightness-110 focus-visible:border-info/40 focus-visible:ring-info/20",
+        actionWarning:
+          "bg-warning text-white shadow-button hover:brightness-110 focus-visible:border-warning/40 focus-visible:ring-warning/20 dark:text-amber-950",
         actionDestructive:
           "bg-action-destructive text-action-destructive-foreground hover:brightness-110 focus-visible:border-action-destructive/40 focus-visible:ring-action-destructive/20",
         soft: "bg-primary/10 text-link hover:bg-primary/15 aria-expanded:bg-primary/15",

@@ -196,6 +196,17 @@ func (repository *PostgresRepository) List(ctx context.Context, userID uuid.UUID
 				TorrentID: torrents.TorrentID(row.ReseedTorrentID.Int64), TorrentTitle: row.ReseedTorrentTitle.String,
 				Reward: reseedreward.OfferFromProjection(row.ReseedRewardStatus, row.ReseedRewardRequiredHours, row.ReseedRewardMagicAmount),
 			}
+		case KindReseedBountyAccepted, KindZeroSeedRescueSettled, KindZeroSeedRescueCancelled:
+			if !row.ReseedTaskTorrentID.Valid || row.ReseedTaskTorrentID.Int64 < 1 ||
+				!row.ReseedTaskTorrentTitle.Valid || strings.TrimSpace(row.ReseedTaskTorrentTitle.String) == "" {
+				return Page{}, ErrInvariant
+			}
+			item.ReseedTask = &ReseedTaskNotification{
+				TorrentID:    torrents.TorrentID(row.ReseedTaskTorrentID.Int64),
+				TorrentTitle: row.ReseedTaskTorrentTitle.String,
+				MagicAmount:  row.ReseedTaskMagicAmount,
+				Cancelled:    row.ReseedTaskCancelled,
+			}
 		case KindContentTip:
 			if !row.ContentTipSenderNumericID.Valid || !row.ContentTipSenderUsername.Valid ||
 				!row.ContentTipSenderDisplayName.Valid || !row.ContentTipNetAmount.Valid ||

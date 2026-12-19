@@ -53,6 +53,7 @@ export function TorrentReseedButton({
         type="button"
         size="sm"
         variant="outline"
+        className="w-full"
         onClick={() => request.mutate()}
         disabled={request.isPending}
       >

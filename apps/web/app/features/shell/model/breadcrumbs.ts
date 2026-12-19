@@ -57,7 +57,7 @@ const nestedPages: Array<{
   {
     pattern: /^\/torrents\/reseed$/,
     parent: { label: "种子", to: "/torrents" },
-    label: "补种专区",
+    label: "补种中心",
   },
   {
     pattern: /^\/torrents?\/[^/]+$/,

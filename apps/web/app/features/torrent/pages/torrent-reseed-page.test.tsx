@@ -137,7 +137,7 @@ describe("TorrentReseedPage", () => {
       </QueryClientProvider>
     )
 
-    expect(screen.getByRole("heading", { name: "补种专区" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "补种中心" })).toBeVisible()
     expect(
       await screen.findByRole("link", { name: "需要补种的资源" })
     ).toHaveAttribute("href", "/torrents/42")
