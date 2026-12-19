@@ -210,3 +210,29 @@ func TestRescueWaitsForWindowsThatMayReachTopTier(t *testing.T) {
 		t.Fatalf("reward after replay = %d, want 5000", paid)
 	}
 }
+
+func TestLegacyRescueKeepsItsWindowDespiteIdleGrace(t *testing.T) {
+	f := newRescueSettlementFixture(t, time.Date(2028, 10, 6, 12, 30, 0, 0, time.UTC))
+	monthEnd := rescueMonth(f.claimedAt).AddDate(0, 1, 0)
+	if _, err := f.pool.Exec(f.ctx, `
+UPDATE economy.zero_seed_rescues
+SET rule_version=1, month_end=$2, minimum_hours=168
+WHERE torrent_id=$1`, f.torrentID, monthEnd); err != nil {
+		t.Fatal(err)
+	}
+	graceEnd := f.startsAt.Add(72 * time.Hour)
+	f.fillWindows(f.startsAt, graceEnd.Add(-time.Hour))
+	f.settle(graceEnd)
+	if settled, cancelled, _ := f.status(); settled || cancelled {
+		t.Fatalf("legacy rescue was closed during the new idle grace period")
+	}
+
+	lastSeededHour := graceEnd.Add(167 * time.Hour)
+	f.fillWindows(graceEnd, lastSeededHour)
+	f.seedWindows(graceEnd, lastSeededHour, 168)
+	f.settle(monthEnd)
+	if settled, cancelled, reward := f.status(); !settled || cancelled || reward != 5_000 {
+		t.Fatalf("legacy rescue = settled %v cancelled %v reward %d, want true/false/5000",
+			settled, cancelled, reward)
+	}
+}

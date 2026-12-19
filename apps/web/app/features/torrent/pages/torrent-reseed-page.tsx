@@ -55,9 +55,8 @@ const maximumPage = Math.floor(1_000_000 / pageSize) + 1
 export function TorrentReseedPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [hideNsfw, setHideNsfw] = useNsfwFilter()
-  // 用户补种请求已下线，入口与列表一并关闭；后端逻辑保留，需要时可改回按 view 判断。
-  const showRequests = false
   const view = searchParams.get("view")
+  const showRequests = view === "requests"
   const showMine = view === "mine"
   const directoryMode: "rescue" | "bounty" =
     view === "bounty" ? "bounty" : "rescue"
@@ -124,10 +123,14 @@ export function TorrentReseedPage() {
           to="/torrents/reseed"
           className={buttonVariants({
             variant:
-              showMine || view === "bounty" ? "outline" : "actionSuccess",
+              showRequests || showMine || view === "bounty"
+                ? "outline"
+                : "actionSuccess",
             size: "sm",
           })}
-          aria-current={!showMine && view !== "bounty" ? "page" : undefined}
+          aria-current={
+            !showRequests && !showMine && view !== "bounty" ? "page" : undefined
+          }
         >
           0 种救援
         </Link>
@@ -140,6 +143,16 @@ export function TorrentReseedPage() {
           aria-current={view === "bounty" ? "page" : undefined}
         >
           悬赏
+        </Link>
+        <Link
+          to="?view=requests"
+          className={buttonVariants({
+            variant: showRequests ? "default" : "outline",
+            size: "sm",
+          })}
+          aria-current={showRequests ? "page" : undefined}
+        >
+          补种请求
         </Link>
         <Link
           to="?view=mine"

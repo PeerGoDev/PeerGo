@@ -50,13 +50,6 @@ WHERE singleton
   AND (document->>'rescue_first_magic')::int = 4000
   AND (document->>'rescue_top_magic')::int = 10000;
 
--- 请求补种下线：策略表为 append-only，新增一版关闭记录。
-INSERT INTO economy.reseed_reward_policies (revision, enabled, required_hours, magic_amount, issued_at)
-SELECT 3, false, required_hours, magic_amount, clock_timestamp()
-FROM economy.reseed_reward_policies
-WHERE revision = 2
-ON CONFLICT (revision) DO NOTHING;
-
 -- +goose Down
 -- +goose StatementBegin
 DO $$

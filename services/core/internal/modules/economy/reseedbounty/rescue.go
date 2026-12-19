@@ -196,7 +196,7 @@ func (r *Repository) cancelIdleRescues(ctx context.Context, tx pgx.Tx, now time.
 WITH idle AS (
     SELECT rescue.id
     FROM economy.zero_seed_rescues rescue
-    WHERE rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL
+    WHERE rescue.rule_version = 2 AND rescue.settled_at IS NULL AND rescue.cancelled_at IS NULL
       AND rescue.starts_at + make_interval(hours => $2::int) <= $1::timestamptz
       -- Tracker 证据窗仍在补录或缺失时先等待重试：只有宽限期内每小时的
       -- 证据窗都已 complete，才能把「没有做种证据」判定为空闲作废。

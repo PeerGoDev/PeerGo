@@ -69,6 +69,8 @@ import { TorrentSwarmOverview } from "~/features/torrent/components/torrent-swar
 import { TorrentRichContent } from "~/features/torrent/components/torrent-rich-content"
 import { TorrentRelatedVersions } from "~/features/torrent/components/torrent-related-versions"
 import { TorrentReportDialog } from "~/features/torrent/components/torrent-report-dialog"
+import { TorrentReseedButton } from "~/features/torrent/components/torrent-reseed-button"
+import { TorrentReseedReward } from "~/features/torrent/components/torrent-reseed-reward"
 import {
   TorrentReseedBounty,
   ZeroSeedRescueAction,
@@ -416,6 +418,12 @@ function TorrentDetailContent({
                 </p>
                 {userId && csrfToken ? (
                   <>
+                    <TorrentReseedButton
+                      key={`${userId}:${detail.id}`}
+                      torrentId={detail.id}
+                      userId={userId}
+                      csrfToken={csrfToken}
+                    />
                     {bountyPolicy && bountyPolicy.rescue_enabled ? (
                       activeRescue ? (
                         <div className="grid gap-1">
@@ -518,6 +526,12 @@ function TorrentDetailContent({
             ) : null}
           </div>
         </div>
+
+        {published && swarm.isSuccess && swarm.data.reseed_reward ? (
+          <div className="mt-4">
+            <TorrentReseedReward reward={swarm.data.reseed_reward} />
+          </div>
+        ) : null}
 
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 border-t pt-3.5">
           <div className="flex items-center gap-2">
