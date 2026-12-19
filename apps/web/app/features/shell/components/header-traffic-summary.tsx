@@ -124,6 +124,7 @@ export function HeaderTrafficSummary({
         className={cn("grid w-[13.75rem] grid-cols-2 gap-x-4", className)}
         aria-label="正在加载账户汇总"
         aria-busy="true"
+        data-seasonal-countdown
       >
         <HeaderSummarySkeleton rows={3} />
         <HeaderSummarySkeleton rows={2} />
@@ -134,6 +135,7 @@ export function HeaderTrafficSummary({
   return (
     <div
       className={cn("flex items-start gap-4 text-[11px] leading-4", className)}
+      data-seasonal-countdown
     >
       {totals && ratio ? (
         <dl className="flex w-[7.375rem] flex-col gap-0.5">
