@@ -1379,6 +1379,7 @@ MemberMedalHolding:
   properties:
     id: { $ref: "#/UnsignedIntegerText" }
     state: { type: string, enum: [owned, wearing, commemorative] }
+    sicbo_slot: { type: string, description: 骰宝头衔勋章的专属佩戴位，daily 为日榜，monthly 为月榜。 }
     priority: { type: integer, format: int64 }
     expires_at: { type: string, format: date-time, nullable: true }
     acquired_at: { type: string, format: date-time }

@@ -25,7 +25,7 @@ const siteInfo = {
   show_latest_announcement: false,
 }
 
-const session = {
+export const session = {
   user: {
     id: "0198f20a-6da8-7e51-9c64-111111111111",
     numeric_id: 12_328,

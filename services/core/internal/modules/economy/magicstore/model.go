@@ -13,28 +13,36 @@ import (
 )
 
 var (
-	ErrInput               = errors.New("magic store input is invalid")
-	ErrShopDisabled        = errors.New("magic shop item is disabled")
-	ErrShopPriceChanged    = errors.New("magic shop price changed")
-	ErrGameDisabled        = errors.New("magic game is disabled")
-	ErrInsufficientMagic   = errors.New("magic balance is insufficient")
-	ErrIdempotencyConflict = errors.New("magic store request key was reused")
-	ErrSettingsConflict    = errors.New("magic store settings version changed")
-	ErrMonthlyLimit        = errors.New("monthly purchase limit reached")
-	ErrHoldingLimit        = errors.New("item holding limit reached")
-	ErrInviteIneligible    = errors.New("member cannot use purchased invitations")
-	ErrVIPPermanent        = errors.New("member already has permanent VIP")
-	ErrAccountUnavailable  = errors.New("member account is not active")
-	ErrNameStyleTier       = errors.New("name style is not allowed by the purchased tier")
-	ErrNameStyleMissing    = errors.New("member has no active name style")
-	ErrDailyLimit          = errors.New("daily game limit reached")
-	ErrLotteryClosed       = errors.New("lottery round is closed for sales")
-	ErrLotteryTicketLimit  = errors.New("lottery ticket limit reached")
-	ErrChallengeNotFound   = errors.New("pvp challenge was not found")
-	ErrChallengeClosed     = errors.New("pvp challenge is no longer open")
-	ErrChallengeOwn        = errors.New("cannot accept your own pvp challenge")
-	ErrChallengeOpenLimit  = errors.New("too many open pvp challenges")
-	ErrChallengeForbidden  = errors.New("only the creator can cancel a pvp challenge")
+	ErrInput                  = errors.New("magic store input is invalid")
+	ErrShopDisabled           = errors.New("magic shop item is disabled")
+	ErrShopPriceChanged       = errors.New("magic shop price changed")
+	ErrGameDisabled           = errors.New("magic game is disabled")
+	ErrInsufficientMagic      = errors.New("magic balance is insufficient")
+	ErrIdempotencyConflict    = errors.New("magic store request key was reused")
+	ErrSettingsConflict       = errors.New("magic store settings version changed")
+	ErrMonthlyLimit           = errors.New("monthly purchase limit reached")
+	ErrHoldingLimit           = errors.New("item holding limit reached")
+	ErrInviteIneligible       = errors.New("member cannot use purchased invitations")
+	ErrVIPPermanent           = errors.New("member already has permanent VIP")
+	ErrAccountUnavailable     = errors.New("member account is not active")
+	ErrNameStyleTier          = errors.New("name style is not allowed by the purchased tier")
+	ErrNameStyleMissing       = errors.New("member has no active name style")
+	ErrDailyLimit             = errors.New("daily game limit reached")
+	ErrLotteryClosed          = errors.New("lottery round is closed for sales")
+	ErrLotteryTicketLimit     = errors.New("lottery ticket limit reached")
+	ErrChallengeNotFound      = errors.New("pvp challenge was not found")
+	ErrChallengeClosed        = errors.New("pvp challenge is no longer open")
+	ErrChallengeOwn           = errors.New("cannot accept your own pvp challenge")
+	ErrChallengeOpenLimit     = errors.New("too many open pvp challenges")
+	ErrChallengeForbidden     = errors.New("only the creator can cancel a pvp challenge")
+	ErrSicboClosed            = errors.New("sicbo round is closed for betting")
+	ErrSicboBetLimit          = errors.New("one bet per sicbo round")
+	ErrSicboDailyBetLimit     = errors.New("sicbo daily bet limit reached")
+	ErrSicboRebateUnavailable = errors.New("no sicbo loss rebate is available today")
+	ErrSicboRebateGroupOnly   = errors.New("sicbo loss rebate is limited to workgroup members")
+	ErrMagicTaskNotFound      = errors.New("magic task does not exist")
+	ErrMagicTaskIncomplete    = errors.New("magic task is not completed yet")
+	ErrMagicTaskNotAccepted   = errors.New("magic task has not been accepted")
 )
 
 type ItemKey string
@@ -264,6 +272,119 @@ type CreateChallengeCommand struct {
 	Now       time.Time
 }
 
+// SicboRound is one betting round of the three-dice game. The seed is hidden
+// while the round is open and revealed after the draw for verification.
+type SicboRound struct {
+	ID          uuid.UUID
+	RoundNumber int64
+	Status      string
+	OpensAt     time.Time
+	LockAt      time.Time
+	DrawAt      time.Time
+	SeedSHA256  [32]byte
+	Seed        []byte
+	Odds        SicboOdds
+	Dice        *SicboDice
+	Analysis    *SicboAnalysis
+	TotalStake  int64
+	TotalPayout int64
+	BetCount    int
+	DrawnAt     *time.Time
+	MyBet       *SicboBet
+	Bets        []SicboBet
+}
+
+// SicboBet is one member's wager in a round.
+type SicboBet struct {
+	ID           uuid.UUID
+	RoundID      uuid.UUID
+	RoundNumber  int64
+	UserID       uuid.UUID
+	Username     string
+	BetType      SicboBetType
+	BetNumber    string
+	Amount       int64
+	OddsBPS      int64
+	Payout       *int64
+	IsWin        *bool
+	PlacedAt     time.Time
+	BalanceAfter int64
+}
+
+// SicboCommand places one bet for a member in the current open round.
+type SicboCommand struct {
+	RequestID uuid.UUID
+	RoundID   uuid.UUID
+	UserID    uuid.UUID
+	BetType   SicboBetType
+	BetNumber string
+	Amount    int64
+	Now       time.Time
+}
+
+// SicboReceipt confirms a placed bet.
+type SicboReceipt struct {
+	Bet          SicboBet
+	BalanceAfter int64
+	Replayed     bool
+}
+
+// SicboRebateStatus describes the daily "comeback" rebate: a share of
+// yesterday's net loss can be claimed once today by eligible members.
+type SicboRebateStatus struct {
+	Date          string
+	Eligible      bool
+	Loss          int64
+	RateBPS       int64
+	Amount        int64
+	Claimed       bool
+	ClaimedAmount int64
+}
+
+// SicboRebateReceipt confirms a claimed daily rebate.
+type SicboRebateReceipt struct {
+	Date         string
+	Amount       int64
+	BalanceAfter int64
+	Replayed     bool
+}
+
+// Magic task states reported to the member: available = not accepted yet,
+// in_progress = accepted and still counting, claimable = target reached and
+// reward not yet claimed, completed = reward credited.
+const (
+	MagicTaskAvailable  = "available"
+	MagicTaskInProgress = "in_progress"
+	MagicTaskClaimable  = "claimable"
+	MagicTaskCompleted  = "completed"
+)
+
+// MagicTaskProgress is one growth task rendered on the 任务 tab, combining the
+// staff-configured definition with this member's live progress.
+type MagicTaskProgress struct {
+	Code        string
+	Icon        string
+	Title       string
+	Description string
+	Metric      string
+	Target      int64
+	Progress    int64
+	Reward      int64
+	State       string
+	Cycle       string
+}
+
+// MagicTaskReceipt confirms accepting or claiming a growth task.
+type MagicTaskReceipt struct {
+	Code         string
+	State        string
+	Progress     int64
+	Target       int64
+	Reward       int64
+	BalanceAfter int64
+	Replayed     bool
+}
+
 type GamesOverview struct {
 	Settings           Settings
 	SettingsVersion    int64
@@ -279,6 +400,29 @@ type GamesOverview struct {
 	OpenChallenges     []PvPChallenge
 	MyChallenges       []PvPChallenge
 	RecentSettled      []PvPChallenge
+	SicboCurrentRound  *SicboRound
+	SicboRecentRounds  []SicboRound
+	SicboRecentBets    []SicboBet
+	SicboRebate        SicboRebateStatus
+	MagicTasks         []MagicTaskProgress
+	SicboStats         SicboStats
+	SicboTodayBets     int64
+	SicboHonor         SicboHonor
+	SicboLeaderboards  SicboLeaderboards
+	SicboRanks         SicboRanks
+	PlayerMedals       []PlayerMedalEntry
+}
+
+// PlayerMedal 是玩家佩戴/工作组勋章的展示信息（用于骰宝榜单头像）。
+type PlayerMedal struct {
+	Name      string
+	ImagePath string
+}
+
+// PlayerMedalEntry 把一个用户名与其勋章列表对应起来。
+type PlayerMedalEntry struct {
+	Username string
+	Medals   []PlayerMedal
 }
 
 type SettingsRevision struct {

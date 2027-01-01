@@ -20,6 +20,7 @@ import {
   SendIcon,
   ShieldXIcon,
   Trash2Icon,
+  TrophyIcon,
   UsersRoundIcon,
 } from "lucide-react"
 
@@ -697,6 +698,18 @@ function notificationPresentation(
         title: "收到成员赠送",
         sender: notification.member_gift_sender_display_name ?? "站点成员",
       }
+    case "sicbo_title":
+      return {
+        category: "骰宝",
+        icon: TrophyIcon,
+        tone:
+          notification.sicbo_title_kind === "daily_charity" ||
+          notification.sicbo_title_kind === "monthly_charity"
+            ? "warning"
+            : "success",
+        title: notificationListTitle(notification),
+        sender: "系统",
+      }
     case "workgroup_contribution":
       return {
         category: "工作组",
@@ -954,6 +967,8 @@ function NotificationDetailBody({
       return <ContentTipNotificationDetail notification={notification} />
     case "member_gift":
       return <MemberGiftNotificationDetail notification={notification} />
+    case "sicbo_title":
+      return <SicboTitleNotificationDetail notification={notification} />
     case "workgroup_contribution":
       return (
         <WorkgroupContributionNotificationDetail notification={notification} />
@@ -1247,6 +1262,78 @@ function MemberGiftNotificationDetail({
   )
 }
 
+function sicboTitleKindLabel(kind: MyNotification["sicbo_title_kind"]) {
+  switch (kind) {
+    case "daily_god":
+      return "每日财神"
+    case "daily_charity":
+      return "每日散财童子"
+    case "monthly_god":
+      return "每月财神爷"
+    case "monthly_charity":
+      return "每月散财星君"
+    default:
+      return "骰宝称号"
+  }
+}
+
+function formatMagicBonusBps(bps: number) {
+  const percent = bps / 100
+  return `+${Number.isInteger(percent) ? percent.toString() : percent.toFixed(2)}%`
+}
+
+function SicboTitleNotificationDetail({
+  notification,
+}: {
+  notification: MyNotification
+}) {
+  const titleKind = notification.sicbo_title_kind
+  const titleLabel = sicboTitleKindLabel(titleKind)
+  const medalName = notification.sicbo_title_medal_name ?? "骰宝称号勋章"
+  const period = notification.sicbo_title_period ?? "—"
+  const netPnL = notification.sicbo_title_net_pnl ?? 0
+  const bonusBPS = Number(notification.sicbo_title_magic_bonus_bps ?? 0)
+  const expiresAt = notification.sicbo_title_expires_at
+  const periodLabel =
+    titleKind === "daily_god" || titleKind === "daily_charity" ? "当日" : "当月"
+
+  return (
+    <>
+      <DetailText>
+        {`您获得了骰宝${periodLabel}（${period}）的「${titleLabel}」称号。系统已发放限时勋章「${medalName}」。日榜和月榜各可自动佩戴一枚，佩戴期间享受加成。`}
+      </DetailText>
+      <DetailFacts>
+        <DetailFact label="称号">{titleLabel}</DetailFact>
+        <DetailFact label="结算周期">{period}</DetailFact>
+        <DetailFact label="本期净盈亏" emphasis>
+          {netPnL > 0 ? `+${formatInteger(netPnL)}` : formatInteger(netPnL)}
+        </DetailFact>
+        <DetailFact label="魔力加成" emphasis>
+          {formatMagicBonusBps(bonusBPS)}
+        </DetailFact>
+        <DetailFact label="勋章">{medalName}</DetailFact>
+        <DetailFact label="有效期至">
+          {expiresAt ? formatDateTime(expiresAt) : "—"}
+        </DetailFact>
+      </DetailFacts>
+      <DetailActions>
+        <Link
+          to="/medals"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          查看我的勋章
+        </Link>
+        <Link
+          to="/games?tab=sicbo"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          前往骰宝
+        </Link>
+      </DetailActions>
+    </>
+  )
+}
+
 function WorkgroupContributionNotificationDetail({
   notification,
 }: {
@@ -1478,6 +1565,10 @@ function notificationListTitle(notification: MyNotification) {
       notification.member_gift_sender_username ??
       "站点成员"
     return `收到 ${sender} 赠送的 ${formatInteger(notification.member_gift_net_amount ?? "")} 魔力值`
+  }
+  if (notification.kind === "sicbo_title") {
+    const medalName = notification.sicbo_title_medal_name ?? "骰宝称号勋章"
+    return `获得限时勋章「${medalName}」`
   }
   if (notification.kind === "workgroup_contribution") {
     if (notification.workgroup_disciplinary_action === "membership_ended") {

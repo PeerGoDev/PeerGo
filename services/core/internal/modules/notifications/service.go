@@ -216,6 +216,29 @@ func validNotification(notification Notification) bool {
 			utf8.ValidString(payload.TorrentTitle) && strings.TrimSpace(payload.TorrentTitle) != ""
 	case KindReseedBountyAccepted, KindZeroSeedRescueSettled, KindZeroSeedRescueCancelled:
 		return validReseedTaskNotification(notification.Kind, notification.ReseedTask)
+	case KindSicboTitle:
+		return validSicboTitleNotification(notification.SicboTitle) &&
+			notification.SicboTitle.ExpiresAt.After(notification.CreatedAt)
+	default:
+		return false
+	}
+}
+
+func validSicboTitleNotification(notification *SicboTitleNotification) bool {
+	if notification == nil || notification.MedalID < 1 || notification.ExpiresAt.IsZero() ||
+		notification.MagicBonusBPS < 0 || notification.MagicBonusBPS > 100_000 ||
+		!utf8.ValidString(notification.MedalName) || notification.MedalName == "" ||
+		notification.MedalName != strings.TrimSpace(notification.MedalName) ||
+		utf8.RuneCountInString(notification.MedalName) > 120 {
+		return false
+	}
+	switch notification.TitleKind {
+	case "daily_god", "daily_charity":
+		_, err := time.Parse(time.DateOnly, notification.Period)
+		return err == nil
+	case "monthly_god", "monthly_charity":
+		_, err := time.Parse("2006-01", notification.Period)
+		return err == nil
 	default:
 		return false
 	}
@@ -250,6 +273,7 @@ func notificationPayloadCount(notification Notification) int {
 		notification.ContentTip != nil,
 		notification.TorrentReseed != nil,
 		notification.ReseedTask != nil,
+		notification.SicboTitle != nil,
 	} {
 		if present {
 			count++

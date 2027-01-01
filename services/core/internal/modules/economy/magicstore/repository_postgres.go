@@ -30,8 +30,10 @@ type querier interface {
 }
 
 type PostgresRepository struct {
-	pool    *pgxpool.Pool
-	economy *economy.PostgresRepository
+	pool        *pgxpool.Pool
+	economy     *economy.PostgresRepository
+	sicboBoards sicboBoardCache
+	sicboHonor  sicboHonorCache
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool) (*PostgresRepository, error) {

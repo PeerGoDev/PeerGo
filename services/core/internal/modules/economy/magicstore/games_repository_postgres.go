@@ -1044,6 +1044,62 @@ WHERE challenge.status = 'settled'
 ORDER BY challenge.closed_at DESC LIMIT 10`); err != nil {
 		return GamesOverview{}, err
 	}
+	if !settings.GamesEnabled || !settings.Sicbo.Enabled {
+		return result, tx.Commit(ctx)
+	}
+	result.SicboCurrentRound, result.SicboRecentRounds, result.SicboRecentBets, err = readSicboOverview(ctx, tx, userID, settings, now)
+	if err != nil {
+		return GamesOverview{}, err
+	}
+	if result.SicboRebate, err = readSicboRebateStatus(ctx, tx, userID, now, settings); err != nil {
+		return GamesOverview{}, err
+	}
+	if result.MagicTasks, err = readMagicTasks(ctx, tx, userID, settings, now, settings.location()); err != nil {
+		return GamesOverview{}, err
+	}
+	if result.SicboStats, err = readSicboStats(ctx, tx, userID, now, settings.location()); err != nil {
+		return GamesOverview{}, err
+	}
+	if result.SicboTodayBets, err = readSicboTodayBets(ctx, tx, userID, now, settings.location()); err != nil {
+		return GamesOverview{}, err
+	}
+	result.SicboLeaderboards, result.SicboRanks, err = repository.sicboBoards.read(ctx, tx, settings, now, result.SicboRecentRounds)
+	if err != nil {
+		return GamesOverview{}, err
+	}
+	// 榜单/战绩卡玩家勋章：收集最近下注者 + 榜单玩家 + 上月冠军 + 用户排名玩家 + 当前用户名，批量查佩戴勋章图片
+	medalNames := make([]string, 0, len(result.SicboRecentBets)+1)
+	for _, bet := range result.SicboRecentBets {
+		medalNames = append(medalNames, bet.Username)
+	}
+	for _, board := range [][]SicboLeaderboardEntry{
+		result.SicboLeaderboards.MonthGod, result.SicboLeaderboards.TodayGod,
+		result.SicboLeaderboards.MonthCharity, result.SicboLeaderboards.TodayCharity,
+		result.SicboLeaderboards.PrevMonthGod, result.SicboLeaderboards.PrevMonthCharity,
+	} {
+		for _, entry := range board {
+			medalNames = append(medalNames, entry.Username)
+		}
+	}
+	for _, period := range []SicboRankPeriod{result.SicboRanks.Day, result.SicboRanks.Week, result.SicboRanks.Month} {
+		for _, board := range [][]SicboRankEntry{period.Winners, period.Losers} {
+			for _, entry := range board {
+				medalNames = append(medalNames, entry.Username)
+			}
+		}
+	}
+	var myUsername string
+	if err = tx.QueryRow(ctx, `SELECT username FROM identity.users WHERE id = $1`, userID).Scan(&myUsername); err == nil {
+		medalNames = append(medalNames, myUsername)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return GamesOverview{}, fmt.Errorf("read username for medals: %w", err)
+	}
+	if result.SicboHonor, err = repository.sicboHonor.read(ctx, tx, myUsername, now, settings.location(), settings.Timezone, computeSicboHonorSnapshot); err != nil {
+		return GamesOverview{}, err
+	}
+	if result.PlayerMedals, err = readPlayerMedals(ctx, tx, medalNames, now); err != nil {
+		return GamesOverview{}, err
+	}
 	return result, tx.Commit(ctx)
 }
 
@@ -1111,6 +1167,23 @@ func (repository *PostgresRepository) UpdateSettings(ctx context.Context, comman
 	}
 	if current.Scratch.TicketMode && !command.Settings.Scratch.TicketMode {
 		return AdminOverview{}, ErrInput
+	}
+	if current.Sicbo.TitleMedals != command.Settings.Sicbo.TitleMedals {
+		ids := make([]int64, 0, 4)
+		for _, id := range command.Settings.Sicbo.TitleMedals.bindings() {
+			if id != 0 {
+				ids = append(ids, id)
+			}
+		}
+		var valid int
+		if err := tx.QueryRow(ctx, `
+SELECT count(*) FROM economy.medal_definitions
+WHERE id = ANY($1::bigint[]) AND acquisition_method = 'grant' AND NOT is_workgroup`, ids).Scan(&valid); err != nil {
+			return AdminOverview{}, fmt.Errorf("validate sicbo title medals: %w", err)
+		}
+		if valid != len(ids) {
+			return AdminOverview{}, ErrInput
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE economy.magic_store_settings

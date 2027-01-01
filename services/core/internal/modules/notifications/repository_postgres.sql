@@ -72,6 +72,11 @@ WITH inbox AS (
     FROM community.zero_seed_rescue_notifications AS notification
     WHERE notification.recipient_user_id = sqlc.arg(recipient_user_id)::uuid
       AND notification.archived_at IS NULL
+    UNION ALL
+    SELECT notification.read_at
+    FROM community.sicbo_title_notifications AS notification
+    WHERE notification.recipient_user_id = sqlc.arg(recipient_user_id)::uuid
+      AND notification.archived_at IS NULL
 )
 SELECT
     count(*)::bigint AS total_count,
@@ -198,6 +203,17 @@ WITH inbox AS (
     FROM community.zero_seed_rescue_notifications AS notification
     WHERE notification.recipient_user_id = sqlc.arg(recipient_user_id)::uuid
       AND notification.archived_at IS NULL
+
+    UNION ALL
+
+    SELECT
+        notification.id,
+        'sicbo_title'::text AS kind,
+        notification.created_at,
+        notification.read_at
+    FROM community.sicbo_title_notifications AS notification
+    WHERE notification.recipient_user_id = sqlc.arg(recipient_user_id)::uuid
+      AND notification.archived_at IS NULL
 )
 SELECT
     inbox.id,
@@ -273,6 +289,13 @@ SELECT
     task_torrent.title AS reseed_task_torrent_title,
     coalesce(bounty_task.amount, rescue_task.reward, 0)::bigint AS reseed_task_magic_amount,
     (rescue_task.cancelled_at IS NOT NULL)::boolean AS reseed_task_cancelled,
+    sicbo_title.title_kind AS sicbo_title_kind,
+    sicbo_title.period AS sicbo_title_period,
+    sicbo_title.medal_id AS sicbo_title_medal_id,
+    sicbo_title_medal.name AS sicbo_title_medal_name,
+    sicbo_title.net_pnl AS sicbo_title_net_pnl,
+    sicbo_title.magic_bonus_bps AS sicbo_title_magic_bonus_bps,
+    sicbo_title.expires_at AS sicbo_title_expires_at,
     inbox.created_at,
     inbox.read_at
 FROM inbox
@@ -382,6 +405,11 @@ LEFT JOIN economy.zero_seed_rescues AS rescue_task
   ON rescue_task.id = rescue_notification.rescue_id
 LEFT JOIN torrents.torrents AS task_torrent
   ON task_torrent.id = coalesce(bounty_task.torrent_id, rescue_task.torrent_id)
+LEFT JOIN community.sicbo_title_notifications AS sicbo_title
+  ON inbox.kind = 'sicbo_title'
+ AND sicbo_title.id = inbox.id
+LEFT JOIN economy.medal_definitions AS sicbo_title_medal
+  ON sicbo_title_medal.id = sicbo_title.medal_id
 WHERE NOT sqlc.arg(unread_only)::boolean OR inbox.read_at IS NULL
 ORDER BY inbox.created_at DESC, inbox.id DESC
 LIMIT sqlc.arg(result_limit)::integer
@@ -563,6 +591,22 @@ updated_zero_seed_rescue AS (
     WHERE notification.id = target.id
     RETURNING notification.id, notification.read_at,
         (target.read_at IS NOT NULL)::boolean AS already_read
+),
+sicbo_title_target AS (
+    SELECT id, read_at
+    FROM community.sicbo_title_notifications
+    WHERE id = sqlc.arg(notification_id)::uuid
+      AND recipient_user_id = sqlc.arg(recipient_user_id)::uuid
+      AND archived_at IS NULL
+    FOR UPDATE
+),
+updated_sicbo_title AS (
+    UPDATE community.sicbo_title_notifications AS notification
+    SET read_at = COALESCE(target.read_at, greatest(notification.created_at, sqlc.arg(read_at)::timestamptz))
+    FROM sicbo_title_target AS target
+    WHERE notification.id = target.id
+    RETURNING notification.id, notification.read_at,
+        (target.read_at IS NOT NULL)::boolean AS already_read
 )
 SELECT id, read_at, already_read FROM updated_review
 UNION ALL
@@ -585,6 +629,8 @@ UNION ALL
 SELECT id, read_at, already_read FROM updated_reseed_bounty
 UNION ALL
 SELECT id, read_at, already_read FROM updated_zero_seed_rescue
+UNION ALL
+SELECT id, read_at, already_read FROM updated_sicbo_title
 LIMIT 1;
 
 -- name: MarkAllNotificationsRead :one
@@ -686,6 +732,15 @@ updated_zero_seed_rescues AS (
       AND archived_at IS NULL
       AND created_at <= sqlc.arg(read_at)::timestamptz
     RETURNING 1
+),
+updated_sicbo_titles AS (
+    UPDATE community.sicbo_title_notifications
+    SET read_at = sqlc.arg(read_at)::timestamptz
+    WHERE recipient_user_id = sqlc.arg(recipient_user_id)::uuid
+      AND read_at IS NULL
+      AND archived_at IS NULL
+      AND created_at <= sqlc.arg(read_at)::timestamptz
+    RETURNING 1
 )
 SELECT (
     (SELECT count(*) FROM updated_reviews)
@@ -699,6 +754,7 @@ SELECT (
     + (SELECT count(*) FROM updated_reseeds)
     + (SELECT count(*) FROM updated_reseed_bounties)
     + (SELECT count(*) FROM updated_zero_seed_rescues)
+    + (SELECT count(*) FROM updated_sicbo_titles)
 )::bigint AS updated_count;
 
 -- name: ArchiveAllNotifications :one
@@ -789,6 +845,14 @@ archived_zero_seed_rescues AS (
       AND archived_at IS NULL
       AND created_at <= sqlc.arg(archived_at)::timestamptz
     RETURNING 1
+),
+archived_sicbo_titles AS (
+    UPDATE community.sicbo_title_notifications
+    SET archived_at = sqlc.arg(archived_at)::timestamptz
+    WHERE recipient_user_id = sqlc.arg(recipient_user_id)::uuid
+      AND archived_at IS NULL
+      AND created_at <= sqlc.arg(archived_at)::timestamptz
+    RETURNING 1
 )
 SELECT (
     (SELECT count(*) FROM archived_reviews)
@@ -802,6 +866,7 @@ SELECT (
     + (SELECT count(*) FROM archived_reseeds)
     + (SELECT count(*) FROM archived_reseed_bounties)
     + (SELECT count(*) FROM archived_zero_seed_rescues)
+    + (SELECT count(*) FROM archived_sicbo_titles)
 )::bigint AS updated_count;
 
 -- name: InsertSupportFeedback :one

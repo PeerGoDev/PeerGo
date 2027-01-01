@@ -3258,7 +3258,7 @@ paths:
   /api/v1/me/magic-games:
     get:
       operationId: getMyMagicGames
-      summary: 查看刮刮乐、每日彩票和擂台
+      summary: 查看刮刮乐、每日彩票、擂台、骰宝和成长任务
       tags:
         - economy
       x-audience:
@@ -3483,6 +3483,155 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PvPChallenge'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/magic-games/sicbo/bets:
+    post:
+      operationId: placeSicboBet
+      summary: 在骰宝当前期次下注
+      tags:
+        - economy
+      x-audience:
+        - member
+      x-owner: core-economy
+      x-permission: economy.magicgame.play.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceSicboBetRequest'
+      responses:
+        '201':
+          description: 注额已扣入游戏庄家，重放返回同一注。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SicboBetReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/magic-games/sicbo/rebate:
+    post:
+      operationId: claimSicboRebate
+      summary: 按当前返利比例领取骰宝昨日净亏损返还
+      tags:
+        - economy
+      x-audience:
+        - member
+      x-owner: core-economy
+      x-permission: economy.magicgame.play.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: 返还魔力已入账；同一天重复领取返回已领取的同一笔。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SicboRebateReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/magic-games/tasks/{task_code}/accept:
+    post:
+      operationId: acceptMagicTask
+      summary: 接取一个成长任务（接取后开始统计进度）
+      tags:
+        - economy
+      x-audience:
+        - member
+      x-owner: core-economy
+      x-permission: economy.magicgame.play.self
+      x-credential-audience: web-session
+      parameters:
+        - name: task_code
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 32
+            pattern: ^[a-z0-9-]+$
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      responses:
+        '200':
+          description: 已接取；重复接取返回当前状态。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MagicTaskReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/magic-games/tasks/{task_code}/claim:
+    post:
+      operationId: claimMagicTask
+      summary: 领取已完成成长任务的奖励魔力
+      tags:
+        - economy
+      x-audience:
+        - member
+      x-owner: core-economy
+      x-permission: economy.magicgame.play.self
+      x-credential-audience: web-session
+      parameters:
+        - name: task_code
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 32
+            pattern: ^[a-z0-9-]+$
+        - $ref: '#/components/parameters/WebCSRFHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: 奖励已入账；重复领取返回已领取的同一笔。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MagicTaskReceipt'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
         '401':
           $ref: '#/components/responses/ProblemResponse'
         '403':
@@ -17894,6 +18043,7 @@ components:
         - reseed_bounty_accepted
         - zero_seed_rescue_settled
         - zero_seed_rescue_cancelled
+        - sicbo_title
     MyNotification:
       type: object
       additionalProperties: false
@@ -18076,6 +18226,35 @@ components:
           type: string
           minLength: 1
           maxLength: 240
+        sicbo_title_kind:
+          type: string
+          enum:
+            - daily_god
+            - daily_charity
+            - monthly_god
+            - monthly_charity
+        sicbo_title_period:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$
+        sicbo_title_medal_id:
+          type: integer
+          format: int64
+          minimum: 1
+        sicbo_title_medal_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sicbo_title_net_pnl:
+          type: integer
+          format: int64
+        sicbo_title_magic_bonus_bps:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000
+        sicbo_title_expires_at:
+          type: string
+          format: date-time
         created_at:
           type: string
           format: date-time
@@ -24674,6 +24853,9 @@ components:
             - owned
             - wearing
             - commemorative
+        sicbo_slot:
+          type: string
+          description: 骰宝头衔勋章的专属佩戴位，daily 为日榜，monthly 为月榜。
         priority:
           type: integer
           format: int64
@@ -25249,6 +25431,182 @@ components:
           format: int64
           minimum: 1
           maximum: 10000
+    SicboOddsSettings:
+      type: object
+      additionalProperties: false
+      required:
+        - big_small_bps
+        - triple_any_bps
+        - straight_any_bps
+        - number_triple_bps
+        - number_straight_bps
+        - number_other_bps
+      properties:
+        big_small_bps:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 100000
+        triple_any_bps:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 100000
+        straight_any_bps:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 100000
+        number_triple_bps:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 100000
+        number_straight_bps:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 100000
+        number_other_bps:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 100000
+    SicboTitleMedals:
+      type: object
+      additionalProperties: false
+      description: 骰宝日榜和月榜的授予类勋章 ID，0 表示不发放。
+      required:
+        - daily_god
+        - daily_charity
+        - monthly_god
+        - monthly_charity
+      properties:
+        daily_god:
+          type: integer
+          format: int64
+          minimum: 0
+        daily_charity:
+          type: integer
+          format: int64
+          minimum: 0
+        monthly_god:
+          type: integer
+          format: int64
+          minimum: 0
+        monthly_charity:
+          type: integer
+          format: int64
+          minimum: 0
+    SicboGameSettings:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - round_seconds
+        - lock_seconds
+        - minimum_bet
+        - maximum_bet
+        - daily_bet_limit
+        - odds
+        - rebate_bps
+        - rebate_workgroup_only
+        - title_medals
+      properties:
+        enabled:
+          type: boolean
+        round_seconds:
+          type: integer
+          minimum: 20
+          maximum: 300
+        lock_seconds:
+          type: integer
+          minimum: 0
+          maximum: 295
+        minimum_bet:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000
+        maximum_bet:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000
+        daily_bet_limit:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: 每名会员每日下注次数上限（站点时区自然日）。
+        odds:
+          $ref: '#/components/schemas/SicboOddsSettings'
+        rebate_bps:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 10000
+          description: 昨日净亏损的返利比例，以基点计，0 表示关闭。
+        rebate_workgroup_only:
+          type: boolean
+          description: 是否仅在任工作组成员可领取返利。
+        title_medals:
+          $ref: '#/components/schemas/SicboTitleMedals'
+    MagicTaskMetric:
+      type: string
+      enum:
+        - sicbo_bets
+        - sicbo_stake
+        - sicbo_wins
+      description: 任务进度统计口径：sicbo_bets 累计下注次数，sicbo_stake 累计下注魔力，sicbo_wins 连续中奖次数（当前连胜，按开奖顺序统计，中断即重新计数归零，须连续中奖达标方可领取）。
+    MagicTaskCycle:
+      type: string
+      enum:
+        - once
+        - monthly
+      description: once 为一次性任务，monthly 为每月任务（每月 1 日按站点时区重置）。
+    MagicTaskSettings:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - icon
+        - title
+        - description
+        - metric
+        - target
+        - reward
+        - cycle
+      properties:
+        code:
+          type: string
+          minLength: 2
+          maxLength: 32
+          pattern: ^[a-z0-9-]+$
+          description: 任务唯一标识。
+        icon:
+          type: string
+          minLength: 1
+          maxLength: 4
+          description: 任务图标文字（1-2 个字或一个表情）。
+        title:
+          type: string
+          minLength: 1
+          maxLength: 20
+        description:
+          type: string
+          minLength: 1
+          maxLength: 60
+        metric:
+          $ref: '#/components/schemas/MagicTaskMetric'
+        target:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100000000
+        reward:
+          $ref: '#/components/schemas/MagicPrice'
+        cycle:
+          $ref: '#/components/schemas/MagicTaskCycle'
     MagicStoreSettings:
       type: object
       additionalProperties: false
@@ -25264,6 +25622,7 @@ components:
         - scratch
         - lottery
         - pvp
+        - sicbo
       properties:
         timezone:
           type: string
@@ -25433,6 +25792,14 @@ components:
               type: integer
               minimum: 1
               maximum: 168
+        sicbo:
+          $ref: '#/components/schemas/SicboGameSettings'
+        tasks:
+          type: array
+          description: 成长任务定义，支持一次性和每月任务。空数组关闭成长任务。
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MagicTaskSettings'
     MagicShopVIPStatus:
       type: object
       additionalProperties: false
@@ -25990,6 +26357,463 @@ components:
           nullable: true
         viewer_is_creator:
           type: boolean
+    SicboBetType:
+      type: string
+      enum:
+        - big
+        - small
+        - triple
+        - straight
+        - number
+    SicboBet:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - round_id
+        - round_number
+        - user_id
+        - username
+        - bet_type
+        - amount
+        - odds_bps
+        - placed_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        round_id:
+          type: string
+          format: uuid
+        round_number:
+          type: integer
+          format: int64
+          minimum: 1
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        bet_type:
+          $ref: '#/components/schemas/SicboBetType'
+        bet_number:
+          type: string
+          pattern: ^[1-6]{3}$
+        amount:
+          $ref: '#/components/schemas/SignedIntegerText'
+        odds_bps:
+          type: integer
+          format: int64
+          minimum: 1
+        payout:
+          $ref: '#/components/schemas/SignedIntegerText'
+        is_win:
+          type: boolean
+        placed_at:
+          type: string
+          format: date-time
+    SicboRound:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - round_number
+        - status
+        - seed_sha256
+        - odds
+        - opens_at
+        - lock_at
+        - draw_at
+        - total_stake
+        - total_payout
+        - bet_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        round_number:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+            - open
+            - drawn
+        seed_sha256:
+          type: string
+          description: 开局公布的 seed SHA-256 十六进制摘要。
+        seed:
+          type: string
+          description: 开奖后公布的 seed 十六进制串，用于复现骰子。
+        odds:
+          $ref: '#/components/schemas/SicboOddsSettings'
+        opens_at:
+          type: string
+          format: date-time
+        lock_at:
+          type: string
+          format: date-time
+          description: 开局时确定的封盘时间。
+        draw_at:
+          type: string
+          format: date-time
+        dice:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            type: integer
+            minimum: 1
+            maximum: 6
+        big_small:
+          type: string
+          enum:
+            - big
+            - small
+            - triple
+        is_straight:
+          type: boolean
+        total_stake:
+          $ref: '#/components/schemas/SignedIntegerText'
+        total_payout:
+          $ref: '#/components/schemas/SignedIntegerText'
+        bet_count:
+          type: integer
+          minimum: 0
+        drawn_at:
+          type: string
+          format: date-time
+        bets:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/SicboBet'
+        my_bet:
+          $ref: '#/components/schemas/SicboBet'
+    SicboRebate:
+      type: object
+      additionalProperties: false
+      required:
+        - date
+        - eligible
+        - loss
+        - rate_bps
+        - amount
+        - claimed
+      properties:
+        date:
+          type: string
+          description: 损失归属日期（昨天，YYYY-MM-DD）。
+        eligible:
+          type: boolean
+          description: 当前用户是否符合后台设置的返利资格。
+        loss:
+          $ref: '#/components/schemas/SignedIntegerText'
+        rate_bps:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 10000
+        amount:
+          $ref: '#/components/schemas/SignedIntegerText'
+        claimed:
+          type: boolean
+        claimed_amount:
+          $ref: '#/components/schemas/SignedIntegerText'
+    MagicTaskState:
+      type: string
+      enum:
+        - available
+        - in_progress
+        - claimable
+        - completed
+    MagicTask:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - icon
+        - title
+        - description
+        - metric
+        - target
+        - progress
+        - reward
+        - state
+        - cycle
+      properties:
+        code:
+          type: string
+        icon:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        metric:
+          $ref: '#/components/schemas/MagicTaskMetric'
+        target:
+          type: integer
+          format: int64
+          minimum: 1
+        progress:
+          type: integer
+          format: int64
+          minimum: 0
+        reward:
+          type: integer
+          format: int64
+          minimum: 1
+        state:
+          $ref: '#/components/schemas/MagicTaskState'
+        cycle:
+          $ref: '#/components/schemas/MagicTaskCycle'
+    SicboStatBucket:
+      type: object
+      additionalProperties: false
+      required:
+        - bets
+        - wins
+        - losses
+        - net_pnl
+      properties:
+        bets:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 已开奖注数。
+        wins:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 中奖注数。
+        losses:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 未中奖注数。
+        net_pnl:
+          $ref: '#/components/schemas/SignedIntegerText'
+          description: 净盈亏（返还减押注）。
+    SicboStats:
+      type: object
+      additionalProperties: false
+      required:
+        - today
+        - month
+        - total
+      properties:
+        today:
+          $ref: '#/components/schemas/SicboStatBucket'
+          description: 今日战绩（站点时区自然日）。
+        month:
+          $ref: '#/components/schemas/SicboStatBucket'
+          description: 本月战绩（站点时区自然月）。
+        total:
+          $ref: '#/components/schemas/SicboStatBucket'
+          description: 累计战绩。
+    SicboHonor:
+      type: object
+      additionalProperties: false
+      required:
+        - god_month
+        - king_month
+        - big_charity_month
+        - charity_month
+      properties:
+        god_month:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 财神爷（历史累计当过「财神」月榜榜首的月数；与盈亏榜月榜称号同源，永不清零）。
+        king_month:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 财神（历史累计获得每日「财神」称号的天数；与盈亏榜每日称号同源，永不清零）。
+        big_charity_month:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 散财星君（历史累计当过「散财童子」月榜榜首的月数；与盈亏榜月榜称号同源，永不清零）。
+        charity_month:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 散财童子（历史累计获得每日「散财童子」称号的天数；与盈亏榜每日称号同源，永不清零）。
+    SicboLeaderboardEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - net_pnl
+        - bets
+        - title_days
+      properties:
+        username:
+          type: string
+          maxLength: 64
+        net_pnl:
+          $ref: '#/components/schemas/SignedIntegerText'
+          description: 对应窗口净盈亏（返还减押注）。
+        bets:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 对应窗口已结算注数。
+        title_days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 月榜=当月获得每日称号(财神/散财童子)的天数；日榜=当日是否为该称号得主(0/1)。
+    SicboLeaderboards:
+      type: object
+      additionalProperties: false
+      required:
+        - month_god
+        - today_god
+        - month_charity
+        - today_charity
+        - prev_month_god
+        - prev_month_charity
+      properties:
+        month_god:
+          type: array
+          description: 本月财神爷（每日财神称号次数累计降序）。
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SicboLeaderboardEntry'
+        today_god:
+          type: array
+          description: 今日财神（当日实时净盈利降序）。
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SicboLeaderboardEntry'
+        month_charity:
+          type: array
+          description: 本月散财星君（每日散财童子称号次数累计降序）。
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SicboLeaderboardEntry'
+        today_charity:
+          type: array
+          description: 今日散财童子（当日实时净亏损升序）。
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SicboLeaderboardEntry'
+        prev_month_god:
+          type: array
+          description: 上月已公布的每月财神爷冠军（0~1 条，与月勋章结算同源；本月仅统计，次月 1 号公布）。
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/SicboLeaderboardEntry'
+        prev_month_charity:
+          type: array
+          description: 上月已公布的每月散财星君冠军（0~1 条，与月勋章结算同源；本月仅统计，次月 1 号公布）。
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/SicboLeaderboardEntry'
+    SicboRankEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - net_pnl
+        - total_bet
+        - rounds
+        - win_rounds
+        - bets
+      properties:
+        username:
+          type: string
+          maxLength: 64
+        net_pnl:
+          $ref: '#/components/schemas/SignedIntegerText'
+          description: 对应窗口净盈亏（返还减押注）。
+        total_bet:
+          $ref: '#/components/schemas/SignedIntegerText'
+          description: 对应窗口总下注。
+        rounds:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 参与期数（按开奖期去重）。
+        win_rounds:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 胜期数（整期净盈亏>0 的期数）。
+        bets:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 对应窗口已结算注数。
+    SicboRankPeriod:
+      type: object
+      additionalProperties: false
+      required:
+        - winners
+        - losers
+      properties:
+        winners:
+          type: array
+          description: 盈利榜（净盈亏降序）。
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SicboRankEntry'
+        losers:
+          type: array
+          description: 亏损榜（净盈亏升序）。
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SicboRankEntry'
+    SicboRanks:
+      type: object
+      additionalProperties: false
+      required:
+        - day
+        - week
+        - month
+      properties:
+        day:
+          $ref: '#/components/schemas/SicboRankPeriod'
+          description: 本日（站点时区自然日）。
+        week:
+          $ref: '#/components/schemas/SicboRankPeriod'
+          description: 本周（站点时区周一至今日）。
+        month:
+          $ref: '#/components/schemas/SicboRankPeriod'
+          description: 本月（站点时区自然月）。
+    PlayerMedal:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - image_path
+      properties:
+        name:
+          type: string
+          maxLength: 128
+        image_path:
+          type: string
+          maxLength: 512
+          description: 勋章图片路径，可直接作为 img src（/api/v1/medal-artwork/...）。
+    PlayerMedalEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - medals
+      properties:
+        username:
+          type: string
+          maxLength: 64
+        medals:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/PlayerMedal'
     MagicGamesOverview:
       type: object
       additionalProperties: false
@@ -26008,6 +26832,13 @@ components:
         - open_challenges
         - my_challenges
         - recent_settled
+        - sicbo_rebate
+        - magic_tasks
+        - sicbo_stats
+        - sicbo_today_bets
+        - sicbo_leaderboards
+        - sicbo_ranks
+        - player_medals
       properties:
         settings:
           $ref: '#/components/schemas/MagicStoreSettings'
@@ -26070,6 +26901,45 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/PvPChallenge'
+        sicbo_current_round:
+          $ref: '#/components/schemas/SicboRound'
+        sicbo_recent_rounds:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/SicboRound'
+        sicbo_recent_bets:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SicboBet'
+        sicbo_rebate:
+          $ref: '#/components/schemas/SicboRebate'
+        magic_tasks:
+          type: array
+          description: 成长任务列表：未接取、进行中、可领奖、已完成四种状态。
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MagicTask'
+        sicbo_stats:
+          $ref: '#/components/schemas/SicboStats'
+        sicbo_today_bets:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 当日已下注次数（站点时区自然日，按 placed_at 统计，含待开奖）。
+        sicbo_honor:
+          $ref: '#/components/schemas/SicboHonor'
+        sicbo_leaderboards:
+          $ref: '#/components/schemas/SicboLeaderboards'
+        sicbo_ranks:
+          $ref: '#/components/schemas/SicboRanks'
+        player_medals:
+          type: array
+          description: 骰宝榜单玩家佩戴/工作组勋章（含图片路径），供用户名后展示真实勋章。
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PlayerMedalEntry'
     ScratchCardReceipt:
       type: object
       additionalProperties: false
@@ -26219,6 +27089,88 @@ components:
       properties:
         choice:
           $ref: '#/components/schemas/RPSChoice'
+    PlaceSicboBetRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - round_id
+        - bet_type
+        - amount
+      properties:
+        round_id:
+          type: string
+          format: uuid
+          description: 玩家确认投注的期次 ID，封盘或跨期时拒绝下注。
+        bet_type:
+          $ref: '#/components/schemas/SicboBetType'
+        bet_number:
+          type: string
+          pattern: ^[1-6]{3}$
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000
+    SicboBetReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - bet
+        - balance_after
+      properties:
+        bet:
+          $ref: '#/components/schemas/SicboBet'
+        balance_after:
+          $ref: '#/components/schemas/SignedIntegerText'
+        replayed:
+          type: boolean
+    SicboRebateReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - date
+        - amount
+        - balance_after
+      properties:
+        date:
+          type: string
+        amount:
+          $ref: '#/components/schemas/SignedIntegerText'
+        balance_after:
+          $ref: '#/components/schemas/SignedIntegerText'
+        replayed:
+          type: boolean
+    MagicTaskReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - state
+        - progress
+        - target
+        - reward
+        - balance_after
+      properties:
+        code:
+          type: string
+        state:
+          $ref: '#/components/schemas/MagicTaskState'
+        progress:
+          type: integer
+          format: int64
+          minimum: 0
+        target:
+          type: integer
+          format: int64
+          minimum: 1
+        reward:
+          type: integer
+          format: int64
+          minimum: 1
+        balance_after:
+          $ref: '#/components/schemas/SignedIntegerText'
+        replayed:
+          type: boolean
     WorkgroupJoinMode:
       type: string
       enum:

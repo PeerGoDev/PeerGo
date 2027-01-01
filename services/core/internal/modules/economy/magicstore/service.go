@@ -30,6 +30,10 @@ type MemberRepository interface {
 	CreateChallenge(context.Context, CreateChallengeCommand) (PvPChallenge, error)
 	AcceptChallenge(context.Context, uuid.UUID, uuid.UUID, RPSChoice, time.Time) (PvPChallenge, error)
 	CancelChallenge(context.Context, uuid.UUID, uuid.UUID, time.Time) (PvPChallenge, error)
+	PlaceSicboBet(context.Context, SicboCommand) (SicboReceipt, error)
+	ClaimSicboRebate(context.Context, uuid.UUID, time.Time) (SicboRebateReceipt, error)
+	AcceptMagicTask(context.Context, uuid.UUID, string, time.Time) (MagicTaskReceipt, error)
+	ClaimMagicTask(context.Context, uuid.UUID, string, time.Time) (MagicTaskReceipt, error)
 }
 
 type AdminRepository interface {
@@ -217,6 +221,51 @@ func (service *MemberService) CancelChallenge(ctx context.Context, cookieToken, 
 	return challenge, userID, err
 }
 
+func (service *MemberService) PlaceSicboBet(ctx context.Context, cookieToken, csrfToken string, requestID, roundID uuid.UUID, betType SicboBetType, betNumber string, amount int64) (SicboReceipt, error) {
+	if requestID == uuid.Nil || roundID == uuid.Nil || !validSicboBetType(betType) || amount < 1 ||
+		(betType == SicboNumber && betNumber == "") || (betType != SicboNumber && betNumber != "") {
+		return SicboReceipt{}, ErrInput
+	}
+	userID, now, err := service.write(ctx, cookieToken, csrfToken, authz.ActionEconomyMagicGamePlaySelf)
+	if err != nil {
+		return SicboReceipt{}, err
+	}
+	return service.repository.PlaceSicboBet(ctx, SicboCommand{
+		RequestID: requestID, RoundID: roundID, UserID: userID, BetType: betType,
+		BetNumber: betNumber, Amount: amount, Now: now,
+	})
+}
+
+func (service *MemberService) ClaimSicboRebate(ctx context.Context, cookieToken, csrfToken string) (SicboRebateReceipt, error) {
+	userID, now, err := service.write(ctx, cookieToken, csrfToken, authz.ActionEconomyMagicGamePlaySelf)
+	if err != nil {
+		return SicboRebateReceipt{}, err
+	}
+	return service.repository.ClaimSicboRebate(ctx, userID, now)
+}
+
+func (service *MemberService) AcceptMagicTask(ctx context.Context, cookieToken, csrfToken, code string) (MagicTaskReceipt, error) {
+	if code == "" {
+		return MagicTaskReceipt{}, ErrInput
+	}
+	userID, now, err := service.write(ctx, cookieToken, csrfToken, authz.ActionEconomyMagicGamePlaySelf)
+	if err != nil {
+		return MagicTaskReceipt{}, err
+	}
+	return service.repository.AcceptMagicTask(ctx, userID, code, now)
+}
+
+func (service *MemberService) ClaimMagicTask(ctx context.Context, cookieToken, csrfToken, code string) (MagicTaskReceipt, error) {
+	if code == "" {
+		return MagicTaskReceipt{}, ErrInput
+	}
+	userID, now, err := service.write(ctx, cookieToken, csrfToken, authz.ActionEconomyMagicGamePlaySelf)
+	if err != nil {
+		return MagicTaskReceipt{}, err
+	}
+	return service.repository.ClaimMagicTask(ctx, userID, code, now)
+}
+
 // AdminService lets staff read and change the shop and game configuration.
 type AdminService struct {
 	repository AdminRepository
@@ -253,6 +302,20 @@ func (service *AdminService) UpdateSettings(ctx context.Context, actor authz.Sta
 	decision, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomyMagicStoreUpdate, authz.SiteScope(), now, "economy-magic-store")
 	if err != nil {
 		return AdminOverview{}, err
+	}
+	// Binding a title authorizes automatic grants. Check against the same
+	// settings version that the repository will lock and compare on write.
+	current, err := service.repository.AdminOverview(ctx)
+	if err != nil {
+		return AdminOverview{}, err
+	}
+	if current.Version != expectedVersion {
+		return AdminOverview{}, ErrSettingsConflict
+	}
+	if current.Settings.Sicbo.TitleMedals != normalized.Sicbo.TitleMedals {
+		if _, err := authz.AuthorizeStaffAction(ctx, service.authorizer, actor, authz.ActionEconomyMedalGrant, authz.SiteScope(), now, "economy-medal-grant"); err != nil {
+			return AdminOverview{}, err
+		}
 	}
 	return service.repository.UpdateSettings(ctx, UpdateSettingsCommand{
 		Settings: normalized, ExpectedVersion: expectedVersion, Reason: reason,

@@ -289,6 +289,17 @@ func notificationPageDTO(page notifications.Page) generated.MyNotificationPage {
 			case "comment":
 				dto.ContentTipCommentId = &payload.Target.CommentID
 			}
+		case notifications.KindSicboTitle:
+			payload := item.SicboTitle
+			titleKind := generated.MyNotificationSicboTitleKind(payload.TitleKind)
+			dto.SicboTitleKind = &titleKind
+			dto.SicboTitlePeriod = &payload.Period
+			dto.SicboTitleMedalId = &payload.MedalID
+			dto.SicboTitleMedalName = &payload.MedalName
+			dto.SicboTitleNetPnl = &payload.NetPnL
+			magicBonusBPS := int64(payload.MagicBonusBPS)
+			dto.SicboTitleMagicBonusBps = &magicBonusBPS
+			dto.SicboTitleExpiresAt = &payload.ExpiresAt
 		}
 		items = append(items, dto)
 	}

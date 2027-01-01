@@ -10,23 +10,30 @@ import (
 )
 
 func (repository *PostgresRepository) Grant(ctx context.Context, command GrantCommand) (GrantReceipt, error) {
+	if command.SicboSlot != "" || command.ExpiresAt != nil {
+		return GrantReceipt{}, ErrInput
+	}
 	tx, err := repository.pool.Begin(ctx)
 	if err != nil {
 		return GrantReceipt{}, fmt.Errorf("begin medal grant: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		"staff-medal-grant:"+command.RequestID.String()); err != nil {
-		return GrantReceipt{}, fmt.Errorf("lock medal grant request: %w", err)
+	receipt, found, err := lockGrantRequest(ctx, tx, command)
+	if err != nil || found {
+		return receipt, err
 	}
-
-	receipt, found, err := readGrantReceipt(ctx, tx, command)
+	receipt, err = grantInTransaction(ctx, tx, command)
 	if err != nil {
 		return GrantReceipt{}, err
 	}
-	if found {
-		return receipt, nil
+	if err := tx.Commit(ctx); err != nil {
+		return GrantReceipt{}, fmt.Errorf("commit medal grant: %w", err)
 	}
+	return receipt, nil
+}
+
+// Callers must lock and check each request before modifying holdings.
+func grantInTransaction(ctx context.Context, tx pgx.Tx, command GrantCommand) (GrantReceipt, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
 		"member-medal:"+command.UserID.String()); err != nil {
 		return GrantReceipt{}, fmt.Errorf("lock medal recipient holdings: %w", err)
@@ -64,13 +71,20 @@ FOR UPDATE`, command.MedalID).Scan(&durationDays, &priority, &definitionVersion,
 	if isWorkgroup || method == AcquisitionWorkgroup || method == AcquisitionScratch {
 		return GrantReceipt{}, ErrNotGrantable
 	}
+	if command.SicboSlot != "" && method != AcquisitionGrant {
+		return GrantReceipt{}, ErrNotGrantable
+	}
 	if inventory.Valid && inventory.Int64 < 1 {
 		return GrantReceipt{}, ErrOutOfStock
 	}
 
-	receipt = GrantReceipt{
+	receipt := GrantReceipt{
 		MedalID: command.MedalID, GrantedAt: command.OccurredAt,
 		ExpiresAt: medalExpiry(command.OccurredAt, durationDays),
+	}
+	if command.SicboSlot != "" {
+		expiry := command.ExpiresAt.UTC()
+		receipt.ExpiresAt = &expiry
 	}
 	receipt.UserMedalID, err = acquireMedalHolding(ctx, tx, command.UserID, command.MedalID, priority, receipt.ExpiresAt, command.OccurredAt, &command.ActorID)
 	if err != nil {
@@ -90,13 +104,14 @@ INSERT INTO economy.medal_grants (
 		command.ActorID, command.Authorization.ID, command.Reason, receipt.GrantedAt, receipt.ExpiresAt); err != nil {
 		return GrantReceipt{}, fmt.Errorf("record medal grant: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return GrantReceipt{}, fmt.Errorf("commit medal grant: %w", err)
-	}
 	return receipt, nil
 }
 
-func readGrantReceipt(ctx context.Context, tx pgx.Tx, command GrantCommand) (GrantReceipt, bool, error) {
+func lockGrantRequest(ctx context.Context, tx pgx.Tx, command GrantCommand) (GrantReceipt, bool, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"staff-medal-grant:"+command.RequestID.String()); err != nil {
+		return GrantReceipt{}, false, fmt.Errorf("lock medal grant request: %w", err)
+	}
 	var receipt GrantReceipt
 	var matches bool
 	err := tx.QueryRow(ctx, `

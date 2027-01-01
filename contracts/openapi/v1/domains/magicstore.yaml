@@ -57,6 +57,90 @@ MyMagicShopOrdersPath:
       "409": { $ref: "../responses.yaml#/ProblemResponse" }
       default: { $ref: "../responses.yaml#/ProblemResponse" }
 
+MySicboRebatePath:
+  post:
+    operationId: claimSicboRebate
+    summary: 按当前返利比例领取骰宝昨日净亏损返还
+    tags: [economy]
+    x-audience: [member]
+    x-owner: core-economy
+    x-permission: economy.magicgame.play.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    responses:
+      "201":
+        description: 返还魔力已入账；同一天重复领取返回已领取的同一笔。
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/magicstore.yaml#/SicboRebateReceipt"
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+MyMagicTaskAcceptPath:
+  post:
+    operationId: acceptMagicTask
+    summary: 接取一个成长任务（接取后开始统计进度）
+    tags: [economy]
+    x-audience: [member]
+    x-owner: core-economy
+    x-permission: economy.magicgame.play.self
+    x-credential-audience: web-session
+    parameters:
+      - name: task_code
+        in: path
+        required: true
+        schema: { type: string, minLength: 2, maxLength: 32, pattern: "^[a-z0-9-]+$" }
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+    responses:
+      "200":
+        description: 已接取；重复接取返回当前状态。
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/magicstore.yaml#/MagicTaskReceipt"
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "404": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+MyMagicTaskClaimPath:
+  post:
+    operationId: claimMagicTask
+    summary: 领取已完成成长任务的奖励魔力
+    tags: [economy]
+    x-audience: [member]
+    x-owner: core-economy
+    x-permission: economy.magicgame.play.self
+    x-credential-audience: web-session
+    parameters:
+      - name: task_code
+        in: path
+        required: true
+        schema: { type: string, minLength: 2, maxLength: 32, pattern: "^[a-z0-9-]+$" }
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    responses:
+      "200":
+        description: 奖励已入账；重复领取返回已领取的同一笔。
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/magicstore.yaml#/MagicTaskReceipt"
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "404": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
 MyNameStylePath:
   put:
     operationId: setMyNameStyle
@@ -135,7 +219,7 @@ MyAttendanceMakeupPath:
 MyMagicGamesPath:
   get:
     operationId: getMyMagicGames
-    summary: 查看刮刮乐、每日彩票和擂台
+    summary: 查看刮刮乐、每日彩票、擂台、骰宝和成长任务
     tags: [economy]
     x-audience: [member]
     x-owner: core-economy
@@ -369,6 +453,37 @@ MagicStoreSettingsPath:
           application/json:
             schema:
               $ref: "../schemas/magicstore.yaml#/MagicStoreAdminOverview"
+      "400": { $ref: "../responses.yaml#/ProblemResponse" }
+      "401": { $ref: "../responses.yaml#/ProblemResponse" }
+      "403": { $ref: "../responses.yaml#/ProblemResponse" }
+      "409": { $ref: "../responses.yaml#/ProblemResponse" }
+      default: { $ref: "../responses.yaml#/ProblemResponse" }
+
+MySicboBetsPath:
+  post:
+    operationId: placeSicboBet
+    summary: 在骰宝当前期次下注
+    tags: [economy]
+    x-audience: [member]
+    x-owner: core-economy
+    x-permission: economy.magicgame.play.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "../domains/identity.yaml#/WebCSRFHeader"
+      - $ref: "../domains/identity.yaml#/IdempotencyKeyHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/magicstore.yaml#/PlaceSicboBetRequest"
+    responses:
+      "201":
+        description: 注额已扣入游戏庄家，重放返回同一注。
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/magicstore.yaml#/SicboBetReceipt"
       "400": { $ref: "../responses.yaml#/ProblemResponse" }
       "401": { $ref: "../responses.yaml#/ProblemResponse" }
       "403": { $ref: "../responses.yaml#/ProblemResponse" }

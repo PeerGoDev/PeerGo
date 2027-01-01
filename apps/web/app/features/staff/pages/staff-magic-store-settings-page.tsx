@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useQuery } from "@tanstack/react-query"
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -49,6 +50,7 @@ import {
   useMagicStoreAdmin,
   useUpdateMagicStoreSettings,
 } from "~/features/economy/api/magic-store.queries"
+import { medalDefinitionOverviewQueryOptions } from "~/features/staff/api/medal-administration.queries"
 import { StaffAccessGate } from "~/features/staff/components/staff-access-gate"
 import { StaffPageFrame } from "~/features/staff/components/staff-page-frame"
 import { hasCapability } from "~/features/staff/model/capability"
@@ -174,6 +176,38 @@ const GAME_SECTIONS: Section[] = [
       { path: ["pvp", "expiry_hours"], label: "无人应战过期（小时）" },
     ],
   },
+  {
+    title: "骰宝",
+    description: "每期每人限一注。当前期沿用开局时的时长、封盘时间和赔率。",
+    toggle: ["sicbo", "enabled"],
+    fields: [
+      {
+        path: ["sicbo", "round_seconds"],
+        label: "每期时长（秒）",
+        description: "20–300 秒",
+      },
+      {
+        path: ["sicbo", "lock_seconds"],
+        label: "提前封盘（秒）",
+        description: "0 表示不提前封盘，至少留 5 秒下注",
+      },
+      {
+        path: ["sicbo", "daily_bet_limit"],
+        label: "每日下注次数上限",
+        description: "1–1,000 次，按站点时区重置",
+      },
+      {
+        path: ["sicbo", "minimum_bet"],
+        label: "最低押注",
+        description: "至少 1 魔力",
+      },
+      {
+        path: ["sicbo", "maximum_bet"],
+        label: "单注封顶",
+        description: "最多 1,000,000 魔力",
+      },
+    ],
+  },
 ]
 
 export function StaffMagicStoreSettingsPage() {
@@ -189,6 +223,11 @@ export function StaffMagicStoreSettingsPage() {
         <MagicStoreSettingsContent
           csrfToken={session.csrf_token}
           canUpdate={hasCapability(capabilities, "economy.magicstore.update")}
+          canReadMedals={hasCapability(
+            capabilities,
+            "economy.medal.manage.read"
+          )}
+          canGrantMedals={hasCapability(capabilities, "economy.medal.grant")}
         />
       )}
     </StaffAccessGate>
@@ -198,9 +237,13 @@ export function StaffMagicStoreSettingsPage() {
 function MagicStoreSettingsContent({
   csrfToken,
   canUpdate,
+  canReadMedals,
+  canGrantMedals,
 }: {
   csrfToken: string
   canUpdate: boolean
+  canReadMedals: boolean
+  canGrantMedals: boolean
 }) {
   const overview = useMagicStoreAdmin()
   if (overview.isPending) return <SettingsSkeleton />
@@ -234,6 +277,8 @@ function MagicStoreSettingsContent({
       overview={overview.data}
       csrfToken={csrfToken}
       canUpdate={canUpdate}
+      canReadMedals={canReadMedals}
+      canGrantMedals={canGrantMedals}
     />
   )
 }
@@ -242,10 +287,14 @@ function SettingsEditor({
   overview,
   csrfToken,
   canUpdate,
+  canReadMedals,
+  canGrantMedals,
 }: {
   overview: MagicStoreAdminOverview
   csrfToken: string
   canUpdate: boolean
+  canReadMedals: boolean
+  canGrantMedals: boolean
 }) {
   const update = useUpdateMagicStoreSettings()
   const [draft, setDraft] = React.useState<MagicStoreSettings>(() =>
@@ -307,7 +356,7 @@ function SettingsEditor({
         <MetricCard
           title="游戏庄家"
           value={formatInteger(overview.accounts.game_house)}
-          description="刮刮乐与擂台手续费净额"
+          description="刮刮乐、擂台手续费与骰宝净额"
           icon={<FlameIcon />}
           tone="muted"
         />
@@ -443,6 +492,86 @@ function SettingsEditor({
           ))}
         </div>
 
+        <SicboRewards
+          sicbo={draft.sicbo}
+          disabled={disabled}
+          canReadMedals={canReadMedals}
+          canGrantMedals={canGrantMedals}
+          setPath={setPath}
+        />
+        <Card>
+          <CardHeader>
+            <CardTitle>骰宝成长任务</CardTitle>
+            <CardDescription>
+              所有成员均可接取，接取后开始统计。连胜遇到未中奖即归零。每月任务在每月
+              1 日重置，一次性任务只能领取一次。保留任务标识以延续进度。最多 20
+              个，清空后隐藏成长任务。
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RowsEditor
+              title={`任务列表（当前 ${(draft.tasks ?? []).length} 个）`}
+              columns={[
+                {
+                  key: "icon",
+                  label: "图标",
+                  text: true,
+                  maxLength: 4,
+                  className: "min-w-14",
+                },
+                {
+                  key: "code",
+                  label: "标识（a-z0-9-）",
+                  text: true,
+                  maxLength: 32,
+                  className: "min-w-32",
+                },
+                {
+                  key: "title",
+                  label: "名称",
+                  text: true,
+                  maxLength: 20,
+                  className: "min-w-32",
+                },
+                {
+                  key: "description",
+                  label: "描述",
+                  text: true,
+                  maxLength: 60,
+                  className: "min-w-56",
+                },
+                {
+                  key: "metric",
+                  label: "统计口径",
+                  options: taskMetricOptions,
+                },
+                { key: "target", label: "目标值", className: "min-w-24" },
+                { key: "reward", label: "奖励魔力", className: "min-w-24" },
+                {
+                  key: "cycle",
+                  label: "周期",
+                  options: taskCycleOptions,
+                },
+              ]}
+              rows={draft.tasks ?? []}
+              disabled={disabled}
+              maxRows={20}
+              minRows={0}
+              blank={{
+                code: nextTaskCode(draft.tasks ?? []),
+                icon: "任",
+                title: "新任务",
+                description: "完成任务说明",
+                metric: "sicbo_bets",
+                target: 1,
+                reward: 100,
+                cycle: "monthly",
+              }}
+              onChange={(rows) => setPath(["tasks"], rows)}
+            />
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <CardTitle>保存</CardTitle>
@@ -546,6 +675,190 @@ function SettingsEditor({
   )
 }
 
+const sicboOdds = [
+  ["big_small_bps", "押大或押小"],
+  ["triple_any_bps", "押豹子"],
+  ["straight_any_bps", "押顺子"],
+  ["number_triple_bps", "押数字 · 豹子"],
+  ["number_straight_bps", "押数字 · 顺子"],
+  ["number_other_bps", "押数字 · 其他"],
+] as const
+
+const sicboTitles = [
+  ["daily_god", "每日财神"],
+  ["daily_charity", "每日散财童子"],
+  ["monthly_god", "每月财神爷"],
+  ["monthly_charity", "每月散财星君"],
+] as const
+
+function SicboRateInput({
+  id,
+  bps,
+  percent = false,
+  disabled,
+  onChange,
+}: {
+  id: string
+  bps: number
+  percent?: boolean
+  disabled: boolean
+  onChange: (bps: number) => void
+}) {
+  const scale = percent ? 100 : 10_000
+  const [text, setText] = React.useState(() => String(bps / scale))
+  return (
+    <Input
+      id={id}
+      type="number"
+      inputMode="decimal"
+      min={percent ? 0 : 1}
+      max={percent ? 100 : 10}
+      step={1 / scale}
+      required
+      value={text}
+      disabled={disabled}
+      onChange={({ currentTarget }) => {
+        setText(currentTarget.value)
+        onChange(
+          currentTarget.validity.valid
+            ? Math.round(currentTarget.valueAsNumber * scale)
+            : NaN
+        )
+      }}
+    />
+  )
+}
+
+function SicboRewards({
+  sicbo,
+  disabled,
+  canReadMedals,
+  canGrantMedals,
+  setPath,
+}: {
+  sicbo: MagicStoreSettings["sicbo"]
+  disabled: boolean
+  canReadMedals: boolean
+  canGrantMedals: boolean
+  setPath: (path: string[], value: unknown) => void
+}) {
+  const definitions = useQuery({
+    ...medalDefinitionOverviewQueryOptions(),
+    enabled: canReadMedals,
+  })
+  const available =
+    definitions.data?.items.filter(
+      (medal) =>
+        !medal.is_workgroup &&
+        medal.acquisition_method === "grant" &&
+        Number.isSafeInteger(Number(medal.id))
+    ) ?? []
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>骰宝赔率与奖励</CardTitle>
+        <CardDescription>
+          中奖返还含本金。每项可设为 1–10 倍，最多 4 位小数。例如 1.95
+          倍时，押中 100 魔力可得 195 魔力。
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {sicboOdds.map(([key, label]) => (
+            <Field key={key}>
+              <FieldLabel htmlFor={key}>{label}（倍）</FieldLabel>
+              <SicboRateInput
+                id={key}
+                bps={sicbo.odds[key]}
+                disabled={disabled}
+                onChange={(value) => setPath(["sicbo", "odds", key], value)}
+              />
+            </Field>
+          ))}
+        </div>
+        <div className="grid items-start gap-3 border-t pt-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="sicbo-rebate">昨日净亏损返还（%）</FieldLabel>
+            <SicboRateInput
+              id="sicbo-rebate"
+              bps={sicbo.rebate_bps}
+              percent
+              disabled={disabled}
+              onChange={(value) => setPath(["sicbo", "rebate_bps"], value)}
+            />
+            <FieldDescription>
+              0–100%，保留两位小数。设为 0 即关闭每日返还。
+            </FieldDescription>
+          </Field>
+          <ToggleField
+            id="sicbo-workgroup"
+            label="仅工作组成员可领取返还"
+            checked={sicbo.rebate_workgroup_only}
+            disabled={disabled || !sicbo.rebate_bps}
+            onChange={(value) =>
+              setPath(["sicbo", "rebate_workgroup_only"], value)
+            }
+          />
+        </div>
+        <div className="space-y-1 border-t pt-4">
+          <h3 className="text-sm font-medium">称号勋章</h3>
+          <p className="text-xs text-muted-foreground">
+            每个称号可绑定一枚独立的授予类勋章。选择「不发放」可单独关闭该奖励。
+            {!canReadMedals || !canGrantMedals
+              ? " 修改绑定需要勋章查看和授予权限。"
+              : null}
+            {definitions.isError ? " 勋章列表加载失败，保留现有绑定。" : null}
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {sicboTitles.map(([key, label]) => {
+            const id = String(sicbo.title_medals[key])
+            return (
+              <Field key={key}>
+                <FieldLabel htmlFor={key}>{label}</FieldLabel>
+                <select
+                  id={key}
+                  className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm disabled:opacity-60"
+                  value={id}
+                  disabled={
+                    disabled ||
+                    !canReadMedals ||
+                    !canGrantMedals ||
+                    !definitions.data
+                  }
+                  onChange={(event) =>
+                    setPath(
+                      ["sicbo", "title_medals", key],
+                      Number(event.target.value)
+                    )
+                  }
+                >
+                  <option value="0">不发放</option>
+                  {id !== "0" && !available.some((medal) => medal.id === id) ? (
+                    <option value={id}>勋章 #{id}</option>
+                  ) : null}
+                  {available.map((medal) => (
+                    <option key={medal.id} value={medal.id}>
+                      {medal.name} · #{medal.id}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )
+          })}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function nextTaskCode(tasks: { code: string }[]) {
+  let index = 1
+  while (tasks.some((task) => task.code === `task-${index}`)) index++
+  return `task-${index}`
+}
+
 function SectionCard({
   section,
   draft,
@@ -636,6 +949,17 @@ function ToggleField({
   )
 }
 
+const taskMetricOptions = [
+  { value: "sicbo_bets", label: "累计下注次数" },
+  { value: "sicbo_stake", label: "累计下注魔力" },
+  { value: "sicbo_wins", label: "连续中奖次数" },
+]
+
+const taskCycleOptions = [
+  { value: "monthly", label: "每月一次" },
+  { value: "once", label: "一次性" },
+]
+
 const scratchRewardOptions = [
   { value: "none", label: "未中奖" },
   { value: "magic", label: "魔力" },
@@ -653,6 +977,7 @@ function RowsEditor<T extends Row>({
   rows,
   disabled,
   maxRows,
+  minRows = 1,
   blank,
   onChange,
 }: {
@@ -661,11 +986,14 @@ function RowsEditor<T extends Row>({
     key: keyof T & string
     label: string
     text?: boolean
+    maxLength?: number
+    className?: string
     options?: { value: string; label: string }[]
   }[]
   rows: T[]
   disabled: boolean
   maxRows: number
+  minRows?: number
   blank: T
   onChange: (rows: T[]) => void
 }) {
@@ -723,10 +1051,11 @@ function RowsEditor<T extends Row>({
                   ) : (
                     <Input
                       aria-label={`${column.label} ${index + 1}`}
+                      className={column.className}
                       value={String(row[column.key] ?? "")}
                       disabled={disabled}
                       inputMode={column.text ? undefined : "numeric"}
-                      maxLength={column.text ? 20 : 12}
+                      maxLength={column.maxLength ?? (column.text ? 20 : 12)}
                       onChange={(event) => {
                         const value = event.target.value
                         if (column.text) patch(index, column.key, value)
@@ -743,7 +1072,7 @@ function RowsEditor<T extends Row>({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`删除第 ${index + 1} 行`}
-                  disabled={disabled || rows.length <= 1}
+                  disabled={disabled || rows.length <= minRows}
                   onClick={() =>
                     onChange(rows.filter((_, current) => current !== index))
                   }
@@ -783,6 +1112,33 @@ function validateSettings(settings: MagicStoreSettings, reason: string) {
   if (length < 10 || length > 500) return "变更原因需要 10–500 个字符。"
   if (settings.pvp.minimum_stake > settings.pvp.maximum_stake)
     return "擂台最低押注不能大于最高押注。"
+  const { sicbo } = settings
+  if (sicbo.round_seconds < 20 || sicbo.round_seconds > 300)
+    return "骰宝每期时长须为 20–300 秒。"
+  if (sicbo.lock_seconds < 0 || sicbo.lock_seconds > sicbo.round_seconds - 5)
+    return "骰宝至少需要留出 5 秒下注时间。"
+  if (
+    sicbo.minimum_bet < 1 ||
+    sicbo.minimum_bet > sicbo.maximum_bet ||
+    sicbo.maximum_bet > 1_000_000
+  )
+    return "骰宝押注范围须在 1–1,000,000 魔力内，最低押注不能大于单注封顶。"
+  if (sicbo.daily_bet_limit < 1 || sicbo.daily_bet_limit > 1_000)
+    return "骰宝每人每日上限须为 1–1,000 次。"
+  for (const [key, label] of sicboOdds) {
+    const value = sicbo.odds[key]
+    if (!Number.isInteger(value) || value < 10_000 || value > 100_000)
+      return `骰宝「${label}」赔率须为 1–10 倍，最多 4 位小数。`
+  }
+  if (
+    !Number.isInteger(sicbo.rebate_bps) ||
+    sicbo.rebate_bps < 0 ||
+    sicbo.rebate_bps > 10_000
+  )
+    return "骰宝昨日净亏损返还须为 0–100%，最多两位小数。"
+  const medalIds = Object.values(sicbo.title_medals).filter(Boolean)
+  if (medalIds.length !== new Set(medalIds).size)
+    return "同一枚勋章不能绑定多个骰宝称号。"
   if (
     settings.lottery.tiers.reduce((sum, tier) => sum + tier.share_bps, 0) >
     10000
@@ -832,6 +1188,30 @@ function validateSettings(settings: MagicStoreSettings, reason: string) {
     return "彩票奖级名称不能为空。"
   if (scratchReturnBPS(settings) > 10000)
     return "刮刮乐理论返还率不能超过 100%。"
+  const tasks = settings.tasks ?? []
+  if (tasks.length > 20) return "成长任务最多配置 20 个。"
+  const taskCodes = new Set<string>()
+  for (const task of tasks) {
+    const code = task.code.trim().toLowerCase()
+    if (!/^[a-z0-9-]{2,32}$/.test(code))
+      return "任务标识只能用小写字母、数字和连字符，长度 2–32。"
+    if (taskCodes.has(code)) return `任务标识重复：${code}`
+    taskCodes.add(code)
+    if (!task.icon.trim() || !task.title.trim() || !task.description.trim())
+      return "任务的图标、名称和描述都不能为空。"
+    if (
+      !Number.isInteger(task.target) ||
+      task.target < 1 ||
+      task.target > 100_000_000
+    )
+      return "任务目标值必须是 1–100,000,000 的整数。"
+    if (
+      !Number.isInteger(task.reward) ||
+      task.reward < 1 ||
+      task.reward > 100_000_000
+    )
+      return "任务奖励必须是 1–100,000,000 的整数魔力。"
+  }
   return ""
 }
 

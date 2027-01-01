@@ -49,6 +49,10 @@ const (
 	TransactionPvPStake             TransactionType = "pvp_stake"
 	TransactionPvPPayout            TransactionType = "pvp_payout"
 	TransactionPvPRefund            TransactionType = "pvp_refund"
+	TransactionSicboStake           TransactionType = "sicbo_stake"
+	TransactionSicboPayout          TransactionType = "sicbo_payout"
+	TransactionSicboRebate          TransactionType = "sicbo_rebate"
+	TransactionMagicTaskReward      TransactionType = "magic_task_reward"
 )
 
 var (

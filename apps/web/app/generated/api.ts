@@ -1333,7 +1333,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看刮刮乐、每日彩票和擂台 */
+        /** 查看刮刮乐、每日彩票、擂台、骰宝和成长任务 */
         get: operations["getMyMagicGames"];
         put?: never;
         post?: never;
@@ -1443,6 +1443,74 @@ export interface paths {
         put?: never;
         /** 撤回自己仍开放的擂台并退回赌注 */
         post: operations["cancelPvPChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/magic-games/sicbo/bets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 在骰宝当前期次下注 */
+        post: operations["placeSicboBet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/magic-games/sicbo/rebate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按当前返利比例领取骰宝昨日净亏损返还 */
+        post: operations["claimSicboRebate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/magic-games/tasks/{task_code}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 接取一个成长任务（接取后开始统计进度） */
+        post: operations["acceptMagicTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/magic-games/tasks/{task_code}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 领取已完成成长任务的奖励魔力 */
+        post: operations["claimMagicTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6456,7 +6524,7 @@ export interface components {
             bookmarked_at: string;
         };
         /** @enum {string} */
-        MyNotificationKind: "torrent_review" | "ratio_watch" | "ratio_appeal" | "hnr" | "hnr_appeal" | "workgroup_contribution" | "member_gift" | "content_tip" | "torrent_reseed_requested" | "torrent_reseed_restored" | "torrent_reseed_rewarded" | "reseed_bounty_accepted" | "zero_seed_rescue_settled" | "zero_seed_rescue_cancelled";
+        MyNotificationKind: "torrent_review" | "ratio_watch" | "ratio_appeal" | "hnr" | "hnr_appeal" | "workgroup_contribution" | "member_gift" | "content_tip" | "torrent_reseed_requested" | "torrent_reseed_restored" | "torrent_reseed_rewarded" | "reseed_bounty_accepted" | "zero_seed_rescue_settled" | "zero_seed_rescue_cancelled" | "sicbo_title";
         MyNotification: {
             /** Format: uuid */
             id: string;
@@ -6535,6 +6603,18 @@ export interface components {
             /** Format: uuid */
             content_tip_comment_id?: string;
             content_tip_target_title?: string;
+            /** @enum {string} */
+            sicbo_title_kind?: "daily_god" | "daily_charity" | "monthly_god" | "monthly_charity";
+            sicbo_title_period?: string;
+            /** Format: int64 */
+            sicbo_title_medal_id?: number;
+            sicbo_title_medal_name?: string;
+            /** Format: int64 */
+            sicbo_title_net_pnl?: number;
+            /** Format: int64 */
+            sicbo_title_magic_bonus_bps?: number;
+            /** Format: date-time */
+            sicbo_title_expires_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -8830,6 +8910,8 @@ export interface components {
             id: components["schemas"]["UnsignedIntegerText"];
             /** @enum {string} */
             state: "owned" | "wearing" | "commemorative";
+            /** @description 骰宝头衔勋章的专属佩戴位，daily 为日榜，monthly 为月榜。 */
+            sicbo_slot?: string;
             /** Format: int64 */
             priority: number;
             /** Format: date-time */
@@ -9029,6 +9111,74 @@ export interface components {
             /** Format: int64 */
             share_bps: number;
         };
+        SicboOddsSettings: {
+            /** Format: int64 */
+            big_small_bps: number;
+            /** Format: int64 */
+            triple_any_bps: number;
+            /** Format: int64 */
+            straight_any_bps: number;
+            /** Format: int64 */
+            number_triple_bps: number;
+            /** Format: int64 */
+            number_straight_bps: number;
+            /** Format: int64 */
+            number_other_bps: number;
+        };
+        /** @description 骰宝日榜和月榜的授予类勋章 ID，0 表示不发放。 */
+        SicboTitleMedals: {
+            /** Format: int64 */
+            daily_god: number;
+            /** Format: int64 */
+            daily_charity: number;
+            /** Format: int64 */
+            monthly_god: number;
+            /** Format: int64 */
+            monthly_charity: number;
+        };
+        SicboGameSettings: {
+            enabled: boolean;
+            round_seconds: number;
+            lock_seconds: number;
+            /** Format: int64 */
+            minimum_bet: number;
+            /** Format: int64 */
+            maximum_bet: number;
+            /** @description 每名会员每日下注次数上限（站点时区自然日）。 */
+            daily_bet_limit: number;
+            odds: components["schemas"]["SicboOddsSettings"];
+            /**
+             * Format: int64
+             * @description 昨日净亏损的返利比例，以基点计，0 表示关闭。
+             */
+            rebate_bps: number;
+            /** @description 是否仅在任工作组成员可领取返利。 */
+            rebate_workgroup_only: boolean;
+            title_medals: components["schemas"]["SicboTitleMedals"];
+        };
+        /**
+         * @description 任务进度统计口径：sicbo_bets 累计下注次数，sicbo_stake 累计下注魔力，sicbo_wins 连续中奖次数（当前连胜，按开奖顺序统计，中断即重新计数归零，须连续中奖达标方可领取）。
+         * @enum {string}
+         */
+        MagicTaskMetric: "sicbo_bets" | "sicbo_stake" | "sicbo_wins";
+        /**
+         * @description once 为一次性任务，monthly 为每月任务（每月 1 日按站点时区重置）。
+         * @enum {string}
+         */
+        MagicTaskCycle: "once" | "monthly";
+        MagicTaskSettings: {
+            /** @description 任务唯一标识。 */
+            code: string;
+            /** @description 任务图标文字（1-2 个字或一个表情）。 */
+            icon: string;
+            title: string;
+            description: string;
+            metric: components["schemas"]["MagicTaskMetric"];
+            /** Format: int64 */
+            target: number;
+            reward: components["schemas"]["MagicPrice"];
+            cycle: components["schemas"]["MagicTaskCycle"];
+        };
         MagicStoreSettings: {
             timezone: string;
             shop_enabled: boolean;
@@ -9081,6 +9231,9 @@ export interface components {
                 maximum_open_per_member: number;
                 expiry_hours: number;
             };
+            sicbo: components["schemas"]["SicboGameSettings"];
+            /** @description 成长任务定义，支持一次性和每月任务。空数组关闭成长任务。 */
+            tasks?: components["schemas"]["MagicTaskSettings"][];
         };
         MagicShopVIPStatus: {
             active: boolean;
@@ -9279,6 +9432,213 @@ export interface components {
             closed_at?: string | null;
             viewer_is_creator: boolean;
         };
+        /** @enum {string} */
+        SicboBetType: "big" | "small" | "triple" | "straight" | "number";
+        SicboBet: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            round_id: string;
+            /** Format: int64 */
+            round_number: number;
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+            bet_type: components["schemas"]["SicboBetType"];
+            bet_number?: string;
+            amount: components["schemas"]["SignedIntegerText"];
+            /** Format: int64 */
+            odds_bps: number;
+            payout?: components["schemas"]["SignedIntegerText"];
+            is_win?: boolean;
+            /** Format: date-time */
+            placed_at: string;
+        };
+        SicboRound: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            round_number: number;
+            /** @enum {string} */
+            status: "open" | "drawn";
+            /** @description 开局公布的 seed SHA-256 十六进制摘要。 */
+            seed_sha256: string;
+            /** @description 开奖后公布的 seed 十六进制串，用于复现骰子。 */
+            seed?: string;
+            odds: components["schemas"]["SicboOddsSettings"];
+            /** Format: date-time */
+            opens_at: string;
+            /**
+             * Format: date-time
+             * @description 开局时确定的封盘时间。
+             */
+            lock_at: string;
+            /** Format: date-time */
+            draw_at: string;
+            dice?: number[];
+            /** @enum {string} */
+            big_small?: "big" | "small" | "triple";
+            is_straight?: boolean;
+            total_stake: components["schemas"]["SignedIntegerText"];
+            total_payout: components["schemas"]["SignedIntegerText"];
+            bet_count: number;
+            /** Format: date-time */
+            drawn_at?: string;
+            bets?: components["schemas"]["SicboBet"][];
+            my_bet?: components["schemas"]["SicboBet"];
+        };
+        SicboRebate: {
+            /** @description 损失归属日期（昨天，YYYY-MM-DD）。 */
+            date: string;
+            /** @description 当前用户是否符合后台设置的返利资格。 */
+            eligible: boolean;
+            loss: components["schemas"]["SignedIntegerText"];
+            /** Format: int64 */
+            rate_bps: number;
+            amount: components["schemas"]["SignedIntegerText"];
+            claimed: boolean;
+            claimed_amount?: components["schemas"]["SignedIntegerText"];
+        };
+        /** @enum {string} */
+        MagicTaskState: "available" | "in_progress" | "claimable" | "completed";
+        MagicTask: {
+            code: string;
+            icon: string;
+            title: string;
+            description: string;
+            metric: components["schemas"]["MagicTaskMetric"];
+            /** Format: int64 */
+            target: number;
+            /** Format: int64 */
+            progress: number;
+            /** Format: int64 */
+            reward: number;
+            state: components["schemas"]["MagicTaskState"];
+            cycle: components["schemas"]["MagicTaskCycle"];
+        };
+        SicboStatBucket: {
+            /**
+             * Format: int64
+             * @description 已开奖注数。
+             */
+            bets: number;
+            /**
+             * Format: int64
+             * @description 中奖注数。
+             */
+            wins: number;
+            /**
+             * Format: int64
+             * @description 未中奖注数。
+             */
+            losses: number;
+            /** @description 净盈亏（返还减押注）。 */
+            net_pnl: components["schemas"]["SignedIntegerText"];
+        };
+        SicboStats: {
+            /** @description 今日战绩（站点时区自然日）。 */
+            today: components["schemas"]["SicboStatBucket"];
+            /** @description 本月战绩（站点时区自然月）。 */
+            month: components["schemas"]["SicboStatBucket"];
+            /** @description 累计战绩。 */
+            total: components["schemas"]["SicboStatBucket"];
+        };
+        SicboHonor: {
+            /**
+             * Format: int64
+             * @description 财神爷（历史累计当过「财神」月榜榜首的月数；与盈亏榜月榜称号同源，永不清零）。
+             */
+            god_month: number;
+            /**
+             * Format: int64
+             * @description 财神（历史累计获得每日「财神」称号的天数；与盈亏榜每日称号同源，永不清零）。
+             */
+            king_month: number;
+            /**
+             * Format: int64
+             * @description 散财星君（历史累计当过「散财童子」月榜榜首的月数；与盈亏榜月榜称号同源，永不清零）。
+             */
+            big_charity_month: number;
+            /**
+             * Format: int64
+             * @description 散财童子（历史累计获得每日「散财童子」称号的天数；与盈亏榜每日称号同源，永不清零）。
+             */
+            charity_month: number;
+        };
+        SicboLeaderboardEntry: {
+            username: string;
+            /** @description 对应窗口净盈亏（返还减押注）。 */
+            net_pnl: components["schemas"]["SignedIntegerText"];
+            /**
+             * Format: int64
+             * @description 对应窗口已结算注数。
+             */
+            bets: number;
+            /**
+             * Format: int64
+             * @description 月榜=当月获得每日称号(财神/散财童子)的天数；日榜=当日是否为该称号得主(0/1)。
+             */
+            title_days: number;
+        };
+        SicboLeaderboards: {
+            /** @description 本月财神爷（每日财神称号次数累计降序）。 */
+            month_god: components["schemas"]["SicboLeaderboardEntry"][];
+            /** @description 今日财神（当日实时净盈利降序）。 */
+            today_god: components["schemas"]["SicboLeaderboardEntry"][];
+            /** @description 本月散财星君（每日散财童子称号次数累计降序）。 */
+            month_charity: components["schemas"]["SicboLeaderboardEntry"][];
+            /** @description 今日散财童子（当日实时净亏损升序）。 */
+            today_charity: components["schemas"]["SicboLeaderboardEntry"][];
+            /** @description 上月已公布的每月财神爷冠军（0~1 条，与月勋章结算同源；本月仅统计，次月 1 号公布）。 */
+            prev_month_god: components["schemas"]["SicboLeaderboardEntry"][];
+            /** @description 上月已公布的每月散财星君冠军（0~1 条，与月勋章结算同源；本月仅统计，次月 1 号公布）。 */
+            prev_month_charity: components["schemas"]["SicboLeaderboardEntry"][];
+        };
+        SicboRankEntry: {
+            username: string;
+            /** @description 对应窗口净盈亏（返还减押注）。 */
+            net_pnl: components["schemas"]["SignedIntegerText"];
+            /** @description 对应窗口总下注。 */
+            total_bet: components["schemas"]["SignedIntegerText"];
+            /**
+             * Format: int64
+             * @description 参与期数（按开奖期去重）。
+             */
+            rounds: number;
+            /**
+             * Format: int64
+             * @description 胜期数（整期净盈亏>0 的期数）。
+             */
+            win_rounds: number;
+            /**
+             * Format: int64
+             * @description 对应窗口已结算注数。
+             */
+            bets: number;
+        };
+        SicboRankPeriod: {
+            /** @description 盈利榜（净盈亏降序）。 */
+            winners: components["schemas"]["SicboRankEntry"][];
+            /** @description 亏损榜（净盈亏升序）。 */
+            losers: components["schemas"]["SicboRankEntry"][];
+        };
+        SicboRanks: {
+            /** @description 本日（站点时区自然日）。 */
+            day: components["schemas"]["SicboRankPeriod"];
+            /** @description 本周（站点时区周一至今日）。 */
+            week: components["schemas"]["SicboRankPeriod"];
+            /** @description 本月（站点时区自然月）。 */
+            month: components["schemas"]["SicboRankPeriod"];
+        };
+        PlayerMedal: {
+            name: string;
+            /** @description 勋章图片路径，可直接作为 img src（/api/v1/medal-artwork/...）。 */
+            image_path: string;
+        };
+        PlayerMedalEntry: {
+            username: string;
+            medals: components["schemas"]["PlayerMedal"][];
+        };
         MagicGamesOverview: {
             settings: components["schemas"]["MagicStoreSettings"];
             /** Format: int64 */
@@ -9299,6 +9659,23 @@ export interface components {
             open_challenges: components["schemas"]["PvPChallenge"][];
             my_challenges: components["schemas"]["PvPChallenge"][];
             recent_settled: components["schemas"]["PvPChallenge"][];
+            sicbo_current_round?: components["schemas"]["SicboRound"];
+            sicbo_recent_rounds?: components["schemas"]["SicboRound"][];
+            sicbo_recent_bets?: components["schemas"]["SicboBet"][];
+            sicbo_rebate: components["schemas"]["SicboRebate"];
+            /** @description 成长任务列表：未接取、进行中、可领奖、已完成四种状态。 */
+            magic_tasks: components["schemas"]["MagicTask"][];
+            sicbo_stats: components["schemas"]["SicboStats"];
+            /**
+             * Format: int64
+             * @description 当日已下注次数（站点时区自然日，按 placed_at 统计，含待开奖）。
+             */
+            sicbo_today_bets: number;
+            sicbo_honor?: components["schemas"]["SicboHonor"];
+            sicbo_leaderboards: components["schemas"]["SicboLeaderboards"];
+            sicbo_ranks: components["schemas"]["SicboRanks"];
+            /** @description 骰宝榜单玩家佩戴/工作组勋章（含图片路径），供用户名后展示真实勋章。 */
+            player_medals: components["schemas"]["PlayerMedalEntry"][];
         };
         ScratchCardReceipt: {
             card: components["schemas"]["ScratchCard"];
@@ -9355,6 +9732,40 @@ export interface components {
         };
         AcceptPvPChallengeRequest: {
             choice?: components["schemas"]["RPSChoice"];
+        };
+        PlaceSicboBetRequest: {
+            /**
+             * Format: uuid
+             * @description 玩家确认投注的期次 ID，封盘或跨期时拒绝下注。
+             */
+            round_id: string;
+            bet_type: components["schemas"]["SicboBetType"];
+            bet_number?: string;
+            /** Format: int64 */
+            amount: number;
+        };
+        SicboBetReceipt: {
+            bet: components["schemas"]["SicboBet"];
+            balance_after: components["schemas"]["SignedIntegerText"];
+            replayed?: boolean;
+        };
+        SicboRebateReceipt: {
+            date: string;
+            amount: components["schemas"]["SignedIntegerText"];
+            balance_after: components["schemas"]["SignedIntegerText"];
+            replayed?: boolean;
+        };
+        MagicTaskReceipt: {
+            code: string;
+            state: components["schemas"]["MagicTaskState"];
+            /** Format: int64 */
+            progress: number;
+            /** Format: int64 */
+            target: number;
+            /** Format: int64 */
+            reward: number;
+            balance_after: components["schemas"]["SignedIntegerText"];
+            replayed?: boolean;
         };
         /** @enum {string} */
         WorkgroupJoinMode: "staff_only" | "application";
@@ -14460,6 +14871,134 @@ export interface operations {
                     "application/json": components["schemas"]["PvPChallenge"];
                 };
             };
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            404: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    placeSicboBet: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceSicboBetRequest"];
+            };
+        };
+        responses: {
+            /** @description 注额已扣入游戏庄家，重放返回同一注。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SicboBetReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    claimSicboRebate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返还魔力已入账；同一天重复领取返回已领取的同一笔。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SicboRebateReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    acceptMagicTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path: {
+                task_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已接取；重复接取返回当前状态。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MagicTaskReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            404: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    claimMagicTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+                /** @description 浏览器为本次敏感变更生成并在安全重试时复用的 UUID。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                task_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 奖励已入账；重复领取返回已领取的同一笔。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MagicTaskReceipt"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
             401: components["responses"]["ProblemResponse"];
             403: components["responses"]["ProblemResponse"];
             404: components["responses"]["ProblemResponse"];

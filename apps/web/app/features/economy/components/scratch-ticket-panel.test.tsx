@@ -4,6 +4,10 @@ import { expect, it, vi } from "vitest"
 
 import type { MagicGamesOverview } from "~/features/economy/api/magic-store.queries"
 import { ScratchTicketPanel } from "~/features/economy/components/scratch-ticket-panel"
+import {
+  emptySicboOverview,
+  sicboSettings,
+} from "~/features/economy/test-utils/sicbo-settings"
 
 const { buy, draw } = vi.hoisted(() => ({ buy: vi.fn(), draw: vi.fn() }))
 
@@ -22,6 +26,7 @@ function overview(stock: number): MagicGamesOverview {
   return {
     settings: {
       games_enabled: true,
+      sicbo: sicboSettings,
       scratch: {
         enabled: true,
         ticket_mode: true,
@@ -50,6 +55,7 @@ function overview(stock: number): MagicGamesOverview {
     open_challenges: [],
     my_challenges: [],
     recent_settled: [],
+    ...emptySicboOverview,
   }
 }
 

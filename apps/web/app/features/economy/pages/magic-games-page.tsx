@@ -1,5 +1,6 @@
 import * as React from "react"
-import { Link } from "react-router"
+import { useQueryClient } from "@tanstack/react-query"
+import { Link, useSearchParams } from "react-router"
 import {
   CircleAlertIcon,
   DicesIcon,
@@ -46,8 +47,10 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group"
 import { useWebSession } from "~/features/auth/api/session.mutations"
+import { economyKeys } from "~/features/economy/api/economy.queries"
 import {
   isMagicRequestUncertain,
+  magicStoreKeys,
   type LotteryRound,
   type MagicGamesOverview,
   type PvPChallenge,
@@ -70,12 +73,76 @@ import { PageLayout } from "~/shared/components/page-layout"
 import { formatCompactDateTime } from "~/shared/formatters/date-time"
 import { formatInteger } from "~/shared/formatters/integer"
 
-type GameTab = "scratch" | "lottery" | "pvp"
+type GameTab = "scratch" | "lottery" | "pvp" | "sicbo"
+
+function SicboPanel() {
+  const frame = React.useRef<HTMLIFrameElement>(null)
+  const queryClient = useQueryClient()
+
+  React.useEffect(() => {
+    const element = frame.current
+    if (!element) return
+    const resize = () => {
+      const body = element.contentDocument?.body
+      if (body)
+        element.style.height = `${Math.ceil(body.getBoundingClientRect().height) + 2}px`
+    }
+    const observer = new ResizeObserver(resize)
+    const observe = () => {
+      observer.disconnect()
+      const body = element.contentDocument?.body
+      if (body) observer.observe(body)
+    }
+    const onUpdate = (event: MessageEvent) => {
+      if (
+        event.origin !== window.location.origin ||
+        event.source !== element.contentWindow ||
+        event.data !== "sicbo:update"
+      )
+        return
+      void queryClient.invalidateQueries({ queryKey: magicStoreKeys.all })
+      void queryClient.invalidateQueries({ queryKey: economyKeys.all })
+    }
+    observe()
+    element.addEventListener("load", observe)
+    window.addEventListener("message", onUpdate)
+    return () => {
+      observer.disconnect()
+      element.removeEventListener("load", observe)
+      window.removeEventListener("message", onUpdate)
+    }
+  }, [queryClient])
+
+  return (
+    <iframe
+      ref={frame}
+      src="/sicbo.html"
+      title="骰宝"
+      className="min-h-96 w-full rounded-xl border border-border bg-card"
+    />
+  )
+}
 
 export function MagicGamesPage() {
   const session = useWebSession()
   const games = useMagicGames(session.data?.user.id)
-  const [tab, setTab] = React.useState<GameTab>("scratch")
+  const [params, setParams] = useSearchParams()
+  const sicboEnabled = Boolean(
+    games.data?.settings.games_enabled && games.data.settings.sicbo?.enabled
+  )
+  const requested = params.get("tab")
+  const tab =
+    requested === "pvp" ||
+    requested === "lottery" ||
+    (requested === "sicbo" && sicboEnabled)
+      ? requested
+      : "scratch"
+  const setTab = (value: GameTab) => {
+    const next = new URLSearchParams(params)
+    if (value === "scratch") next.delete("tab")
+    else next.set("tab", value)
+    setParams(next, { replace: true, preventScrollReset: true })
+  }
 
   if (session.isPending || (session.data && games.isPending)) {
     return <MagicGamesSkeleton />
@@ -98,7 +165,7 @@ export function MagicGamesPage() {
           <CardHeader>
             <CardTitle>需要登录</CardTitle>
             <CardDescription>
-              登录后可参与刮刮乐、每日彩票和擂台。
+              登录后可查看并参与已开放的魔力小游戏。
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -157,7 +224,7 @@ export function MagicGamesPage() {
           ) : null}
 
           <Tabs value={tab} onValueChange={(value) => setTab(value as GameTab)}>
-            <TabsList>
+            <TabsList className="max-sm:w-full max-sm:[&_button]:px-1 max-sm:[&_svg]:hidden">
               <TabsTrigger value="scratch">
                 <SparklesIcon data-icon="inline-start" />
                 刮刮乐
@@ -170,6 +237,12 @@ export function MagicGamesPage() {
                 <SwordsIcon data-icon="inline-start" />
                 擂台
               </TabsTrigger>
+              {sicboEnabled ? (
+                <TabsTrigger value="sicbo">
+                  <DicesIcon data-icon="inline-start" />
+                  骰宝
+                </TabsTrigger>
+              ) : null}
             </TabsList>
             <TabsContent value="scratch" className="flex flex-col gap-4 pt-3">
               <ScratchPanel
@@ -190,6 +263,11 @@ export function MagicGamesPage() {
                 viewerId={session.data.user.id}
               />
             </TabsContent>
+            {sicboEnabled ? (
+              <TabsContent value="sicbo" className="flex flex-col gap-4 pt-3">
+                {tab === "sicbo" ? <SicboPanel /> : null}
+              </TabsContent>
+            ) : null}
           </Tabs>
         </>
       ) : null}

@@ -53,7 +53,7 @@ SELECT
     definition.is_workgroup, definition.sale_begin_at, definition.sale_end_at,
     definition.inventory,
     holding.id, holding.state, holding.priority, holding.expires_at,
-    holding.acquired_at, holding.version
+    holding.acquired_at, holding.version, holding.sicbo_slot
 FROM economy.medal_definitions AS definition
 LEFT JOIN economy.user_medals AS holding
   ON holding.medal_id = definition.id AND holding.user_id = $1
@@ -72,7 +72,7 @@ ORDER BY definition.priority DESC, definition.id`, userID)
 		if activeHolding {
 			result.OwnedCount++
 			activeBenefit := item.IsWorkgroup || item.Holding.State == StateWearing
-			if !item.IsWorkgroup && item.Holding.State == StateWearing {
+			if !item.IsWorkgroup && item.Holding.SicboSlot == nil && item.Holding.State == StateWearing {
 				result.WearingCount++
 			}
 			if activeBenefit {
@@ -103,7 +103,7 @@ ORDER BY definition.priority DESC, definition.id`, userID)
 
 func scanMemberMedal(row rowScanner) (MemberMedal, error) {
 	var result MemberMedal
-	var description, largeImage, smallImage, acquisition, state pgtype.Text
+	var description, largeImage, smallImage, acquisition, state, sicboSlot pgtype.Text
 	var saleBegin, saleEnd, expiresAt, acquiredAt pgtype.Timestamptz
 	var inventory, holdingID, holdingPriority, holdingVersion pgtype.Int8
 	if err := row.Scan(
@@ -111,7 +111,7 @@ func scanMemberMedal(row rowScanner) (MemberMedal, error) {
 		&acquisition, &result.ShopVisible, &result.Price, &result.DurationDays, &result.UploadBonusBPS,
 		&result.DownloadDiscountBPS, &result.MagicBonusBPS, &result.InviteBonus,
 		&result.IsWorkgroup, &saleBegin, &saleEnd, &inventory,
-		&holdingID, &state, &holdingPriority, &expiresAt, &acquiredAt, &holdingVersion,
+		&holdingID, &state, &holdingPriority, &expiresAt, &acquiredAt, &holdingVersion, &sicboSlot,
 	); err != nil {
 		return MemberMedal{}, fmt.Errorf("scan member medal: %w", err)
 	}
@@ -127,7 +127,8 @@ func scanMemberMedal(row rowScanner) (MemberMedal, error) {
 	}
 	if holdingID.Valid {
 		holding := Holding{
-			ID: holdingID.Int64, State: state.String, Priority: holdingPriority.Int64,
+			SicboSlot: textPointer(sicboSlot),
+			ID:        holdingID.Int64, State: state.String, Priority: holdingPriority.Int64,
 			ExpiresAt: timePointer(expiresAt), AcquiredAt: acquiredAt.Time.UTC(), Version: holdingVersion.Int64,
 		}
 		result.Holding = &holding
@@ -312,17 +313,17 @@ func (repository *PostgresRepository) SetWearing(ctx context.Context, command We
 		return Holding{}, ErrDisabled
 	}
 	var holding Holding
-	var isWorkgroup bool
+	var isWorkgroup, isSicboTitle bool
 	var expires pgtype.Timestamptz
 	err = tx.QueryRow(ctx, `
 SELECT holding.id, holding.state, holding.priority, holding.expires_at,
-       holding.acquired_at, holding.version, definition.is_workgroup
+       holding.acquired_at, holding.version, definition.is_workgroup, holding.sicbo_slot IS NOT NULL
 FROM economy.user_medals AS holding
 JOIN economy.medal_definitions AS definition ON definition.id = holding.medal_id
 WHERE holding.user_id = $1 AND holding.medal_id = $2
 FOR UPDATE OF holding`, command.UserID, command.MedalID).Scan(
 		&holding.ID, &holding.State, &holding.Priority, &expires,
-		&holding.AcquiredAt, &holding.Version, &isWorkgroup,
+		&holding.AcquiredAt, &holding.Version, &isWorkgroup, &isSicboTitle,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Holding{}, ErrNotFound
@@ -344,6 +345,9 @@ FOR UPDATE OF holding`, command.UserID, command.MedalID).Scan(
 	if isWorkgroup {
 		return Holding{}, ErrWorkgroupManaged
 	}
+	if isSicboTitle {
+		return Holding{}, ErrSicboManaged
+	}
 	if holding.ExpiresAt != nil && !holding.ExpiresAt.After(command.Now) {
 		return Holding{}, ErrExpired
 	}
@@ -361,6 +365,7 @@ SELECT count(*)::bigint
 FROM economy.user_medals AS other
 JOIN economy.medal_definitions AS definition ON definition.id = other.medal_id
 WHERE other.user_id = $1 AND other.state = 'wearing' AND NOT definition.is_workgroup
+  AND other.sicbo_slot IS NULL
   AND (other.expires_at IS NULL OR other.expires_at > $2)`, command.UserID, command.Now).Scan(&wearing); err != nil {
 			return Holding{}, fmt.Errorf("count wearing medals: %w", err)
 		}
@@ -408,6 +413,7 @@ SELECT holding.id, holding.medal_id, holding.state, holding.priority,
 FROM economy.user_medals AS holding
 JOIN economy.medal_definitions AS definition ON definition.id = holding.medal_id
 WHERE holding.user_id = $1 AND holding.state = 'wearing' AND NOT definition.is_workgroup
+  AND holding.sicbo_slot IS NULL
   AND (holding.expires_at IS NULL OR holding.expires_at > $2)
 ORDER BY holding.priority DESC, holding.id
 FOR UPDATE OF holding`, command.UserID, command.Now)
@@ -482,6 +488,11 @@ func appendUserBenefitRevision(ctx context.Context, tx pgx.Tx, userID uuid.UUID,
 	// Keep the audit reference a Go string. PostgreSQL otherwise infers a text
 	// parameter through concatenation, which pgx cannot encode from an int64.
 	sourceReference := fmt.Sprintf("medal-wear:%d:v%d", medalID, holdingVersion)
+	return appendBenefitRevisionAt(ctx, tx, userID, sourceReference, occurredAt)
+}
+
+// Use the event instant for both timestamps, including delayed expiry events.
+func appendBenefitRevisionAt(ctx context.Context, tx pgx.Tx, userID uuid.UUID, sourceReference string, occurredAt time.Time) error {
 	_, err := tx.Exec(ctx, `
 WITH latest AS MATERIALIZED (
     SELECT revision, effective_from, vip_enabled, vip_until, medal_bonus_bps
@@ -562,9 +573,10 @@ INSERT INTO economy.user_medals AS holding (
 ) VALUES ($1, $2, 'owned', $3, $4, $5, $6, $6)
 ON CONFLICT (user_id, medal_id) DO UPDATE
 SET state = 'owned', priority = EXCLUDED.priority, expires_at = EXCLUDED.expires_at,
-    granted_by = EXCLUDED.granted_by, note = NULL, acquired_at = EXCLUDED.acquired_at,
+    granted_by = EXCLUDED.granted_by, note = NULL, acquired_at = EXCLUDED.acquired_at, sicbo_slot = NULL,
     updated_at = EXCLUDED.updated_at, last_reward_at = NULL, version = holding.version + 1
 WHERE holding.expires_at <= EXCLUDED.acquired_at
+  AND (holding.sicbo_slot IS NULL OR holding.state <> 'commemorative')
 RETURNING id`, userID, medalID, priority, expiresAt, grantedBy, now).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrAlreadyOwned

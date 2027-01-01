@@ -24,6 +24,7 @@ var (
 	ErrAlreadyOwned        = errors.New("medal is already owned")
 	ErrWearLimit           = errors.New("medal wear limit reached")
 	ErrWorkgroupManaged    = errors.New("workgroup medal is automatically active")
+	ErrSicboManaged        = errors.New("sicbo title medal is automatically active")
 	ErrExpired             = errors.New("medal holding expired")
 	ErrNoChange            = errors.New("medal state did not change")
 	ErrInsufficientMagic   = errors.New("magic balance is insufficient")
@@ -174,6 +175,9 @@ type GrantCommand struct {
 	ActorID       uuid.UUID
 	OccurredAt    time.Time
 	Authorization authz.Decision
+	// Only the title worker supplies a dedicated slot and calendar boundary.
+	SicboSlot string
+	ExpiresAt *time.Time
 }
 
 type GrantReceipt struct {
@@ -251,6 +255,7 @@ type Holding struct {
 	ExpiresAt  *time.Time
 	AcquiredAt time.Time
 	Version    int64
+	SicboSlot  *string
 }
 
 // MemberMedal deliberately omits site-wide holder counts from the member

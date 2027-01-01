@@ -52,8 +52,13 @@ FOR UPDATE`, command.UserID, command.MedalID).Scan(&userMedalID, &state, &versio
 
 	nextVersion := version + 1
 	if _, err := tx.Exec(ctx, `
-UPDATE economy.user_medals
-SET state = 'owned',
+UPDATE economy.user_medals AS holding
+SET state = CASE WHEN holding.sicbo_slot IS NOT NULL AND holding.expires_at > $3
+    AND NOT EXISTS (
+        SELECT 1 FROM economy.user_medals AS other
+        WHERE other.user_id = holding.user_id AND other.sicbo_slot = holding.sicbo_slot
+          AND other.state = 'wearing'
+    ) THEN 'wearing' ELSE 'owned' END,
     priority = (SELECT definition.priority FROM economy.medal_definitions AS definition WHERE definition.id = $2),
     updated_at = $3, version = $4
 WHERE id = $1`, userMedalID, command.MedalID, command.OccurredAt, nextVersion); err != nil {

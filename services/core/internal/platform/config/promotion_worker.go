@@ -21,6 +21,7 @@ type PromotionWorkerConfig struct {
 	WorkgroupEnforcementBatch    int
 	HaremRewardInterval          time.Duration
 	HaremRewardBatch             int
+	SicboTitleMedalGrantorID     string
 }
 
 func LoadPromotionWorker() (PromotionWorkerConfig, error) {
@@ -118,5 +119,6 @@ func LoadPromotionWorker() (PromotionWorkerConfig, error) {
 		WorkgroupEnforcementBatch:    workgroupEnforcementBatch,
 		HaremRewardInterval:          haremRewardInterval,
 		HaremRewardBatch:             haremRewardBatch,
+		SicboTitleMedalGrantorID:     strings.TrimSpace(os.Getenv("PEERGO_SICBO_TITLE_MEDAL_GRANTOR_ID")),
 	}, nil
 }

@@ -27,7 +27,7 @@ export default defineConfig({
   },
   expect: { timeout: 10_000 },
   webServer: {
-    command: `node_modules/.bin/vite preview --host 127.0.0.1 --port ${port}`,
+    command: `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port ${port}`,
     // Probe a Vite-owned static asset so CI never depends on Core being up.
     url: `${baseURL}/favicon.ico`,
     reuseExistingServer: !process.env.CI,

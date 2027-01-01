@@ -28,6 +28,10 @@ type MagicStoreService interface {
 	CreateChallenge(context.Context, string, string, uuid.UUID, magicstore.PvPMode, int64, magicstore.RPSChoice, string) (magicstore.PvPChallenge, uuid.UUID, error)
 	AcceptChallenge(context.Context, string, string, uuid.UUID, magicstore.RPSChoice) (magicstore.PvPChallenge, uuid.UUID, error)
 	CancelChallenge(context.Context, string, string, uuid.UUID) (magicstore.PvPChallenge, uuid.UUID, error)
+	PlaceSicboBet(context.Context, string, string, uuid.UUID, uuid.UUID, magicstore.SicboBetType, string, int64) (magicstore.SicboReceipt, error)
+	ClaimSicboRebate(context.Context, string, string) (magicstore.SicboRebateReceipt, error)
+	AcceptMagicTask(context.Context, string, string, string) (magicstore.MagicTaskReceipt, error)
+	ClaimMagicTask(context.Context, string, string, string) (magicstore.MagicTaskReceipt, error)
 }
 
 type MagicStoreAdministrationService interface {
@@ -78,6 +82,15 @@ var magicStoreProblems = []struct {
 	{magicstore.ErrChallengeClosed, magicProblemSpec{http.StatusConflict, "pvp_challenge_closed", "擂台已结束", "这个擂台已被应战、撤回或过期。"}},
 	{magicstore.ErrChallengeOwn, magicProblemSpec{http.StatusConflict, "pvp_challenge_own", "不能应战自己", "请等待其他会员应战。"}},
 	{magicstore.ErrChallengeOpenLimit, magicProblemSpec{http.StatusConflict, "pvp_challenge_open_limit", "开放擂台过多", "请等已有擂台结束或撤回后再发起。"}},
+	{magicstore.ErrSicboClosed, magicProblemSpec{http.StatusConflict, "sicbo_closed", "本期已封盘", "本期已停止下注，请等下一期开奖。"}},
+	{magicstore.ErrSicboBetLimit, magicProblemSpec{http.StatusConflict, "sicbo_bet_limit", "本期已下注", "每期只能下注一次，请等下一期。"}},
+	{magicstore.ErrSicboDailyBetLimit, magicProblemSpec{http.StatusConflict, "sicbo_daily_bet_limit", "今日下注次数已用完", "今日下注次数已达上限，明天再来试试手气。"}},
+	{magicstore.ErrSicboRebateUnavailable, magicProblemSpec{http.StatusConflict, "sicbo_rebate_unavailable", "暂无可领取返还", "昨天没有骰宝净亏损，今天没有可领取的返还。"}},
+	{magicstore.ErrSicboRebateGroupOnly, magicProblemSpec{http.StatusForbidden, "sicbo_rebate_group_only", "组内成员专享", "「卷土重来」每日任务仅限工作组成员（转种组 / 种审组 / 保种组）领取。"}},
+
+	{magicstore.ErrMagicTaskNotFound, magicProblemSpec{http.StatusNotFound, "magic_task_not_found", "任务不存在", "这个任务已经下线，请刷新页面。"}},
+	{magicstore.ErrMagicTaskNotAccepted, magicProblemSpec{http.StatusConflict, "magic_task_not_accepted", "还未接取任务", "请先点击领取任务，再开始累计进度。"}},
+	{magicstore.ErrMagicTaskIncomplete, magicProblemSpec{http.StatusConflict, "magic_task_incomplete", "任务尚未完成", "完成当前任务目标后才能领取奖励。"}},
 }
 
 // magicResponse turns a known magic store error into the operation's problem
@@ -281,6 +294,117 @@ func (h *Handler) BuyLotteryTickets(ctx context.Context, request generated.BuyLo
 	}, nil
 }
 
+func (h *Handler) PlaceSicboBet(ctx context.Context, request generated.PlaceSicboBetRequestObject) (generated.PlaceSicboBetResponseObject, error) {
+	if h.magicStore == nil {
+		return nil, errMagicStoreUnavailable
+	}
+	build := func(p generated.Problem) (generated.PlaceSicboBetResponseObject, bool) {
+		switch p.Status {
+		case http.StatusBadRequest:
+			return generated.PlaceSicboBet400ApplicationProblemPlusJSONResponse{ProblemResponseApplicationProblemPlusJSONResponse: problemEnvelope(p)}, true
+		case http.StatusUnauthorized:
+			return generated.PlaceSicboBet401ApplicationProblemPlusJSONResponse(p), true
+		case http.StatusForbidden:
+			return generated.PlaceSicboBet403ApplicationProblemPlusJSONResponse(p), true
+		case http.StatusConflict:
+			return generated.PlaceSicboBet409ApplicationProblemPlusJSONResponse(p), true
+		}
+		return nil, false
+	}
+	if request.Body == nil {
+		return magicResponse(ctx, magicstore.ErrInput, build)
+	}
+	betNumber := ""
+	if request.Body.BetNumber != nil {
+		betNumber = *request.Body.BetNumber
+	}
+	receipt, err := h.magicStore.PlaceSicboBet(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken),
+		request.Params.IdempotencyKey, request.Body.RoundId, magicstore.SicboBetType(request.Body.BetType), betNumber, request.Body.Amount)
+	if err != nil {
+		return magicResponse(ctx, err, build)
+	}
+	return generated.PlaceSicboBet201JSONResponse{
+		Bet: sicboBetDTO(receipt.Bet), BalanceAfter: strconv.FormatInt(receipt.BalanceAfter, 10),
+		Replayed: &receipt.Replayed,
+	}, nil
+}
+
+func (h *Handler) ClaimSicboRebate(ctx context.Context, request generated.ClaimSicboRebateRequestObject) (generated.ClaimSicboRebateResponseObject, error) {
+	if h.magicStore == nil {
+		return nil, errMagicStoreUnavailable
+	}
+	receipt, err := h.magicStore.ClaimSicboRebate(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken))
+	if err != nil {
+		return magicResponse(ctx, err, func(p generated.Problem) (generated.ClaimSicboRebateResponseObject, bool) {
+			switch p.Status {
+			case http.StatusBadRequest:
+				return generated.ClaimSicboRebate400ApplicationProblemPlusJSONResponse{ProblemResponseApplicationProblemPlusJSONResponse: problemEnvelope(p)}, true
+			case http.StatusUnauthorized:
+				return generated.ClaimSicboRebate401ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusForbidden:
+				return generated.ClaimSicboRebate403ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusConflict:
+				return generated.ClaimSicboRebate409ApplicationProblemPlusJSONResponse(p), true
+			}
+			return nil, false
+		})
+	}
+	return generated.ClaimSicboRebate201JSONResponse{
+		Date: receipt.Date, Amount: strconv.FormatInt(receipt.Amount, 10),
+		BalanceAfter: strconv.FormatInt(receipt.BalanceAfter, 10), Replayed: &receipt.Replayed,
+	}, nil
+}
+
+func (h *Handler) AcceptMagicTask(ctx context.Context, request generated.AcceptMagicTaskRequestObject) (generated.AcceptMagicTaskResponseObject, error) {
+	if h.magicStore == nil {
+		return nil, errMagicStoreUnavailable
+	}
+	receipt, err := h.magicStore.AcceptMagicTask(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken), request.TaskCode)
+	if err != nil {
+		return magicResponse(ctx, err, func(p generated.Problem) (generated.AcceptMagicTaskResponseObject, bool) {
+			switch p.Status {
+			case http.StatusBadRequest:
+				return generated.AcceptMagicTask400ApplicationProblemPlusJSONResponse{ProblemResponseApplicationProblemPlusJSONResponse: problemEnvelope(p)}, true
+			case http.StatusUnauthorized:
+				return generated.AcceptMagicTask401ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusForbidden:
+				return generated.AcceptMagicTask403ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusNotFound:
+				return generated.AcceptMagicTask404ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusConflict:
+				return generated.AcceptMagicTask409ApplicationProblemPlusJSONResponse(p), true
+			}
+			return nil, false
+		})
+	}
+	return generated.AcceptMagicTask200JSONResponse(magicTaskReceiptDTO(receipt)), nil
+}
+
+func (h *Handler) ClaimMagicTask(ctx context.Context, request generated.ClaimMagicTaskRequestObject) (generated.ClaimMagicTaskResponseObject, error) {
+	if h.magicStore == nil {
+		return nil, errMagicStoreUnavailable
+	}
+	receipt, err := h.magicStore.ClaimMagicTask(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken), request.TaskCode)
+	if err != nil {
+		return magicResponse(ctx, err, func(p generated.Problem) (generated.ClaimMagicTaskResponseObject, bool) {
+			switch p.Status {
+			case http.StatusBadRequest:
+				return generated.ClaimMagicTask400ApplicationProblemPlusJSONResponse{ProblemResponseApplicationProblemPlusJSONResponse: problemEnvelope(p)}, true
+			case http.StatusUnauthorized:
+				return generated.ClaimMagicTask401ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusForbidden:
+				return generated.ClaimMagicTask403ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusNotFound:
+				return generated.ClaimMagicTask404ApplicationProblemPlusJSONResponse(p), true
+			case http.StatusConflict:
+				return generated.ClaimMagicTask409ApplicationProblemPlusJSONResponse(p), true
+			}
+			return nil, false
+		})
+	}
+	return generated.ClaimMagicTask200JSONResponse(magicTaskReceiptDTO(receipt)), nil
+}
+
 func (h *Handler) CreatePvPChallenge(ctx context.Context, request generated.CreatePvPChallengeRequestObject) (generated.CreatePvPChallengeResponseObject, error) {
 	if h.magicStore == nil {
 		return nil, errMagicStoreUnavailable
@@ -425,7 +549,7 @@ func (h *Handler) UpdateMagicStoreSettings(ctx context.Context, request generate
 	case errors.Is(err, magicstore.ErrInput):
 		return inputProblem(), nil
 	case errors.Is(err, authz.ErrForbidden):
-		problem := newProblemFromContext(ctx, http.StatusForbidden, "magic_store_update_denied", "没有权限修改魔力商店", "当前后台身份没有 economy.magicstore.update 权限。")
+		problem := newProblemFromContext(ctx, http.StatusForbidden, "magic_store_update_denied", "没有权限修改魔力商店", "保存设置需要魔力商店修改权限，变更骰宝头衔勋章还需要勋章授予权限。")
 		return generated.UpdateMagicStoreSettings403ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, magicstore.ErrSettingsConflict):
 		problem := newProblemFromContext(ctx, http.StatusConflict, "magic_store_settings_conflict", "配置已经变化", "当前编辑基于旧版本，请重新载入后再提交。")
@@ -625,6 +749,210 @@ func magicGamesOverviewDTO(overview magicstore.GamesOverview, viewer uuid.UUID) 
 	if overview.PreviousRound != nil {
 		round := lotteryRoundDTO(*overview.PreviousRound)
 		result.PreviousRound = &round
+	}
+	if overview.SicboCurrentRound != nil {
+		round := sicboRoundDTO(*overview.SicboCurrentRound)
+		result.SicboCurrentRound = &round
+	}
+	recentRounds := make([]generated.SicboRound, 0, len(overview.SicboRecentRounds))
+	for _, round := range overview.SicboRecentRounds {
+		recentRounds = append(recentRounds, sicboRoundDTO(round))
+	}
+	result.SicboRecentRounds = &recentRounds
+	recentBets := make([]generated.SicboBet, 0, len(overview.SicboRecentBets))
+	for _, bet := range overview.SicboRecentBets {
+		recentBets = append(recentBets, sicboBetDTO(bet))
+	}
+	result.SicboRecentBets = &recentBets
+	result.SicboRebate = sicboRebateDTO(overview.SicboRebate)
+	tasks := make([]generated.MagicTask, 0, len(overview.MagicTasks))
+	for _, task := range overview.MagicTasks {
+		tasks = append(tasks, magicTaskDTO(task))
+	}
+	result.MagicTasks = tasks
+	result.SicboStats = sicboStatsDTO(overview.SicboStats)
+	result.SicboTodayBets = overview.SicboTodayBets
+	result.SicboHonor = &generated.SicboHonor{
+		GodMonth:        overview.SicboHonor.GodMonth,
+		KingMonth:       overview.SicboHonor.KingMonth,
+		BigCharityMonth: overview.SicboHonor.BigCharityMonth,
+		CharityMonth:    overview.SicboHonor.CharityMonth,
+	}
+	result.SicboLeaderboards = sicboLeaderboardsDTO(overview.SicboLeaderboards)
+	result.SicboRanks = sicboRanksDTO(overview.SicboRanks)
+	playerMedals := make([]generated.PlayerMedalEntry, 0, len(overview.PlayerMedals))
+	for _, entry := range overview.PlayerMedals {
+		medals := make([]generated.PlayerMedal, 0, len(entry.Medals))
+		for _, medal := range entry.Medals {
+			medals = append(medals, generated.PlayerMedal{Name: medal.Name, ImagePath: medal.ImagePath})
+		}
+		playerMedals = append(playerMedals, generated.PlayerMedalEntry{Username: entry.Username, Medals: medals})
+	}
+	result.PlayerMedals = playerMedals
+	return result
+}
+
+func sicboStatBucketDTO(bucket magicstore.SicboStatBucket) generated.SicboStatBucket {
+	return generated.SicboStatBucket{
+		Bets:   bucket.Bets,
+		Wins:   bucket.Wins,
+		Losses: bucket.Losses,
+		NetPnl: generated.SignedIntegerText(strconv.FormatInt(bucket.NetPnL, 10)),
+	}
+}
+
+func sicboStatsDTO(stats magicstore.SicboStats) generated.SicboStats {
+	return generated.SicboStats{
+		Today: sicboStatBucketDTO(stats.Today),
+		Month: sicboStatBucketDTO(stats.Month),
+		Total: sicboStatBucketDTO(stats.Total),
+	}
+}
+
+func sicboLeaderboardRowsDTO(rows []magicstore.SicboLeaderboardEntry) []generated.SicboLeaderboardEntry {
+	out := make([]generated.SicboLeaderboardEntry, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, generated.SicboLeaderboardEntry{
+			Username:  row.Username,
+			NetPnl:    generated.SignedIntegerText(strconv.FormatInt(row.NetPnL, 10)),
+			Bets:      row.Bets,
+			TitleDays: row.TitleDays,
+		})
+	}
+	return out
+}
+
+func sicboLeaderboardsDTO(lb magicstore.SicboLeaderboards) generated.SicboLeaderboards {
+	return generated.SicboLeaderboards{
+		MonthGod:         sicboLeaderboardRowsDTO(lb.MonthGod),
+		TodayGod:         sicboLeaderboardRowsDTO(lb.TodayGod),
+		MonthCharity:     sicboLeaderboardRowsDTO(lb.MonthCharity),
+		TodayCharity:     sicboLeaderboardRowsDTO(lb.TodayCharity),
+		PrevMonthGod:     sicboLeaderboardRowsDTO(lb.PrevMonthGod),
+		PrevMonthCharity: sicboLeaderboardRowsDTO(lb.PrevMonthCharity),
+	}
+}
+
+func sicboRankRowsDTO(rows []magicstore.SicboRankEntry) []generated.SicboRankEntry {
+	out := make([]generated.SicboRankEntry, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, generated.SicboRankEntry{
+			Username:  row.Username,
+			NetPnl:    generated.SignedIntegerText(strconv.FormatInt(row.NetPnL, 10)),
+			TotalBet:  generated.SignedIntegerText(strconv.FormatInt(row.TotalBet, 10)),
+			Rounds:    row.Rounds,
+			WinRounds: row.WinRounds,
+			Bets:      row.Bets,
+		})
+	}
+	return out
+}
+
+func sicboRankPeriodDTO(p magicstore.SicboRankPeriod) generated.SicboRankPeriod {
+	return generated.SicboRankPeriod{
+		Winners: sicboRankRowsDTO(p.Winners),
+		Losers:  sicboRankRowsDTO(p.Losers),
+	}
+}
+
+func sicboRanksDTO(r magicstore.SicboRanks) generated.SicboRanks {
+	return generated.SicboRanks{
+		Day:   sicboRankPeriodDTO(r.Day),
+		Week:  sicboRankPeriodDTO(r.Week),
+		Month: sicboRankPeriodDTO(r.Month),
+	}
+}
+
+func sicboRebateDTO(rebate magicstore.SicboRebateStatus) generated.SicboRebate {
+	result := generated.SicboRebate{
+		Date: rebate.Date, Eligible: rebate.Eligible, Loss: generated.SignedIntegerText(strconv.FormatInt(rebate.Loss, 10)),
+		RateBps: rebate.RateBPS, Amount: generated.SignedIntegerText(strconv.FormatInt(rebate.Amount, 10)),
+		Claimed: rebate.Claimed,
+	}
+	if rebate.Claimed {
+		value := generated.SignedIntegerText(strconv.FormatInt(rebate.ClaimedAmount, 10))
+		result.ClaimedAmount = &value
+	}
+	return result
+}
+
+func magicTaskDTO(task magicstore.MagicTaskProgress) generated.MagicTask {
+	return generated.MagicTask{
+		Code: task.Code, Icon: task.Icon, Title: task.Title, Description: task.Description,
+		Metric: generated.MagicTaskMetric(task.Metric), Target: task.Target, Progress: task.Progress,
+		Reward: task.Reward, State: generated.MagicTaskState(task.State),
+		Cycle: generated.MagicTaskCycle(task.Cycle),
+	}
+}
+
+func magicTaskReceiptDTO(receipt magicstore.MagicTaskReceipt) generated.MagicTaskReceipt {
+	replayed := receipt.Replayed
+	return generated.MagicTaskReceipt{
+		Code: receipt.Code, State: generated.MagicTaskState(receipt.State), Progress: receipt.Progress,
+		Target: receipt.Target, Reward: receipt.Reward,
+		BalanceAfter: generated.SignedIntegerText(strconv.FormatInt(receipt.BalanceAfter, 10)),
+		Replayed:     &replayed,
+	}
+}
+
+func sicboOddsDTO(odds magicstore.SicboOdds) generated.SicboOddsSettings {
+	return generated.SicboOddsSettings{
+		BigSmallBps: odds.BigSmallBPS, TripleAnyBps: odds.TripleAnyBPS,
+		StraightAnyBps: odds.StraightAnyBPS, NumberTripleBps: odds.NumberTripleBPS,
+		NumberStraightBps: odds.NumberStraightBPS, NumberOtherBps: odds.NumberOtherBPS,
+	}
+}
+
+func sicboBetDTO(bet magicstore.SicboBet) generated.SicboBet {
+	result := generated.SicboBet{
+		Id: bet.ID, RoundId: bet.RoundID, RoundNumber: bet.RoundNumber,
+		UserId: bet.UserID, Username: bet.Username, BetType: generated.SicboBetType(bet.BetType),
+		Amount: strconv.FormatInt(bet.Amount, 10), OddsBps: bet.OddsBPS, PlacedAt: bet.PlacedAt,
+	}
+	if bet.BetNumber != "" {
+		result.BetNumber = &bet.BetNumber
+	}
+	if bet.Payout != nil {
+		value := strconv.FormatInt(*bet.Payout, 10)
+		result.Payout = &value
+	}
+	result.IsWin = bet.IsWin
+	return result
+}
+
+func sicboRoundDTO(round magicstore.SicboRound) generated.SicboRound {
+	result := generated.SicboRound{
+		Id: round.ID, RoundNumber: round.RoundNumber, Status: generated.SicboRoundStatus(round.Status),
+		SeedSha256: hex.EncodeToString(round.SeedSHA256[:]), Odds: sicboOddsDTO(round.Odds),
+		OpensAt: round.OpensAt, LockAt: round.LockAt, DrawAt: round.DrawAt,
+		TotalStake:  strconv.FormatInt(round.TotalStake, 10),
+		TotalPayout: strconv.FormatInt(round.TotalPayout, 10), BetCount: round.BetCount,
+	}
+	if round.Status == "drawn" && len(round.Seed) > 0 {
+		seed := hex.EncodeToString(round.Seed)
+		result.Seed = &seed
+	}
+	if round.Dice != nil {
+		dice := []int{round.Dice[0], round.Dice[1], round.Dice[2]}
+		result.Dice = &dice
+	}
+	if round.Analysis != nil {
+		bigSmall := generated.SicboRoundBigSmall(round.Analysis.BigSmall)
+		result.BigSmall = &bigSmall
+		isStraight := round.Analysis.IsStraight
+		result.IsStraight = &isStraight
+	}
+	result.DrawnAt = round.DrawnAt
+	if len(round.Bets) > 0 {
+		bets := make([]generated.SicboBet, 0, len(round.Bets))
+		for _, bet := range round.Bets {
+			bets = append(bets, sicboBetDTO(bet))
+		}
+		result.Bets = &bets
+	}
+	if round.MyBet != nil {
+		bet := sicboBetDTO(*round.MyBet)
+		result.MyBet = &bet
 	}
 	return result
 }

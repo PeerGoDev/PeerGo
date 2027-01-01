@@ -233,6 +233,26 @@ func (repository *PostgresRepository) List(ctx context.Context, userID uuid.UUID
 				return Page{}, ErrInvariant
 			}
 			item.ContentTip = payload
+		case KindSicboTitle:
+			if !row.SicboTitleKind.Valid || !row.SicboTitlePeriod.Valid ||
+				!row.SicboTitleMedalID.Valid || !row.SicboTitleMedalName.Valid ||
+				!row.SicboTitleNetPnl.Valid || !row.SicboTitleMagicBonusBps.Valid ||
+				!row.SicboTitleExpiresAt.Valid {
+				return Page{}, ErrInvariant
+			}
+			payload := &SicboTitleNotification{
+				TitleKind:     strings.TrimSpace(row.SicboTitleKind.String),
+				Period:        strings.TrimSpace(row.SicboTitlePeriod.String),
+				MedalID:       row.SicboTitleMedalID.Int64,
+				MedalName:     strings.TrimSpace(row.SicboTitleMedalName.String),
+				NetPnL:        row.SicboTitleNetPnl.Int64,
+				MagicBonusBPS: int(row.SicboTitleMagicBonusBps.Int32),
+				ExpiresAt:     row.SicboTitleExpiresAt.Time.UTC(),
+			}
+			if !validSicboTitleNotification(payload) {
+				return Page{}, ErrInvariant
+			}
+			item.SicboTitle = payload
 		default:
 			return Page{}, ErrInvariant
 		}

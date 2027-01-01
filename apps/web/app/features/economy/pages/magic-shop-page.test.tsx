@@ -10,6 +10,7 @@ import {
   type MagicShopOverview,
 } from "~/features/economy/api/magic-store.queries"
 import { MagicShopPage } from "./magic-shop-page"
+import { sicboSettings } from "~/features/economy/test-utils/sicbo-settings"
 
 const overview: MagicShopOverview = {
   settings: {
@@ -36,6 +37,7 @@ const overview: MagicShopOverview = {
       maximum_holding: 10,
     },
     games_enabled: false,
+    sicbo: sicboSettings,
     scratch: { enabled: false, price: 100, daily_limit: 20, prizes: [] },
     lottery: {
       enabled: false,

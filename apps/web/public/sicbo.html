@@ -1,0 +1,4369 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>骰宝 · 游戏中心</title>
+    <style>
+      /* === CONFIG 视觉 === */
+      :root {
+        --bg: #f5f7fa;
+        --card: #ffffff;
+        --line: #e3e8ef;
+        --text: #2c3e50;
+        --muted: #58697e;
+        --brand: #e74c3c;
+        --brand-2: #f07c6a;
+        --brand-light: #fdedec;
+        --brand-lighter: #fef5f3;
+        --gold: #f59e0b;
+        --red: #e74c3c;
+        --green: #27ae60;
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 13px;
+        line-height: 1.5;
+        padding: 12px;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+
+      /* === 封面横幅（游戏规则） === */
+      .cover {
+        background: linear-gradient(120deg, #e74c3c, #f07c6a 60%, #f5a899);
+        border-radius: 12px;
+        padding: 22px 28px;
+        margin-bottom: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: #fff;
+        box-shadow: 0 4px 16px rgba(231, 76, 60, 0.2);
+      }
+      .cover-left h1 {
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: 4px;
+        margin-bottom: 4px;
+      }
+      .cover-left .tagline {
+        font-size: 13px;
+        opacity: 0.9;
+        letter-spacing: 1px;
+      }
+      .cover-left .badges {
+        margin-top: 12px;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .cover-left .badge {
+        background: rgba(255, 255, 255, 0.18);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        padding: 3px 10px;
+        border-radius: 12px;
+        font-size: 11px;
+      }
+      .cover-dice {
+        display: flex;
+        gap: 10px;
+      }
+      .cover-die {
+        width: 52px;
+        height: 52px;
+        border-radius: 10px;
+        background: #fff;
+        display: grid;
+        grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+        padding: 9px;
+        gap: 2px;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
+      }
+      .cover-die i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #4a9eff, #1652c4);
+        opacity: 0;
+        align-self: center;
+        justify-self: center;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+      }
+      .cover-die i.on {
+        opacity: 1;
+      }
+      .cover-die.red-die i.on {
+        background: radial-gradient(circle at 35% 30%, #ff6b5a, #d62828);
+      }
+      .cover-die.rolling {
+        animation: die-shake 0.34s linear infinite;
+      }
+      @keyframes die-shake {
+        0% {
+          transform: rotate(-8deg) scale(0.94);
+        }
+        50% {
+          transform: rotate(8deg) scale(1.06);
+        }
+        100% {
+          transform: rotate(-8deg) scale(0.94);
+        }
+      }
+
+      /* === 顶栏 === */
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px 20px;
+        margin-bottom: 14px;
+        box-shadow: var(--shadow);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+      }
+      .brand-logo {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        flex: none;
+        position: relative;
+        background: linear-gradient(135deg, var(--brand), var(--brand-2));
+        box-shadow: 0 2px 6px rgba(231, 76, 60, 0.25);
+        animation: dice-roll 4s ease-in-out infinite;
+      }
+      .brand-logo i {
+        position: absolute;
+        width: 4px;
+        height: 4px;
+        background: #fff;
+        border-radius: 50%;
+      }
+      .brand-logo i:nth-child(1) {
+        top: 4px;
+        left: 4px;
+      }
+      .brand-logo i:nth-child(2) {
+        top: 10px;
+        left: 10px;
+      }
+      .brand-logo i:nth-child(3) {
+        bottom: 4px;
+        right: 4px;
+      }
+      .brand:hover .brand-logo {
+        animation-duration: 1.2s;
+      }
+      @keyframes dice-roll {
+        0%,
+        72% {
+          transform: rotate(0deg) scale(1);
+        }
+        78% {
+          transform: rotate(-22deg) scale(1.12);
+        }
+        84% {
+          transform: rotate(18deg) scale(0.92);
+        }
+        90% {
+          transform: rotate(-10deg) scale(1.06);
+        }
+        96% {
+          transform: rotate(4deg) scale(0.98);
+        }
+        100% {
+          transform: rotate(0deg) scale(1);
+        }
+      }
+      .brand-site {
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: 0.3px;
+      }
+      .brand-sep {
+        color: #cbd5e1;
+        font-weight: 300;
+      }
+      .brand-game {
+        font-weight: 800;
+        color: var(--brand);
+      }
+      .wallet {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .wallet .item {
+        text-align: right;
+      }
+      .wallet .label {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .wallet .value {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--brand);
+      }
+      .wallet .value.small {
+        font-size: 13px;
+        color: var(--text);
+      }
+
+      /* === 面板 === */
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        margin-bottom: 14px;
+        overflow: hidden;
+      }
+      .tabs {
+        display: flex;
+        gap: 0;
+        border-bottom: 2px solid var(--line);
+        padding: 0 12px;
+        background: #fff;
+        overflow-x: auto;
+      }
+      .tab {
+        position: relative;
+        padding: 11px 18px;
+        border: none;
+        background: none;
+        font-size: 13px;
+        color: var(--muted);
+        cursor: pointer;
+        white-space: nowrap;
+        font-weight: 600;
+        transition: color 0.15s;
+      }
+      .tab:hover {
+        color: var(--brand);
+      }
+      .tab.active {
+        color: var(--brand);
+      }
+      .tab.active::after {
+        content: "";
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: -2px;
+        height: 2px;
+        background: var(--brand);
+        border-radius: 2px 2px 0 0;
+      }
+      .tab-panel {
+        display: none;
+      }
+      .tab-panel.active {
+        display: block;
+      }
+      .tab-note {
+        padding: 10px 16px 0;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      /* 页面底部记录与规则说明（醒目告示卡） */
+      .notice-card {
+        margin-top: 16px;
+        background: var(--brand-lighter);
+        border: 1px solid #f5c6c0;
+        border-left: 4px solid var(--brand);
+        border-radius: 8px;
+        padding: 14px 18px;
+        box-shadow: var(--shadow);
+      }
+      .notice-card h3 {
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--brand);
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .notice-card h3::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--brand);
+        flex: none;
+      }
+      .notice-card p {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #4a5568;
+        line-height: 1.75;
+        margin: 0 0 6px;
+      }
+      .notice-card p:last-child {
+        margin-bottom: 0;
+      }
+      .notice-card .key {
+        color: var(--brand);
+        font-weight: 800;
+      }
+      .notice-card .warn {
+        color: #b91c1c;
+        font-weight: 800;
+      }
+      .notice-card .hl {
+        color: var(--brand);
+        font-weight: 800;
+      }
+      .subtabs {
+        display: flex;
+        gap: 0;
+        border-bottom: 2px solid var(--line);
+        padding: 0 16px;
+      }
+      .subtab {
+        position: relative;
+        flex: 1;
+        padding: 10px 4px;
+        border: none;
+        background: none;
+        font-size: 12px;
+        color: var(--muted);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 0.15s;
+      }
+      .subtab:hover {
+        color: var(--brand);
+      }
+      .subtab.active {
+        color: var(--brand);
+        font-weight: 700;
+      }
+      .subtab.active::after {
+        content: "";
+        position: absolute;
+        left: 12%;
+        right: 12%;
+        bottom: -2px;
+        height: 2px;
+        background: var(--brand);
+        border-radius: 2px 2px 0 0;
+      }
+      .subpanel {
+        display: none;
+      }
+      .subpanel.active {
+        display: block;
+      }
+      .rank-list {
+        padding: 6px 16px 14px;
+        max-height: 320px;
+        overflow-y: auto;
+      }
+      .rank-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 6px;
+        border-bottom: 1px solid #f1f5f9;
+        font-size: 12px;
+      }
+      .rank-row:last-child {
+        border-bottom: none;
+      }
+      .rank-row .pos {
+        width: 22px;
+        height: 22px;
+        line-height: 22px;
+        text-align: center;
+        border-radius: 50%;
+        background: #e2e8f0;
+        color: #64748b;
+        font-size: 11px;
+        font-weight: 700;
+        flex: none;
+      }
+      .rank-row .pos.p1 {
+        background: #f59e0b;
+        color: #fff;
+      }
+      .rank-row .pos.p2 {
+        background: #94a3b8;
+        color: #fff;
+      }
+      .rank-row .pos.p3 {
+        background: #d97706;
+        color: #fff;
+      }
+      .rank-row .uname {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .rank-row .uname .nm {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .rank-row .uname .medals {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex: none;
+        margin-left: 2px;
+      }
+      .rank-row .uname.me {
+        color: var(--brand);
+        font-weight: 700;
+      }
+      .rank-row .net {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .rank-row .net.plus {
+        color: var(--red);
+      }
+      .rank-row .net.minus {
+        color: var(--green);
+      }
+      .rank-row .cnt {
+        color: var(--muted);
+        font-size: 11px;
+        width: 62px;
+        text-align: right;
+        flex: none;
+      }
+      /* 右侧盈亏榜行更紧凑：给「用户名 + 最多5枚勋章」腾位置 */
+      .play-side .rank-row {
+        gap: 6px;
+      }
+      .play-side .rank-row .cnt {
+        width: 34px;
+      }
+      /* 盈亏榜：月榜按称号次数展示(冠军挂尊称)，日榜金额大字(红赚绿亏)，下行下注次数 */
+      .lb-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        padding: 8px 6px;
+        border-bottom: 1px solid #f1f5f9;
+      }
+      .lb-row:last-child {
+        border-bottom: none;
+      }
+      .lb-row .pos {
+        width: 22px;
+        height: 22px;
+        line-height: 22px;
+        text-align: center;
+        border-radius: 50%;
+        background: #e2e8f0;
+        color: #64748b;
+        font-size: 11px;
+        font-weight: 700;
+        flex: none;
+        margin-top: 1px;
+      }
+      .lb-row .pos.p1 {
+        background: #f59e0b;
+        color: #fff;
+      }
+      .lb-row .pos.p2 {
+        background: #94a3b8;
+        color: #fff;
+      }
+      .lb-row .pos.p3 {
+        background: #d97706;
+        color: #fff;
+      }
+      .lb-row .pos.p0 {
+        background: var(--red);
+        color: #fff;
+      }
+      .lb-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .lb-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .lb-top .uname {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        overflow: hidden;
+        white-space: nowrap;
+        font-size: 12px;
+      }
+      .lb-top .uname .nm {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lb-top .uname .medals {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex: none;
+        margin-left: 2px;
+      }
+      .lb-top .uname.me {
+        color: var(--brand);
+        font-weight: 700;
+      }
+      .lb-val {
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        flex: none;
+        font-size: 14px;
+      }
+      .lb-val.plus {
+        color: var(--red);
+      }
+      .lb-val.minus {
+        color: var(--green);
+      }
+      .lb-val .tag {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: #fff3e8;
+        color: #e07b39;
+        font-weight: 800;
+        font-size: 12px;
+      }
+      .lb-sub {
+        margin-top: 3px;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .lb-sub .cnt {
+        color: #e07b39;
+        font-weight: 700;
+        margin-right: 6px;
+      }
+      .lb-sub .bets {
+        color: var(--muted);
+      }
+      /* 用户排名 tab 的 cnt 是「参与N期 · 胜N期」，不能换行 */
+      .rank-board .rank-row .cnt {
+        width: auto;
+        white-space: nowrap;
+      }
+      .ex-wrap {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
+        padding: 14px 16px 0;
+      }
+      .ex-card {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px;
+        background: #fafbfc;
+      }
+      .ex-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--brand);
+        margin-bottom: 4px;
+      }
+      .ex-title.out {
+        color: #b45309;
+      }
+      .ex-rate {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 12px;
+      }
+      .ex-rate b {
+        color: var(--text);
+      }
+      .ex-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .ex-row .amount-input {
+        flex: 1;
+        width: auto;
+      }
+      .btn-bet.out {
+        background: var(--gold);
+      }
+      .btn-bet.out:hover:not(:disabled) {
+        background: #d97706;
+      }
+      .ex-preview {
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .ex-preview b {
+        color: var(--brand);
+        font-size: 14px;
+      }
+      .ex-status {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        padding: 14px 16px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .ex-status b {
+        color: var(--text);
+      }
+      .ex-rule {
+        margin: 14px 16px 16px;
+        padding: 12px 14px;
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 1.7;
+        color: #78350f;
+      }
+      .ex-rule b {
+        color: #92400e;
+      }
+      @media (max-width: 640px) {
+        .ex-wrap {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      /* === 统计行 === */
+      .stat-row {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        border-bottom: 1px solid var(--line);
+      }
+      .stat {
+        padding: 12px 16px;
+        text-align: center;
+        border-right: 1px solid var(--line);
+        background: #fafbfc;
+      }
+      .stat:last-child {
+        border-right: none;
+      }
+      .stat .label {
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 3px;
+      }
+      .stat .value {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .stat .value.countdown {
+        color: var(--brand);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* === 下注封盘横幅 === */
+      .bet-banner {
+        padding: 12px 16px;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 800;
+        color: #fff;
+        letter-spacing: 0.5px;
+        border-bottom: 1px solid var(--line);
+        background: #27ae60;
+        transition: background 0.2s;
+      }
+      .bet-banner .num {
+        display: inline-block;
+        min-width: 40px;
+        padding: 2px 11px;
+        margin: 0 6px;
+        background: rgba(0, 0, 0, 0.28);
+        border-radius: 6px;
+        font-size: 22px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.25;
+      }
+      .bet-banner.urgent {
+        background: #e74c3c;
+        animation: bannerPulse 0.8s ease-in-out infinite;
+      }
+      .bet-banner.closed {
+        background: #64748b;
+      }
+      @keyframes bannerPulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.78;
+        }
+      }
+
+      /* === 开奖区（大骰子舞台） === */
+      .draw-zone {
+        padding: 22px 16px 18px;
+        text-align: center;
+        border-bottom: 1px solid var(--line);
+        position: relative;
+        overflow: hidden;
+      }
+      .draw-zone::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          ellipse at 50% 30%,
+          rgba(74, 158, 255, 0.12),
+          transparent 68%
+        );
+        pointer-events: none;
+      }
+      .dice-row {
+        display: flex;
+        justify-content: center;
+        gap: 20px;
+        margin-bottom: 14px;
+        perspective: 700px;
+        position: relative;
+        z-index: 1;
+      }
+      .die {
+        width: 86px;
+        height: 86px;
+        border-radius: 16px;
+        position: relative;
+        transform-style: preserve-3d;
+        transition: transform 0.46s cubic-bezier(0.3, 0.8, 0.3, 1);
+      }
+      .die .face {
+        position: absolute;
+        inset: 0;
+        border-radius: 16px;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        border: 2px solid #bcd4f0;
+        box-shadow:
+          0 6px 14px rgba(30, 80, 160, 0.18),
+          inset 0 2px 3px #fff;
+        background: linear-gradient(145deg, #ffffff, #eaf2ff);
+      }
+      .die .front {
+        display: grid;
+        grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+        padding: 14px;
+        gap: 3px;
+      }
+      .die .back {
+        transform: rotateY(180deg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 40px;
+        font-weight: 800;
+        color: #9db8e0;
+        background: linear-gradient(145deg, #f4f8ff, #dbe8ff);
+      }
+      .die i {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #4a9eff, #1652c4);
+        opacity: 0;
+        align-self: center;
+        justify-self: center;
+        box-shadow: inset 0 -1px 2px rgba(0, 0, 0, 0.25);
+      }
+      .die i.on {
+        opacity: 1;
+      }
+      .die.red-pips i.on {
+        background: radial-gradient(circle at 35% 30%, #ff6b5a, #d62828);
+      }
+      .die.show-back {
+        transform: rotateY(180deg);
+      }
+      .die.show-front {
+        transform: rotateY(0);
+      }
+      .die.hit .face {
+        border-color: #4a9eff;
+        box-shadow:
+          0 0 0 4px rgba(74, 158, 255, 0.22),
+          0 8px 18px rgba(22, 82, 196, 0.22),
+          inset 0 2px 3px #fff;
+      }
+      .draw-zone.win-flash::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          circle at 50% 45%,
+          rgba(245, 158, 11, 0.3),
+          transparent 65%
+        );
+        animation: win-flash 1.4s ease-out 2;
+        pointer-events: none;
+        z-index: 2;
+      }
+      @keyframes win-flash {
+        0%,
+        100% {
+          opacity: 0;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+      .die.win-glow .face {
+        border-color: var(--gold) !important;
+        box-shadow:
+          0 0 0 4px rgba(245, 158, 11, 0.5),
+          0 0 24px 6px rgba(245, 158, 11, 0.45),
+          inset 0 2px 3px #fff !important;
+      }
+      .draw-result {
+        font-size: 13px;
+        color: var(--muted);
+        min-height: 20px;
+      }
+      .draw-result strong {
+        color: var(--text);
+        font-size: 15px;
+      }
+      .result-tag {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 10px;
+        font-size: 12px;
+        font-weight: 700;
+        margin-left: 8px;
+      }
+      .result-tag.win {
+        background: #dcfce7;
+        color: #15803d;
+      }
+      .result-tag.lose {
+        background: #fee2e2;
+        color: #b91c1c;
+      }
+      .result-tag.wait {
+        background: var(--brand-light);
+        color: var(--brand);
+      }
+      .result-tag.void {
+        background: #f1f5f9;
+        color: #64748b;
+      }
+
+      /* === 规则 === */
+
+      /* === 下注区 === */
+      .bet-zone {
+        padding: 16px;
+        margin-bottom: 14px;
+      }
+      .bet-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .opts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .opt {
+        position: relative;
+        cursor: pointer;
+        user-select: none;
+      }
+      .opt input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .opt > span {
+        display: inline-block;
+        padding: 7px 15px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        transition: all 0.15s;
+      }
+      .opt input:checked + span {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+        box-shadow: 0 2px 6px rgba(231, 76, 60, 0.25);
+      }
+      .opt:hover > span {
+        border-color: var(--brand);
+      }
+      .opt .odds {
+        font-size: 10px;
+        font-weight: 500;
+        opacity: 0.8;
+        margin-left: 4px;
+      }
+      .num-input,
+      .amount-input {
+        height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 0 10px;
+        font-size: 13px;
+        outline: none;
+        transition: border-color 0.15s;
+      }
+      .num-input:focus,
+      .amount-input:focus {
+        border-color: var(--brand);
+      }
+      .num-input {
+        width: 120px;
+      }
+      .amount-input {
+        width: 110px;
+      }
+      .quick-line {
+        margin-bottom: 10px;
+      }
+      .quick-row {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+      }
+      .quick {
+        height: 46px;
+        border: none;
+        border-radius: 7px;
+        background: linear-gradient(135deg, #fbbf24, #f59e0b);
+        color: #fff;
+        cursor: pointer;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        transition:
+          transform 0.12s,
+          filter 0.12s,
+          box-shadow 0.12s;
+        box-shadow: 0 2px 4px rgba(245, 158, 11, 0.25);
+      }
+      .quick:hover {
+        filter: brightness(1.06);
+        transform: translateY(-1px);
+      }
+      .quick.active {
+        filter: brightness(0.95);
+        box-shadow:
+          inset 0 0 0 2px #fff,
+          0 0 0 2px #f59e0b;
+      }
+      .quick.all {
+        background: linear-gradient(135deg, #f0655a, #e74c3c);
+        box-shadow: 0 2px 4px rgba(231, 76, 60, 0.28);
+      }
+      .quick.all:hover {
+        background: linear-gradient(135deg, #e74c3c, #c0392b);
+      }
+      .submit-line {
+        margin-bottom: 0;
+        align-items: center;
+      }
+      .btn-bet {
+        flex: 1;
+        min-width: 200px;
+        height: 46px;
+        border: none;
+        border-radius: 7px;
+        background: linear-gradient(135deg, #f0655a, #e74c3c);
+        color: #fff;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        cursor: pointer;
+        transition:
+          filter 0.15s,
+          transform 0.12s;
+        box-shadow: 0 2px 6px rgba(231, 76, 60, 0.28);
+      }
+      .btn-bet:hover:not(:disabled) {
+        filter: brightness(1.06);
+        transform: translateY(-1px);
+      }
+      .btn-bet:disabled {
+        background: #cbd5e1;
+        box-shadow: none;
+        cursor: not-allowed;
+        transform: none;
+      }
+      .hint {
+        font-size: 11px;
+        color: var(--muted);
+        margin-left: 4px;
+      }
+      /* === 表格 === */
+      .player-table {
+        margin-bottom: 0;
+      }
+      .player-table .table-head {
+        padding: 8px 14px;
+        background: var(--brand-lighter);
+      }
+      .player-cols {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        padding: 12px;
+      }
+      .player-col {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        background: #fff;
+        min-width: 0;
+      }
+      .player-col .col-head {
+        padding: 8px 10px;
+        color: #fff;
+        font-weight: 700;
+        font-size: 13px;
+        text-align: center;
+      }
+      .col-big .col-head {
+        background: linear-gradient(135deg, #f0655a, #e74c3c);
+      }
+      .col-small .col-head {
+        background: linear-gradient(135deg, #4f9fe8, #2e7dd1);
+      }
+      .col-other .col-head {
+        background: linear-gradient(135deg, #a78bfa, #8b5cf6);
+      }
+      .col-list {
+        min-height: 66px;
+        max-height: 220px;
+        overflow-y: auto;
+        padding: 6px;
+      }
+      .col-empty {
+        color: var(--muted);
+        text-align: center;
+        padding: 20px 0;
+        font-size: 12px;
+      }
+      .player-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 8px;
+        border-bottom: 1px solid #f1f5f9;
+        font-size: 12px;
+      }
+      .player-row:last-child {
+        border-bottom: none;
+      }
+      .player-row.me {
+        background: var(--brand-lighter);
+        border-radius: 5px;
+        font-weight: 700;
+      }
+      .player-row .me-tag {
+        color: var(--brand);
+        font-size: 11px;
+        margin-left: 3px;
+      }
+      .player-row .amt {
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .player-row.win .amt {
+        color: var(--red);
+      }
+      .player-row.lose .amt {
+        color: var(--green);
+      }
+      @media (max-width: 640px) {
+        .player-cols {
+          gap: 6px;
+          padding: 8px;
+        }
+        .player-col .col-head {
+          font-size: 11px;
+          padding: 7px 4px;
+        }
+        .player-row {
+          padding: 6px 4px;
+          font-size: 11px;
+        }
+        .col-list {
+          padding: 4px;
+        }
+      }
+      /* === 押注页左右布局：左侧下注区 + 右侧盈亏榜常驻 === */
+      .play-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px;
+        align-items: start;
+      }
+      .play-main {
+        min-width: 0;
+      }
+      .play-side {
+        min-width: 0;
+        padding: 14px 14px 14px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .play-side .rank-card {
+        margin: 0;
+      }
+      .rank-card .subtabs {
+        margin-top: 2px;
+      }
+      .rank-card .subtab {
+        font-size: 11px;
+        padding: 10px 2px;
+      }
+      .play-side .rank-card .rank-list {
+        max-height: 300px;
+      }
+      /* === 左右两栏等高对齐：盈亏榜固定显示5行、超出内部滚动 === */
+      @media (min-width: 861px) {
+        .play-layout {
+          align-items: stretch;
+        }
+        .play-main {
+          display: flex;
+          flex-direction: column;
+        }
+        .play-main .player-table {
+          flex: 1 1 auto;
+        }
+        .play-side {
+          height: 100%;
+          padding-bottom: 0;
+        }
+        .play-side .limit-card {
+          margin-top: auto;
+        }
+        .play-side .rank-card .lb-row {
+          height: 53px;
+          box-sizing: border-box;
+        }
+        .play-side .rank-card .rank-list {
+          height: 285px;
+          max-height: 285px;
+          overflow-y: auto;
+        }
+      }
+      /* === 我的战绩（参照熊猫战绩卡）=== */
+      .stats-card .table-head {
+        background: linear-gradient(135deg, #fff7f5, #fef0ec);
+      }
+      .stats-card .table-head .more {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .stats-body {
+        padding: 12px 14px 14px;
+      }
+      .stats-me {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding-bottom: 11px;
+        margin-bottom: 4px;
+        border-bottom: 1px dashed var(--line);
+      }
+      .stats-me .avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--brand-2), var(--brand));
+        color: #fff;
+        font-weight: 700;
+        font-size: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        box-shadow: 0 2px 6px rgba(231, 76, 60, 0.25);
+      }
+      .stats-me .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .stats-me .who .uname {
+        font-weight: 700;
+        font-size: 14px;
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .stats-me .who .uname #statsName {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .stats-me .who .uname .medals {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 3px;
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+      .stats-me .who .lv {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 6px;
+        border-radius: 8px;
+        background: #fef3c7;
+        color: #b45309;
+        font-size: 10px;
+        font-weight: 700;
+        vertical-align: 1px;
+      }
+      .stats-me .who .sub {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 1px;
+      }
+      .stat-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 2px;
+        border-bottom: 1px solid #f1f5f9;
+      }
+      .stat-line:last-child {
+        border-bottom: none;
+      }
+      .stat-line .sl-label {
+        width: 58px;
+        flex: none;
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .stat-line .sl-detail {
+        flex: 1;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .stat-line .sl-detail b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .stat-line .sl-detail .w {
+        color: var(--red);
+      }
+      .stat-line .sl-detail .l {
+        color: var(--green);
+      }
+      .stat-line .sl-pnl {
+        font-size: 15px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .stat-line .sl-pnl.plus {
+        color: var(--red);
+      }
+      .stat-line .sl-pnl.minus {
+        color: var(--green);
+      }
+      .stat-line .sl-pnl.flat {
+        color: var(--muted);
+      }
+      .stats-foot {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: #fafbfc;
+        color: var(--muted);
+        font-size: 11px;
+        text-align: center;
+      }
+      /* === 我的荣誉（参照熊猫四宫格）=== */
+      .honor-card .table-head {
+        background: linear-gradient(135deg, #fffaf3, #fdf3e7);
+      }
+      .honor-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 7px;
+        padding: 12px;
+      }
+      .honor-cell {
+        background: #fafbfc;
+        border: 1px solid #f1f5f9;
+        border-radius: 8px;
+        padding: 10px 2px;
+        text-align: center;
+      }
+      .honor-cell .hname {
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .honor-cell .hnum {
+        margin-top: 4px;
+        font-size: 17px;
+        font-weight: 800;
+        color: #e07b39;
+        font-variant-numeric: tabular-nums;
+      }
+      .honor-cell .hnum small {
+        font-size: 10px;
+        font-weight: 600;
+        margin-left: 1px;
+      }
+      /* === 今日下注次数卡片 === */
+      .limit-card .table-head {
+        background: linear-gradient(135deg, #f3f8ff, #e8f1fd);
+      }
+      .limit-body {
+        padding: 12px 14px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--text);
+      }
+      .limit-body .limit-line {
+        font-weight: 600;
+      }
+      .limit-body .limit-line b {
+        color: var(--brand);
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+      .limit-body .limit-remain {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .limit-body .limit-remain b {
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--red);
+        font-variant-numeric: tabular-nums;
+      }
+      .limit-body .limit-remain b.out {
+        color: var(--green);
+      }
+      .limit-body .limit-hint {
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--green);
+        font-weight: 600;
+      }
+      /* === 用户排名：本日/本周/本月 + 盈利榜/亏损榜（参照躺平）=== */
+      .rank-period {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        margin: 8px 0 6px;
+      }
+      .rperiod {
+        min-width: 90px;
+        padding: 9px 20px;
+        border: none;
+        border-radius: 9px;
+        background: #eef1f5;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s;
+      }
+      .rperiod:hover {
+        color: var(--brand);
+      }
+      .rperiod.active {
+        background: linear-gradient(135deg, #f0a93b, #e59421);
+        color: #fff;
+        box-shadow: 0 2px 8px rgba(229, 148, 33, 0.3);
+      }
+      .rank-sync-note {
+        text-align: center;
+        color: var(--muted);
+        font-size: 11px;
+        margin: 2px 0 16px;
+      }
+      .rank-boards {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+      .rank-board .table-head {
+        border-radius: 10px 10px 0 0;
+      }
+      .win-board .table-head {
+        background: linear-gradient(135deg, #fff5f3, #fdece8);
+      }
+      .lose-board .table-head {
+        background: linear-gradient(135deg, #f2fbf6, #eaf7f0);
+      }
+      .rank-board .rank-row .net.plus {
+        color: var(--red);
+      }
+      .rank-board .rank-row .net.minus {
+        color: var(--green);
+      }
+      /* 用户排名：参照躺平（左：名字+勋章 / 参与期数；右：大号盈亏 / 总下注） */
+      .rank-board .rank-list {
+        max-height: 386px;
+      }
+      .rank-board .rank-row {
+        align-items: center;
+        gap: 10px;
+        padding: 11px 8px;
+      }
+      .rank-board .rank-row .pos {
+        width: 26px;
+        height: 26px;
+        line-height: 26px;
+        font-size: 12px;
+      }
+      .rank-board .rank-row .rmain {
+        flex: 1;
+        min-width: 0;
+      }
+      .rank-board .rank-row .rmain .uname {
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .rank-board .rank-row .rright {
+        flex: none;
+        text-align: right;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+      }
+      .rank-board .rank-row .rright .net {
+        font-size: 16px;
+        font-weight: 800;
+        line-height: 1.25;
+      }
+      .rank-board .rank-row .rsub {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 3px;
+        white-space: nowrap;
+        line-height: 1.2;
+      }
+      .rank-board .rank-row .uname .medals {
+        margin-left: 5px;
+      }
+      .medal-img {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        object-fit: cover;
+        display: block;
+        flex: none;
+        cursor: pointer;
+      }
+      .rank-row .uname .medal-img {
+        width: 14px;
+        height: 14px;
+      }
+      .stats-me .who .uname .medal-img {
+        width: 16px;
+        height: 16px;
+      }
+      /* 勋章悬浮大图（仿社交动态页 Popover：大图 + 名字） */
+      .medal-tip {
+        position: fixed;
+        z-index: 9999;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        width: 176px;
+        padding: 14px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+        text-align: center;
+        pointer-events: none;
+      }
+      .medal-tip.show {
+        display: flex;
+      }
+      .medal-tip img {
+        width: 128px;
+        height: 128px;
+        object-fit: contain;
+        border-radius: 8px;
+      }
+      .medal-tip .mt-name {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+        line-height: 1.35;
+        word-break: break-all;
+      }
+      @media (max-width: 900px) {
+        .play-layout {
+          grid-template-columns: 1fr;
+        }
+        .play-side {
+          padding: 0 14px 14px;
+        }
+        .rank-boards {
+          grid-template-columns: 1fr;
+        }
+      }
+      /* === 每日返还=== */
+      .rebate-body {
+        padding: 12px 14px 14px;
+      }
+      .rebate-top {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .rebate-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 10px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+        font-weight: 800;
+        color: #fff;
+        background: linear-gradient(135deg, #f0655a, #e74c3c);
+        box-shadow: 0 3px 8px rgba(231, 76, 60, 0.28);
+      }
+      .rebate-title {
+        font-size: 14px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .rebate-tag {
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--brand);
+        background: var(--brand-light);
+        border-radius: 8px;
+        padding: 1px 6px;
+      }
+      .rebate-desc {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.6;
+        margin-top: 2px;
+      }
+      .rebate-desc b {
+        color: var(--brand);
+      }
+      .rebate-info {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--brand-lighter);
+        border: 1px dashed #f2b8b0;
+        font-size: 12px;
+        color: var(--text);
+        line-height: 1.75;
+      }
+      .rebate-info .rb-amt {
+        color: var(--brand);
+        font-weight: 800;
+        font-size: 14px;
+      }
+      .rebate-info.done {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+      }
+      .rebate-info.done .rb-amt {
+        color: var(--green);
+      }
+      .rebate-info.none {
+        background: #f8fafc;
+        border-color: var(--line);
+        color: var(--muted);
+      }
+      .rebate-btn {
+        margin-top: 10px;
+        width: 100%;
+        height: 34px;
+        border: none;
+        border-radius: 7px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #fff;
+        background: var(--brand);
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      .rebate-btn:hover:not(:disabled) {
+        background: #cf3f30;
+      }
+      .rebate-btn:disabled {
+        background: #cbd5e1;
+        cursor: not-allowed;
+      }
+      .rebate-btn.done {
+        background: #86efac;
+        color: #166534;
+      }
+      .task-list {
+        padding: 12px 14px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 760px;
+      }
+      .task-list .rebate-card {
+        width: 100%;
+      }
+      .task-list .rebate-body {
+        padding: 14px 18px 18px;
+      }
+      .task-list .rebate-info {
+        font-size: 13px;
+        padding: 10px 12px;
+      }
+      .task-list .rebate-btn {
+        height: 38px;
+        font-size: 14px;
+      }
+      .rebate-tag.group {
+        color: #64748b;
+        background: #eef2f7;
+      }
+      /* === 成长任务（后台可配置的一次性任务）=== */
+      .task-section-title {
+        font-size: 13px;
+        font-weight: 800;
+        color: var(--text);
+        margin: 4px 2px -2px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .task-section-title::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+      }
+      .growth-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .grow-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        padding: 14px 16px;
+        transition:
+          box-shadow 0.15s,
+          border-color 0.15s;
+      }
+      .grow-card:hover {
+        border-color: #f0b4aa;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+      }
+      .grow-head {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      .grow-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 11px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+        font-weight: 800;
+        color: #fff;
+        background: linear-gradient(135deg, #fb923c, #f0655a);
+        box-shadow: 0 3px 8px rgba(240, 101, 90, 0.25);
+      }
+      .grow-card.completed .grow-icon {
+        background: linear-gradient(135deg, #4ade80, #16a34a);
+        box-shadow: 0 3px 8px rgba(22, 163, 74, 0.22);
+      }
+      .grow-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .grow-title {
+        font-size: 14px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .grow-reward {
+        font-size: 11px;
+        font-weight: 700;
+        color: #b45309;
+        background: #fef3c7;
+        border-radius: 8px;
+        padding: 1px 7px;
+      }
+      .grow-cycle {
+        font-size: 11px;
+        font-weight: 700;
+        color: #2563eb;
+        background: #dbeafe;
+        border-radius: 8px;
+        padding: 1px 7px;
+      }
+      .grow-cycle.once {
+        color: #64748b;
+        background: #eef2f7;
+      }
+      .grow-card.completed .grow-reward {
+        color: #166534;
+        background: #dcfce7;
+      }
+      .grow-desc {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.6;
+        margin-top: 3px;
+      }
+      .grow-btn {
+        flex: none;
+        min-width: 92px;
+        height: 34px;
+        padding: 0 14px;
+        border: none;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition:
+          filter 0.15s,
+          background 0.15s;
+        white-space: nowrap;
+      }
+      .grow-btn.accept {
+        color: #fff;
+        background: var(--brand);
+      }
+      .grow-btn.accept:hover:not(:disabled) {
+        background: #cf3f30;
+      }
+      .grow-btn.claim {
+        color: #fff;
+        background: linear-gradient(135deg, #f59e0b, #ef4444);
+        box-shadow: 0 3px 10px rgba(239, 68, 68, 0.28);
+      }
+      .grow-btn.claim:hover:not(:disabled) {
+        filter: brightness(1.06);
+      }
+      .grow-btn.progress {
+        color: #1d4ed8;
+        background: #dbeafe;
+        cursor: default;
+      }
+      .grow-btn.done {
+        color: #166534;
+        background: #bbf7d0;
+        cursor: default;
+      }
+      .grow-btn:disabled {
+        opacity: 1;
+      }
+      .grow-bar-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .grow-bar {
+        flex: 1;
+        height: 8px;
+        border-radius: 99px;
+        background: #eef1f5;
+        overflow: hidden;
+      }
+      .grow-bar i {
+        display: block;
+        height: 100%;
+        border-radius: 99px;
+        background: linear-gradient(90deg, #60a5fa, #2563eb);
+        transition: width 0.3s ease;
+      }
+      .grow-card.claimable .grow-bar i {
+        background: linear-gradient(90deg, #4ade80, #16a34a);
+      }
+      .grow-card.completed .grow-bar i {
+        background: linear-gradient(90deg, #4ade80, #16a34a);
+      }
+      .grow-num {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        min-width: 74px;
+        text-align: right;
+      }
+      .grow-card.completed .grow-num {
+        color: var(--green);
+      }
+      @media (max-width: 520px) {
+        .grow-head {
+          flex-wrap: wrap;
+        }
+        .grow-btn {
+          margin-left: 56px;
+        }
+      }
+      .tab-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--brand);
+        margin-left: 5px;
+        vertical-align: 1px;
+      }
+      .tables {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+        gap: 14px;
+        margin: 14px;
+      }
+      .table-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      /* === 走势分析（最近 20 场 大/小/和）=== */
+      .trend-card {
+        margin: 14px 14px 0;
+      }
+      .trend-body {
+        padding: 16px 18px 18px;
+      }
+      .trend-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .trend-stat {
+        background: linear-gradient(180deg, #fbfcfe, #f4f8fc);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 10px;
+        text-align: center;
+      }
+      .trend-stat .t-title {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--muted);
+        margin-bottom: 6px;
+        letter-spacing: 0.5px;
+      }
+      .trend-stat .t-line {
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.8;
+        font-variant-numeric: tabular-nums;
+        color: var(--text);
+      }
+      .trend-stat .t-line .n {
+        font-weight: 800;
+      }
+      .trend-stat .t-line .p {
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .trend-stat .t-streak {
+        font-size: 17px;
+        font-weight: 800;
+        line-height: 1.9;
+        font-variant-numeric: tabular-nums;
+      }
+      .trend-body .c-big {
+        color: var(--red);
+      }
+      .trend-body .c-small {
+        color: #2e7dd1;
+      }
+      .trend-body .c-tie {
+        color: #d97706;
+      }
+      .trend-dots-wrap {
+        padding: 4px 2px 0;
+      }
+      .trend-dots {
+        display: grid;
+        grid-template-columns: repeat(10, 46px);
+        justify-content: center;
+        gap: 12px;
+        margin: 0 auto;
+      }
+      .tdot {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+        cursor: default;
+        box-shadow:
+          0 2px 5px rgba(15, 23, 42, 0.16),
+          inset 0 -1px 2px rgba(0, 0, 0, 0.18);
+        transition:
+          transform 0.15s,
+          box-shadow 0.15s;
+      }
+      .tdot:hover {
+        transform: scale(1.16);
+        box-shadow:
+          0 4px 10px rgba(15, 23, 42, 0.26),
+          inset 0 -1px 2px rgba(0, 0, 0, 0.18);
+      }
+      .tdot.big {
+        background: radial-gradient(circle at 35% 30%, #ff9384, #e74c3c 72%);
+      }
+      .tdot.small {
+        background: radial-gradient(circle at 35% 30%, #6fb7f2, #2e7dd1 72%);
+      }
+      .tdot.tie {
+        background: radial-gradient(circle at 35% 30%, #fcd34d, #d97706 72%);
+      }
+      .trend-legend {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 18px;
+        margin-top: 14px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .trend-legend .lg {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .trend-legend .lg i {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .trend-legend .lg.big i {
+        background: #e74c3c;
+      }
+      .trend-legend .lg.small i {
+        background: #2e7dd1;
+      }
+      .trend-legend .lg.tie i {
+        background: #d97706;
+      }
+      .trend-summary {
+        margin-top: 14px;
+        padding: 9px 16px;
+        border-radius: 8px;
+        background: var(--brand-lighter);
+        border: 1px dashed #f2b8b0;
+        color: var(--brand);
+        font-size: 13px;
+        font-weight: 700;
+        text-align: center;
+      }
+      @media (max-width: 760px) {
+        .trend-stats {
+          grid-template-columns: 1fr;
+        }
+        .trend-dots {
+          grid-template-columns: repeat(10, minmax(0, 1fr));
+          gap: 6px;
+        }
+        .tdot {
+          width: auto;
+          height: auto;
+          aspect-ratio: 1 / 1;
+          font-size: 11px;
+        }
+      }
+      .table-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        background: #fafbfc;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      .table-head .more {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--brand);
+        cursor: pointer;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+      th,
+      td {
+        padding: 7px 10px;
+        text-align: center;
+        border-bottom: 1px solid #f1f5f9;
+      }
+      th {
+        background: #fafbfc;
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 11px;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      td.win {
+        color: var(--red);
+        font-weight: 700;
+      }
+      td.lose {
+        color: var(--green);
+      }
+      td.pending {
+        color: var(--muted);
+      }
+      td.muted-cell {
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      td.win-cell {
+        font-size: 11px;
+        line-height: 1.5;
+        white-space: nowrap;
+      }
+      .winner-row {
+        color: var(--text);
+      }
+      .winner-row .win {
+        color: var(--red);
+        font-weight: 700;
+      }
+      .winner-row .lose {
+        color: var(--green);
+        font-weight: 700;
+      }
+      .no-win {
+        color: var(--muted);
+      }
+      .empty {
+        padding: 24px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      /* === 提示 === */
+      .toast {
+        position: fixed;
+        top: 20px;
+        left: 50%;
+        transform: translateX(-50%) translateY(-80px);
+        background: var(--text);
+        color: #fff;
+        padding: 10px 22px;
+        border-radius: 6px;
+        font-size: 13px;
+        z-index: 999;
+        opacity: 0;
+        transition: all 0.25s;
+        pointer-events: none;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      }
+      .toast.show {
+        transform: translateX(-50%) translateY(0);
+        opacity: 1;
+      }
+      .toast.ok {
+        background: var(--green);
+      }
+      .toast.err {
+        background: var(--red);
+      }
+
+      @media (max-width: 760px) {
+        .cover {
+          padding: 14px;
+          gap: 8px;
+        }
+        .cover-left h1 {
+          font-size: 22px;
+        }
+        .cover-left .badges,
+        .brand {
+          display: none;
+        }
+        .cover-dice {
+          zoom: 0.63;
+        }
+        body {
+          padding: 6px;
+        }
+        .tabs {
+          padding: 0;
+        }
+        .tab {
+          padding: 10px 6px;
+          flex: 1;
+          font-size: 12px;
+        }
+        .quick {
+          font-size: 12px;
+          height: 36px;
+        }
+        .quick-row {
+          gap: 4px;
+        }
+        .bet-zone {
+          padding: 10px;
+        }
+        .opt > span {
+          padding: 7px 9px;
+        }
+        .bet-banner {
+          font-size: 13px;
+        }
+        .subtabs {
+          padding: 0 4px;
+        }
+        .rank-card .subtab {
+          white-space: normal;
+        }
+        .tables {
+          margin: 8px;
+        }
+        .play-side {
+          padding: 10px;
+        }
+        .player-row {
+          flex-wrap: wrap;
+        }
+        .player-row .pn {
+          text-overflow: ellipsis;
+          overflow: hidden;
+          white-space: nowrap;
+        }
+        .stat-row {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .stat:nth-child(2) {
+          border-right: none;
+        }
+        .stat:nth-child(-n + 2) {
+          border-bottom: 1px solid var(--line);
+        }
+        .tables {
+          grid-template-columns: 1fr;
+        }
+        .topbar {
+          flex-direction: column;
+          gap: 10px;
+          align-items: flex-start;
+        }
+        .wallet {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .die {
+          width: 62px;
+          height: 62px;
+        }
+        .die .front {
+          padding: 10px;
+          gap: 2px;
+        }
+        .die i {
+          width: 10px;
+          height: 10px;
+        }
+        .die .back {
+          font-size: 30px;
+        }
+        .dice-row {
+          gap: 12px;
+        }
+      }
+      .player-row .pn,
+      .grow-desc,
+      .grow-title,
+      .stat .value {
+        overflow-wrap: anywhere;
+      }
+      .grow-icon {
+        overflow-wrap: anywhere;
+        line-height: 1.15;
+        text-align: center;
+      }
+      #panel-history,
+      #panel-mybet,
+      .tables .table-card {
+        min-width: 0;
+        overflow-x: auto;
+      }
+      .tables table,
+      #panel-history table,
+      #panel-mybet table {
+        white-space: nowrap;
+      }
+      .opt input:focus-visible + span {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+      .quick:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .num-input:disabled {
+        display: none;
+      }
+      .amount-input {
+        flex: 1;
+        min-width: 100px;
+      }
+      #gameStatus {
+        text-align: center;
+        padding: 36px 12px;
+      }
+      .toast {
+        width: max-content;
+        max-width: 94%;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 480px) {
+        .cover-dice {
+          zoom: 0.5;
+        }
+        .cover-left .tagline {
+          font-size: 11px;
+        }
+        .wallet {
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        .stat {
+          padding: 10px 4px;
+        }
+        .quick {
+          font-size: 11px;
+        }
+        .grow-head {
+          flex-wrap: wrap;
+        }
+        .grow-btn {
+          width: 100%;
+        }
+        .tab {
+          font-size: 11px;
+          padding-inline: 4px;
+        }
+        .grow-num {
+          font-size: 11px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="gameStatus" role="status">正在加载骰宝…</div>
+    <div class="wrap" hidden>
+      <!-- 封面横幅 -->
+      <div class="cover">
+        <div class="cover-left">
+          <h1>骰宝</h1>
+          <div class="tagline" id="roundTiming"></div>
+          <div class="badges">
+            <span class="badge">三骰 1–6</span>
+            <span class="badge">每期一注</span>
+            <span class="badge" id="dailyBadge"></span>
+          </div>
+        </div>
+        <div class="cover-dice">
+          <div class="cover-die">
+            <i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i
+            ><i></i><i class="on"></i><i></i><i class="on"></i>
+          </div>
+          <div class="cover-die">
+            <i class="on"></i><i></i><i></i><i></i><i class="on"></i><i></i
+            ><i></i><i></i><i class="on"></i>
+          </div>
+          <div class="cover-die red-die">
+            <i></i><i></i><i></i><i></i><i class="on"></i><i></i><i></i><i></i
+            ><i></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- 顶栏 -->
+      <div class="topbar">
+        <div class="brand">
+          <span class="brand-logo"><i></i><i></i><i></i></span
+          ><span class="brand-site">游戏中心</span
+          ><span class="brand-sep">/</span><span class="brand-game">骰宝</span>
+        </div>
+        <div class="wallet">
+          <div class="item">
+            <div class="label">我的魔力</div>
+            <div class="value" id="magic">0</div>
+          </div>
+          <div class="item">
+            <div class="label">本期已投</div>
+            <div class="value small" id="myBet">0</div>
+          </div>
+          <div class="item">
+            <div class="label">累计胜率</div>
+            <div class="value small" id="winRate">-</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 主面板 -->
+      <div class="panel">
+        <div class="tabs" id="tabs">
+          <button class="tab active" data-tab="play">押注</button>
+          <button class="tab" data-tab="history">历史开奖</button>
+          <button class="tab" data-tab="mybet">我的下注</button>
+          <button class="tab" data-tab="rank">用户排名</button>
+          <button class="tab" data-tab="task">
+            任务<i class="tab-dot" id="taskDot" style="display: none"></i>
+          </button>
+        </div>
+
+        <!-- 面板 1：押注（左侧下注区 + 右侧盈亏榜常驻） -->
+        <div class="tab-panel active" id="panel-play">
+          <div class="play-layout">
+            <div class="play-main">
+              <div class="stat-row">
+                <div class="stat">
+                  <div class="label">当前期号</div>
+                  <div class="value" id="roundNo">-</div>
+                </div>
+                <div class="stat">
+                  <div class="label">近期押大 / 押小 / 其他</div>
+                  <div class="value" id="lastStats" style="font-size: 14px">
+                    —
+                  </div>
+                </div>
+              </div>
+
+              <div class="bet-banner" id="betBanner">
+                开奖倒计时 <span class="num" id="bannerSecs">--</span> 秒<span
+                  id="bannerWarn"
+                ></span>
+              </div>
+
+              <div class="draw-zone" id="drawZone">
+                <div class="dice-row">
+                  <div class="die show-back" id="die0">
+                    <div class="face front">
+                      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                      ><i></i>
+                    </div>
+                    <div class="face back">?</div>
+                  </div>
+                  <div class="die show-back" id="die1">
+                    <div class="face front">
+                      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                      ><i></i>
+                    </div>
+                    <div class="face back">?</div>
+                  </div>
+                  <div class="die show-back" id="die2">
+                    <div class="face front">
+                      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+                      ><i></i>
+                    </div>
+                    <div class="face back">?</div>
+                  </div>
+                </div>
+                <div class="draw-result" id="drawResult">等待本期开始…</div>
+              </div>
+
+              <div class="bet-zone">
+                <div class="bet-line">
+                  <div class="opts" id="opts">
+                    <label class="opt"
+                      ><input
+                        type="radio"
+                        name="betType"
+                        value="big"
+                        checked /><span>押大<span class="odds"></span></span
+                    ></label>
+                    <label class="opt"
+                      ><input type="radio" name="betType" value="small" /><span
+                        >押小<span class="odds"></span></span
+                    ></label>
+                    <label class="opt"
+                      ><input type="radio" name="betType" value="triple" /><span
+                        >押豹子<span class="odds"></span></span
+                    ></label>
+                    <label class="opt"
+                      ><input
+                        type="radio"
+                        name="betType"
+                        value="straight" /><span
+                        >押顺子<span class="odds"></span></span
+                    ></label>
+                    <label class="opt"
+                      ><input type="radio" name="betType" value="number" /><span
+                        >押数字<span class="odds"></span></span
+                    ></label>
+                  </div>
+                  <input
+                    class="num-input"
+                    id="numInput"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="3"
+                    aria-label="三个点数"
+                    placeholder="如 531"
+                    disabled
+                  />
+                  <input
+                    class="amount-input"
+                    id="amountInput"
+                    type="number"
+                    aria-label="投注金额"
+                    step="1"
+                    placeholder="投注金额"
+                  />
+                </div>
+                <div class="bet-line quick-line">
+                  <div class="quick-row" id="quickRow"></div>
+                </div>
+                <div class="bet-line submit-line">
+                  <button class="btn-bet" id="btnBet" disabled>立即投注</button>
+                  <span class="hint" id="betHint"
+                    >每期只能下注一次，投完等待开奖</span
+                  >
+                </div>
+              </div>
+
+              <div class="table-card player-table">
+                <div class="table-head">
+                  <span>本期最近下注</span
+                  ><span class="more" id="playerCount">暂无下注</span>
+                </div>
+                <div class="player-cols">
+                  <div class="player-col col-big">
+                    <div class="col-head">押大用户</div>
+                    <div class="col-list" id="colBig">
+                      <div class="col-empty">暂无</div>
+                    </div>
+                  </div>
+                  <div class="player-col col-small">
+                    <div class="col-head">押小用户</div>
+                    <div class="col-list" id="colSmall">
+                      <div class="col-empty">暂无</div>
+                    </div>
+                  </div>
+                  <div class="player-col col-other">
+                    <div class="col-head">其他玩法</div>
+                    <div class="col-list" id="colOther">
+                      <div class="col-empty">暂无</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- /play-main -->
+
+            <!-- 右侧栏：盈亏榜（全站真实数据） -->
+            <div class="play-side">
+              <aside class="table-card rank-card">
+                <div class="table-head"><span>盈亏榜</span></div>
+                <div class="subtabs">
+                  <button class="subtab active" data-sub="mWin">
+                    本月财神爷
+                  </button>
+                  <button class="subtab" data-sub="dWin">今日财神</button>
+                  <button class="subtab" data-sub="mLose">本月散财星君</button>
+                  <button class="subtab" data-sub="dLose">今日散财童子</button>
+                </div>
+                <div class="subpanel active" id="sub-mWin">
+                  <div class="rank-list" id="list-mWin"></div>
+                </div>
+                <div class="subpanel" id="sub-dWin">
+                  <div class="rank-list" id="list-dWin"></div>
+                </div>
+                <div class="subpanel" id="sub-mLose">
+                  <div class="rank-list" id="list-mLose"></div>
+                </div>
+                <div class="subpanel" id="sub-dLose">
+                  <div class="rank-list" id="list-dLose"></div>
+                </div>
+              </aside>
+
+              <aside class="table-card stats-card">
+                <div class="table-head"><span>我的战绩</span></div>
+                <div class="stats-body" id="statsBody">
+                  <div class="stats-me">
+                    <div class="avatar" id="statsAvatar">?</div>
+                    <div class="who">
+                      <div class="uname">
+                        <span id="statsName">--</span
+                        ><span class="medals" id="statsLv"></span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="stat-line">
+                    <span class="sl-label">今日</span
+                    ><span class="sl-detail" id="statsTodayDetail">--</span
+                    ><span class="sl-pnl flat" id="statsTodayPnl">--</span>
+                  </div>
+                  <div class="stat-line">
+                    <span class="sl-label">本月</span
+                    ><span class="sl-detail" id="statsMonthDetail">--</span
+                    ><span class="sl-pnl flat" id="statsMonthPnl">--</span>
+                  </div>
+                  <div class="stat-line">
+                    <span class="sl-label">总计</span
+                    ><span class="sl-detail" id="statsTotalDetail">--</span
+                    ><span class="sl-pnl flat" id="statsTotalPnl">--</span>
+                  </div>
+                </div>
+              </aside>
+
+              <aside class="table-card honor-card">
+                <div class="table-head"><span>我的荣誉</span></div>
+                <div class="honor-grid" id="honorGrid">
+                  <div
+                    class="honor-cell"
+                    title="历史累计当过「财神」月榜榜首（财神爷）的月数"
+                  >
+                    <div class="hname">财神爷</div>
+                    <div class="hnum" data-h="god" data-period="all">
+                      0<small>次</small>
+                    </div>
+                  </div>
+                  <div
+                    class="honor-cell"
+                    title="历史累计获得每日「财神」称号的天数"
+                  >
+                    <div class="hname">财神</div>
+                    <div class="hnum" data-h="king" data-period="all">
+                      0<small>次</small>
+                    </div>
+                  </div>
+                  <div
+                    class="honor-cell"
+                    title="历史累计当过「散财童子」月榜榜首（散财星君）的月数"
+                  >
+                    <div class="hname">散财星君</div>
+                    <div class="hnum" data-h="bigCharity" data-period="all">
+                      0<small>次</small>
+                    </div>
+                  </div>
+                  <div
+                    class="honor-cell"
+                    title="历史累计获得每日「散财童子」称号的天数"
+                  >
+                    <div class="hname">散财童子</div>
+                    <div class="hnum" data-h="charity" data-period="all">
+                      0<small>次</small>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+
+              <aside class="table-card limit-card">
+                <div class="table-head"><span>今日下注次数</span></div>
+                <div class="limit-body" id="limitBody">
+                  <div class="limit-line">
+                    今日已下注 <b id="todayBets">0</b>/<b id="dailyLimit">—</b>
+                    次
+                  </div>
+                  <div class="limit-remain">
+                    剩余 <b id="remainBets">—</b> 次
+                  </div>
+                  <div class="limit-hint" id="limitHint"></div>
+                </div>
+              </aside>
+            </div>
+            <!-- /play-side -->
+          </div>
+          <!-- /play-layout -->
+
+          <!-- 走势分析：最近 20 场 大/小/和 -->
+          <div class="table-card trend-card" id="trendCard">
+            <div class="table-head">
+              <span>走势分析</span
+              ><span
+                class="more"
+                style="cursor: default; color: var(--muted)"
+                id="trendSub"
+                >最近 20 场 · 大 / 小 / 和</span
+              >
+            </div>
+            <div class="trend-body">
+              <div class="trend-stats" id="trendStats"></div>
+              <div class="trend-dots-wrap">
+                <div class="trend-dots" id="trendDots"></div>
+              </div>
+              <div class="trend-legend">
+                <span class="lg big"><i></i>大（和值 11-17）</span>
+                <span class="lg small"><i></i>小（和值 4-10）</span>
+                <span class="lg tie"><i></i>和（豹子）</span>
+              </div>
+              <div class="trend-summary" id="trendSummary"></div>
+            </div>
+          </div>
+
+          <!-- 记录表：仅在押注页显示 -->
+          <div class="tables">
+            <div class="table-card">
+              <div class="table-head"><span>我的最近下注</span></div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>期号</th>
+                    <th>选择</th>
+                    <th>押注</th>
+                    <th>状态</th>
+                    <th>中奖金额</th>
+                  </tr>
+                </thead>
+                <tbody id="betBody">
+                  <tr>
+                    <td colspan="5" class="empty">暂无下注记录</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-card" id="recentDrawCard">
+              <div class="table-head"><span>最近开奖</span></div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>期号</th>
+                    <th>截止时间</th>
+                    <th>数字</th>
+                    <th>结果</th>
+                    <th>全场投注</th>
+                    <th>下注玩家</th>
+                  </tr>
+                </thead>
+                <tbody id="drawBody">
+                  <tr>
+                    <td colspan="6" class="empty">暂无开奖记录</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <!-- /panel-play -->
+
+        <div class="tab-panel" id="panel-history">
+          <div class="tab-note">
+            开奖记录 · 仅显示有人下注的期次 · 含大小/形态判定
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>期号</th>
+                <th>开奖时间</th>
+                <th>骰子</th>
+                <th>和值</th>
+                <th>大小</th>
+                <th>形态</th>
+              </tr>
+            </thead>
+            <tbody id="histDrawBody">
+              <tr>
+                <td colspan="6" class="empty">暂无开奖记录</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="tab-panel" id="panel-mybet">
+          <div class="tab-note">我的最近下注 · 来自近期开奖记录及当前期</div>
+          <table>
+            <thead>
+              <tr>
+                <th>期号</th>
+                <th>选择</th>
+                <th>押注</th>
+                <th>状态</th>
+                <th>中奖金额</th>
+                <th>净盈亏</th>
+              </tr>
+            </thead>
+            <tbody id="histBetBody">
+              <tr>
+                <td colspan="6" class="empty">暂无下注记录</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="tab-panel" id="panel-rank">
+          <div class="rank-period">
+            <button class="rperiod active" data-period="day">本日</button>
+            <button class="rperiod" data-period="week">本周</button>
+            <button class="rperiod" data-period="month">本月</button>
+          </div>
+          <div class="rank-sync-note" id="rankSyncNote">
+            榜单持续更新 · 每期结算后自动刷新
+          </div>
+          <div class="rank-boards">
+            <div class="table-card rank-board win-board">
+              <div class="table-head">
+                <span>盈利榜</span><span class="more">按净盈利排序</span>
+              </div>
+              <div class="rank-list" id="rankWinList"></div>
+            </div>
+            <div class="table-card rank-board lose-board">
+              <div class="table-head">
+                <span>亏损榜</span><span class="more">按净亏损排序</span>
+              </div>
+              <div class="rank-list" id="rankLoseList"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-task">
+          <div class="tab-note" id="taskNote"></div>
+          <div class="task-list" id="taskList">
+            <!-- 每日返还 -->
+            <div class="table-card rebate-card task-card" id="rebateCard">
+              <div class="table-head">
+                <span>每日返还</span
+                ><span class="more" style="cursor: default; color: var(--muted)"
+                  >次日刷新</span
+                >
+              </div>
+              <div class="rebate-body">
+                <div class="rebate-top">
+                  <div class="rebate-icon">失</div>
+                  <div>
+                    <div class="rebate-title">
+                      失而复得 <span class="rebate-tag">每日</span
+                      ><span class="rebate-tag group" id="rebateGroup"
+                        >组内专享</span
+                      >
+                    </div>
+                    <div class="rebate-desc">
+                      昨日骰宝净亏损的 <b id="rebateRate"></b> 可在今天领取一次
+                    </div>
+                  </div>
+                </div>
+                <div class="rebate-info" id="rebateInfo">加载中…</div>
+                <button class="rebate-btn" id="btnRebate" disabled>领取</button>
+              </div>
+            </div>
+            <!-- 成长任务（后台「魔力商店与游戏 → 成长任务」可配置） -->
+            <div
+              class="task-section-title"
+              id="growthTitle"
+              style="display: none"
+            >
+              成长任务
+            </div>
+            <div class="growth-list" id="growthTasks"></div>
+          </div>
+        </div>
+      </div>
+      <!-- /panel -->
+
+      <div class="notice-card">
+        <h3>玩法规则</h3>
+        <p>
+          每期掷三枚骰子，点数为
+          1–6。每人每期可押一注，中奖金额含本金，按整数魔力向下取整。
+        </p>
+        <p>
+          <span class="key">押大 / 押小</span>　点数和 4–10 为小，11–17
+          为大。三个点数相同时，押大与押小均未中奖。押中返还
+          <span class="hl" id="ruleSize"></span>。
+        </p>
+        <p>
+          <span class="key">押豹子 / 押顺子</span
+          >　三个点数相同为豹子，连续为顺子，顺序不限。押中分别返还
+          <span class="hl" id="ruleShape"></span>。
+        </p>
+        <p>
+          <span class="key">押数字</span
+          >　三枚骰子的点数均须猜中，顺序不限。例如押 123 也能匹配 321。<span
+            class="hl"
+            id="ruleNumber"
+          ></span
+          >。
+        </p>
+        <p id="ruleLimits"></p>
+      </div>
+      <div class="notice-card">
+        <h3>称号与勋章</h3>
+        <p>
+          每日净盈利最高者获得「财神」，净亏损最多者获得「散财童子」。每月按获得对应称号的天数评选「财神爷」和「散财星君」。
+        </p>
+        <p id="ruleMedals"></p>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <div class="medal-tip" id="medalTip">
+      <img id="medalTipImg" alt="" />
+      <div class="mt-name" id="medalTipName"></div>
+    </div>
+    <script>
+      "use strict"
+
+      const state = {
+        userId: "",
+        username: "",
+        csrfToken: "",
+        settings: null,
+        magic: null,
+        clockOffset: 0,
+        roundId: "",
+        roundNo: 0,
+        endTime: 0,
+        lockTime: 0,
+        myBets: [],
+        roundPlayers: [],
+        betCount: 0,
+        betHistory: [],
+        drawHistory: [],
+        tasks: [],
+        taskBusy: "",
+        rebate: null,
+        rebateClaiming: false,
+        stats: null,
+        todayBets: 0,
+        honor: null,
+        leaderboards: null,
+        ranks: null,
+        playerMedals: new Map(),
+        rankPeriod: "day",
+        betting: false,
+        syncing: false,
+        online: false,
+        revision: 0,
+        nextSync: 0,
+        drawing: false,
+      }
+
+      const $ = (id) => document.getElementById(id)
+      const els = {
+        magic: $("magic"),
+        myBet: $("myBet"),
+        winRate: $("winRate"),
+        roundNo: $("roundNo"),
+        betBanner: $("betBanner"),
+        bannerSecs: $("bannerSecs"),
+        bannerWarn: $("bannerWarn"),
+        lastStats: $("lastStats"),
+        drawResult: $("drawResult"),
+        drawZone: $("drawZone"),
+        dice: [$("die0"), $("die1"), $("die2")],
+        numInput: $("numInput"),
+        amountInput: $("amountInput"),
+        btnBet: $("btnBet"),
+        betBody: $("betBody"),
+        drawBody: $("drawBody"),
+        toast: $("toast"),
+        histDrawBody: $("histDrawBody"),
+        histBetBody: $("histBetBody"),
+        betHint: $("betHint"),
+        colBig: $("colBig"),
+        colSmall: $("colSmall"),
+        colOther: $("colOther"),
+        playerCount: $("playerCount"),
+        rankLists: {
+          mWin: $("list-mWin"),
+          dWin: $("list-dWin"),
+          mLose: $("list-mLose"),
+          dLose: $("list-dLose"),
+        },
+      }
+
+      const gamesPath = "/api/v1/me/magic-games"
+      function notifyParent() {
+        if (window.parent !== window)
+          window.parent.postMessage("sicbo:update", window.location.origin)
+      }
+      function busy() {
+        return state.betting || state.rebateClaiming || Boolean(state.taskBusy)
+      }
+      async function request(path, options) {
+        const res = await fetch(path, {
+          credentials: "same-origin",
+          cache: "no-store",
+          ...options,
+        })
+        const date = Date.parse(res.headers.get("Date"))
+        if (Number.isFinite(date)) state.clockOffset = date + 500 - Date.now()
+        if (res.status === 401 || res.status === 204) {
+          state.csrfToken = ""
+          throw new Error("请先登录后再玩骰宝")
+        }
+        const body = await res.json().catch(() => null)
+        if (!res.ok || !body)
+          throw new Error(
+            body?.detail || body?.title || "请求失败 (" + res.status + ")"
+          )
+        return body
+      }
+      async function submit(path, body) {
+        // 忽略在写入前启动、写入后才返回的轮询结果。
+        state.revision++
+        return request(gamesPath + path, {
+          method: "POST",
+          headers: {
+            "X-CSRF-Token": state.csrfToken,
+            "Idempotency-Key": crypto.randomUUID(),
+            ...(body && { "Content-Type": "application/json" }),
+          },
+          body: body && JSON.stringify(body),
+        })
+      }
+      function problemText(err) {
+        const msg = String((err && err.message) || err)
+        if (msg.includes("封盘")) return "本期已封盘，请等下一期"
+        if (msg.includes("disabled") || msg.includes("暂未开放"))
+          return "骰宝已被管理员关闭"
+        if (msg.includes("不足")) return "魔力值不足"
+        if (msg.includes("没有骰宝净亏损") || msg.includes("暂无可领取"))
+          return "昨天没有净亏损，今天暂无可领取的返还"
+        if (msg.includes("request_id")) return "请勿重复下注，刷新后重试"
+        if (msg.includes("还未接取")) return "请先点击「领取任务」"
+        if (msg.includes("尚未完成")) return "任务还没完成，继续加油"
+        if (msg.includes("任务不存在")) return "任务已下线，请刷新页面"
+        return msg
+      }
+      function toast(msg, type = "") {
+        if (window.parent !== window && window.frameElement) {
+          const top = window.frameElement.getBoundingClientRect().top
+          els.toast.style.top = Math.max(12, 80 - top) + "px"
+        }
+        els.toast.textContent = msg
+        els.toast.className = "toast show" + (type ? " " + type : "")
+        clearTimeout(toast._t)
+        toast._t = setTimeout(() => (els.toast.className = "toast"), 2200)
+      }
+      function fmtTime(ts) {
+        const d = new Date(ts)
+        return d.toTimeString().slice(0, 8)
+      }
+      // 骰子点数 → 3x3 点阵亮起的格子索引（0~8）
+      const PIP_MAP = {
+        0: [],
+        1: [4],
+        2: [0, 8],
+        3: [0, 4, 8],
+        4: [0, 2, 6, 8],
+        5: [0, 2, 4, 6, 8],
+        6: [0, 2, 3, 5, 6, 8],
+      }
+      function setDie(el, val) {
+        el.dataset.val = val
+        el.classList.toggle("red-pips", val === 1 || val === 4)
+        const on = PIP_MAP[val] || []
+        const pips = el.querySelector(".front").children
+        for (let i = 0; i < pips.length; i++)
+          pips[i].classList.toggle("on", on.indexOf(i) !== -1)
+      }
+
+      // === 音效 ===
+      let audioCtx = null
+      function beep(freq = 440, dur = 0.08, type = "square", vol = 0.06) {
+        try {
+          audioCtx =
+            audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+          if (audioCtx.state === "suspended") audioCtx.resume()
+          const osc = audioCtx.createOscillator()
+          const gain = audioCtx.createGain()
+          osc.type = type
+          osc.frequency.value = freq
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime)
+          gain.gain.exponentialRampToValueAtTime(
+            0.0001,
+            audioCtx.currentTime + dur
+          )
+          osc.connect(gain)
+          gain.connect(audioCtx.destination)
+          osc.start()
+          osc.stop(audioCtx.currentTime + dur)
+        } catch (e) {}
+      }
+      function diceSound() {
+        beep(180 + Math.random() * 80, 0.05, "triangle", 0.05)
+      }
+      function winSound() {
+        ;[523, 659, 784].forEach((f, i) =>
+          setTimeout(() => beep(f, 0.16, "sine", 0.08), i * 110)
+        )
+      }
+      function loseSound() {
+        beep(220, 0.22, "sawtooth", 0.05)
+      }
+
+      // === 判定 ===
+      function analyze(dice) {
+        const sum = dice.reduce((a, b) => a + b, 0)
+        const sorted = [...dice].sort((a, b) => a - b)
+        const isTriple = dice[0] === dice[1] && dice[1] === dice[2]
+        const isStraight =
+          !isTriple &&
+          sorted[1] === sorted[0] + 1 &&
+          sorted[2] === sorted[1] + 1
+        const bigSmall = isTriple ? "豹子" : sum >= 11 ? "大" : "小"
+        return { sum, sorted, isTriple, isStraight, bigSmall }
+      }
+      function renderRules(round) {
+        const s = state.settings
+        const odds = round?.odds ?? s.odds
+        const size = odds.big_small_bps / 10000
+        const triple = odds.triple_any_bps / 10000
+        const straight = odds.straight_any_bps / 10000
+        const numbers = [
+          odds.number_triple_bps,
+          odds.number_straight_bps,
+          odds.number_other_bps,
+        ].map((n) => n / 10000)
+        const low = Math.min(...numbers),
+          high = Math.max(...numbers)
+        const labels = {
+          big: size,
+          small: size,
+          triple,
+          straight,
+          number: low === high ? low : low + "–" + high,
+        }
+        document.querySelectorAll("#opts input").forEach((input) => {
+          input.parentElement.querySelector(".odds").textContent =
+            "×" + labels[input.value]
+        })
+        const duration = round
+          ? Math.round((state.endTime - Date.parse(round.opens_at)) / 1000)
+          : s.round_seconds
+        const locked = round
+          ? Math.round((state.endTime - state.lockTime) / 1000)
+          : s.lock_seconds
+        $("roundTiming").textContent =
+          duration +
+          " 秒一期 · " +
+          (locked ? "提前 " + locked + " 秒封盘" : "开奖时封盘")
+        $("dailyBadge").textContent = "每日上限 " + s.daily_bet_limit + " 次"
+        $("ruleSize").textContent = size + " 倍"
+        $("ruleShape").textContent = triple + " 倍、" + straight + " 倍"
+        $("ruleNumber").textContent =
+          "豹子 " +
+          numbers[0] +
+          " 倍、顺子 " +
+          numbers[1] +
+          " 倍、其他 " +
+          numbers[2] +
+          " 倍"
+        $("ruleLimits").textContent =
+          "每注 " +
+          s.minimum_bet.toLocaleString("zh-CN") +
+          "–" +
+          s.maximum_bet.toLocaleString("zh-CN") +
+          " 魔力，每日最多 " +
+          s.daily_bet_limit +
+          " 次。"
+        const titles = {
+          daily_god: "财神",
+          daily_charity: "散财童子",
+          monthly_god: "财神爷",
+          monthly_charity: "散财星君",
+        }
+        const awards = Object.keys(titles)
+          .filter((key) => s.title_medals?.[key] > 0)
+          .map((key) => titles[key])
+        $("ruleMedals").textContent = awards.length
+          ? "另发勋章的称号有「" + awards.join("」「") + "」。"
+          : "当前称号不额外发放勋章。"
+        els.amountInput.min = s.minimum_bet
+        els.amountInput.max = s.maximum_bet
+        const amounts = [
+          500, 1000, 5000, 10000, 50000, 100000, 200000, 500000, 1000000,
+        ].filter((n) => n > s.minimum_bet && n < s.maximum_bet)
+        const choices = [...new Set([s.minimum_bet, ...amounts, s.maximum_bet])]
+        const quickRow = $("quickRow")
+        const key = choices.join(",")
+        if (quickRow.dataset.choices !== key) {
+          quickRow.dataset.choices = key
+          quickRow.replaceChildren(
+            ...[...choices, "all"].map((amount) => {
+              const btn = document.createElement("button")
+              btn.className = amount === "all" ? "quick all" : "quick"
+              btn.dataset.amt = amount
+              btn.textContent =
+                amount === "all"
+                  ? "全押"
+                  : amount % 10000 === 0
+                    ? amount / 10000 + "万"
+                    : String(amount)
+              return btn
+            })
+          )
+        }
+        quickRow.querySelectorAll("button").forEach((btn) => {
+          btn.disabled =
+            btn.dataset.amt === "all"
+              ? state.magic < s.minimum_bet
+              : Number(btn.dataset.amt) > state.magic
+        })
+      }
+
+      function isMine(bet) {
+        return bet.user_id === state.userId
+      }
+
+      // 只展示服务端已结算的上一期，不用当前赔率推算历史中奖金额。
+      function applyDrawnRound(round) {
+        const dice = round.dice.map(Number)
+        const info = analyze(dice)
+        const shape = info.isStraight ? " · 顺子" : ""
+        const myBet = round.my_bet || round.bets?.find(isMine)
+        const myWin = Number(myBet?.payout ?? 0)
+        const winCount = myBet?.is_win ? 1 : 0
+        // 波浪依次翻牌展示服务端开奖结果
+        state.drawing = true
+        els.drawResult.innerHTML =
+          '<span class="result-tag wait">开奖中</span> 骰子翻牌中…'
+        ;[0, 1, 2].forEach((i) => {
+          setTimeout(
+            () => {
+              setDie(els.dice[i], dice[i])
+              els.dice[i].classList.remove("show-back")
+              els.dice[i].classList.add("show-front", "hit")
+              diceSound()
+            },
+            380 * (i + 1)
+          )
+        })
+        setTimeout(() => {
+          const tag = myBet
+            ? winCount > 0
+              ? `<span class="result-tag win">中奖 · 返 ${myWin} 魔力</span>`
+              : '<span class="result-tag lose">未中</span>'
+            : '<span class="result-tag wait">上期未下注</span>'
+          els.drawResult.innerHTML = `上期 <strong>${dice.join(" ")}</strong>（和值 ${info.sum} · ${info.bigSmall}${shape}） ${tag}`
+          if (winCount > 0) {
+            els.dice.forEach((d) => d.classList.add("win-glow"))
+            els.drawZone.classList.add("win-flash")
+            winSound()
+          } else if (myBet) loseSound()
+          setTimeout(() => {
+            state.drawing = false
+            resetDice()
+            tick()
+          }, 2200)
+        }, 380 * 3)
+      }
+
+      function betTypeName(bet) {
+        const t = bet.bet_type
+        if (t === "number")
+          return "押数字 " + String(bet.bet_number || "").replace(/[^1-6]/g, "")
+        return (
+          { big: "押大", small: "押小", triple: "押豹子", straight: "押顺子" }[
+            t
+          ] || "未知"
+        )
+      }
+
+      function resetDice() {
+        els.dice.forEach((d) => {
+          setDie(d, 0)
+          d.classList.remove("hit", "rolling", "win-glow", "show-front")
+          d.classList.add("show-back")
+        })
+        els.drawZone.classList.remove("win-flash")
+      }
+
+      function betDisplay(b) {
+        return {
+          name: b.username || "未知",
+          isMe: isMine(b),
+          round: Number(b.round_number),
+          type: b.bet_type,
+          typeName: betTypeName(b),
+          amount: Number(b.amount),
+          number: b.bet_number || "",
+          status: b.is_win == null ? "pending" : b.is_win ? "win" : "lose",
+          win: Number(b.payout ?? 0),
+        }
+      }
+
+      function applyOverview(data) {
+        const settings = data.settings
+        if (!settings?.games_enabled || !settings.sicbo?.enabled) {
+          if (state.settings) state.settings = null
+          notifyParent()
+          throw new Error("骰宝暂未开放")
+        }
+
+        const round = data.sicbo_current_round
+        const recent = (data.sicbo_recent_rounds ?? []).filter(
+          (r) =>
+            r.status === "drawn" &&
+            r.dice?.length === 3 &&
+            (Number(r.bet_count) > 0 || r.bets?.length)
+        )
+        const justDrawn = recent.find((r) => r.id === state.roundId)
+        const bets = data.sicbo_recent_bets ?? []
+        if (state.magic !== null && state.magic !== Number(data.magic_balance))
+          notifyParent()
+        state.magic = Number(data.magic_balance)
+        state.settings = settings.sicbo
+        state.rebate = data.sicbo_rebate
+        state.tasks = data.magic_tasks ?? []
+        state.stats = data.sicbo_stats
+        state.todayBets = Number(data.sicbo_today_bets) || 0
+        state.honor = data.sicbo_honor
+        state.leaderboards = data.sicbo_leaderboards
+        state.ranks = data.sicbo_ranks
+        state.playerMedals = new Map(
+          (data.player_medals ?? []).map((entry) => [
+            entry.username,
+            entry.medals,
+          ])
+        )
+        state.roundId = round?.id ?? ""
+        state.roundNo = Number(round?.round_number) || 0
+        state.lockTime = Date.parse(round?.lock_at)
+        state.endTime = Date.parse(round?.draw_at)
+
+        const current = round ? bets.filter((b) => b.round_id === round.id) : []
+        if (round?.my_bet && !current.some(isMine))
+          current.unshift(round.my_bet)
+        state.roundPlayers = current.map(betDisplay)
+        state.betCount = Number(round?.bet_count) || current.length
+        state.myBets = round?.my_bet
+          ? [betDisplay(round.my_bet)]
+          : state.roundPlayers.filter((b) => b.isMe)
+        const history = new Map()
+        for (const b of bets)
+          if (isMine(b)) history.set(b.round_id, betDisplay(b))
+        for (const r of recent) {
+          const mine = r.my_bet || r.bets?.find(isMine)
+          if (mine) history.set(r.id, betDisplay(mine))
+        }
+        if (round?.my_bet) history.set(round.id, betDisplay(round.my_bet))
+        state.betHistory = [...history.values()].sort(
+          (a, b) => b.round - a.round
+        )
+        state.drawHistory = recent.map((r) => {
+          const dice = r.dice.map(Number)
+          const info = analyze(dice)
+          return {
+            round: Number(r.round_number),
+            time: fmtTime(Date.parse(r.drawn_at || r.draw_at)),
+            dice: dice.join(""),
+            sum: info.sum,
+            bigSmall: info.bigSmall,
+            shape: info.isTriple ? "豹子" : info.isStraight ? "顺子" : "普通",
+            total: Number(r.total_stake),
+            count: Number(r.bet_count),
+            players: (r.bets ?? []).map(betDisplay),
+          }
+        })
+        state.online = true
+        $("gameStatus").hidden = true
+        document.querySelector(".wrap").hidden = false
+        renderRules(round)
+        render()
+        showHistory()
+        if (justDrawn) applyDrawnRound(justDrawn)
+      }
+
+      // 轮询只在前台进行。当期结束前无需连续下载完整游戏数据。
+      async function sync() {
+        if (state.syncing || busy() || document.hidden) return
+        state.syncing = true
+        const revision = state.revision
+        try {
+          if (!state.csrfToken) {
+            const session = await request("/api/v1/session")
+            state.csrfToken = session.csrf_token
+            state.username = session.user.username
+            state.userId = session.user.id
+          }
+          const data = await request(gamesPath)
+          if (revision === state.revision) applyOverview(data)
+        } catch (err) {
+          if (revision !== state.revision) return
+          state.online = false
+          $("gameStatus").textContent = problemText(err) + "，稍后自动重试。"
+          $("gameStatus").hidden = false
+          document.querySelector(".wrap").hidden = true
+        } finally {
+          state.syncing = false
+          const remaining = state.endTime - serverNow()
+          const delay = !state.online
+            ? 15000
+            : !(remaining > 0)
+              ? 2500
+              : Math.min(15000, remaining + 300)
+          state.nextSync = Date.now() + delay
+          if (revision !== state.revision && !busy()) void sync()
+          tick()
+        }
+      }
+
+      function serverNow() {
+        return Date.now() + state.clockOffset
+      }
+      function canBet() {
+        return (
+          state.online &&
+          state.roundId &&
+          !busy() &&
+          !state.myBets.length &&
+          serverNow() < state.lockTime &&
+          state.todayBets < state.settings.daily_bet_limit
+        )
+      }
+      function tick() {
+        if (document.hidden) return
+        if (state.online) {
+          const now = serverNow()
+          const remaining = Math.max(0, Math.ceil((state.endTime - now) / 1000))
+          const waiting = !state.roundId || !(remaining > 0)
+          const locked = waiting || !(now < state.lockTime)
+          const warning = !locked && state.lockTime - now <= 10000
+          els.bannerSecs.textContent = waiting ? "0" : remaining
+          els.betBanner.className =
+            "bet-banner" + (locked ? " closed" : warning ? " urgent" : "")
+          els.bannerWarn.textContent = waiting
+            ? " · 等待开奖"
+            : locked
+              ? " · 已封盘"
+              : warning
+                ? " · 即将封盘"
+                : ""
+          els.btnBet.disabled = !canBet()
+          if (!state.drawing) {
+            els.drawResult.textContent = waiting
+              ? "正在等待服务端开奖…"
+              : locked
+                ? "本期已封盘，等待开奖"
+                : state.myBets.length
+                  ? "本期已投 " + state.myBets[0].typeName + "，等待开奖"
+                  : "本期可下注"
+          }
+        }
+        if (Date.now() >= state.nextSync) void sync()
+      }
+
+      async function placeBet() {
+        if (!canBet()) return
+        const type = document.querySelector(
+          'input[name="betType"]:checked'
+        ).value
+        const amount = Number(els.amountInput.value)
+        const s = state.settings
+        if (
+          !Number.isSafeInteger(amount) ||
+          amount < s.minimum_bet ||
+          amount > s.maximum_bet
+        ) {
+          toast(
+            "请输入 " +
+              s.minimum_bet +
+              " 至 " +
+              s.maximum_bet +
+              " 之间的整数魔力",
+            "err"
+          )
+          return
+        }
+        if (amount > state.magic) {
+          toast("魔力不足", "err")
+          return
+        }
+        const number = type === "number" ? els.numInput.value.trim() : undefined
+        if (type === "number" && !/^[1-6]{3}$/.test(number)) {
+          toast("请输入 3 位数字，每位 1–6（如 531）", "err")
+          return
+        }
+        state.betting = true
+        els.btnBet.disabled = true
+        try {
+          const receipt = await submit("/sicbo/bets", {
+            round_id: state.roundId,
+            bet_type: type,
+            bet_number: number,
+            amount,
+          })
+          const bet = betDisplay(receipt.bet)
+          state.myBets = [bet]
+          state.roundPlayers.unshift(bet)
+          state.betCount++
+          state.betHistory.unshift(bet)
+          state.magic = Number(receipt.balance_after)
+          state.todayBets++
+          notifyParent()
+          beep(660, 0.06, "sine", 0.05)
+          toast(
+            "下注成功 · " +
+              bet.typeName +
+              " " +
+              bet.amount.toLocaleString("zh-CN") +
+              " 魔力",
+            "ok"
+          )
+          els.amountInput.value = ""
+          document
+            .querySelectorAll(".quick")
+            .forEach((q) => q.classList.remove("active"))
+          render()
+          showHistory()
+        } catch (err) {
+          toast(problemText(err), "err")
+        } finally {
+          state.betting = false
+          await sync()
+        }
+      }
+
+      // === 渲染 ===
+      function render() {
+        els.magic.textContent = state.magic.toLocaleString("zh-CN")
+        const myBetTotal = state.myBets.reduce((s, b) => s + b.amount, 0)
+        els.myBet.textContent = myBetTotal.toLocaleString("zh-CN")
+        const stats = state.stats?.total
+        const decided = Number(stats?.wins || 0) + Number(stats?.losses || 0)
+        els.winRate.textContent =
+          decided > 0
+            ? ((100 * Number(stats.wins)) / decided).toFixed(1) + "%"
+            : "—"
+        els.roundNo.textContent = state.roundNo ? "#" + state.roundNo : "—"
+        const players = state.roundPlayers
+        els.playerCount.textContent = state.betCount
+          ? `${state.betCount} 人下注` +
+            (state.betCount > players.length
+              ? ` · 展示 ${players.length} 人`
+              : "")
+          : "暂无下注"
+        const groups = { big: [], small: [], other: [] }
+        players.forEach((p) =>
+          groups[
+            p.type === "big" ? "big" : p.type === "small" ? "small" : "other"
+          ].push(p)
+        )
+        els.lastStats.textContent = Object.values(groups)
+          .map((group) =>
+            group.reduce((sum, b) => sum + b.amount, 0).toLocaleString("zh-CN")
+          )
+          .join(" / ")
+        const rowHTML = (p) => {
+          const label =
+            p.type === "big" || p.type === "small"
+              ? ""
+              : escAttr(p.typeName) + " "
+          return (
+            '<div class="player-row' +
+            (p.isMe ? " me" : "") +
+            '"><span class="pn">' +
+            escAttr(p.name) +
+            '</span><span class="amt">' +
+            label +
+            p.amount +
+            "</span></div>"
+          )
+        }
+        const renderCol = (el, arr) => {
+          el.innerHTML = arr.length
+            ? arr.map(rowHTML).join("")
+            : '<div class="col-empty">暂无</div>'
+        }
+        renderCol(els.colBig, groups.big)
+        renderCol(els.colSmall, groups.small)
+        renderCol(els.colOther, groups.other)
+        const s = state.settings
+        const limits =
+          s.minimum_bet.toLocaleString("zh-CN") +
+          "–" +
+          s.maximum_bet.toLocaleString("zh-CN") +
+          " 魔力"
+        els.betHint.textContent =
+          state.todayBets >= s.daily_bet_limit
+            ? "今日下注次数已用完，明天再来"
+            : state.myBets.length
+              ? "本期已投 " + myBetTotal.toLocaleString("zh-CN") + " 魔力"
+              : "每注 " +
+                limits +
+                " · 今日剩余 " +
+                (s.daily_bet_limit - state.todayBets) +
+                " 次"
+        els.btnBet.disabled = !canBet()
+        renderRebate()
+        renderTasks()
+        renderStats()
+        renderHonor()
+        renderLimit()
+      }
+
+      // === 今日下注次数：与服务端每日上限一致 ===
+      function renderLimit() {
+        const limit = state.settings.daily_bet_limit
+        const used = Math.max(0, state.todayBets || 0)
+        const remain = Math.max(0, limit - used)
+        const set = (id, v) => {
+          const el = $(id)
+          if (el) el.textContent = v
+        }
+        set("todayBets", used)
+        set("dailyLimit", limit)
+        const rEl = $("remainBets")
+        if (rEl) {
+          rEl.textContent = remain
+          rEl.classList.toggle("out", remain === 0)
+        }
+        const hint = $("limitHint")
+        if (hint)
+          hint.textContent = remain === 0 ? "今日次数已用完，明天再来" : ""
+      }
+
+      // === 我的战绩：今日 / 本月 / 总计 盈亏 ===
+      function renderStats() {
+        if (!state.stats) return
+        const stats = state.stats
+        const name = state.username || "玩家"
+        $("statsAvatar").textContent = name.slice(0, 1).toUpperCase()
+        $("statsName").textContent = name
+        $("statsLv").innerHTML = userMedals(name, 9)
+        const fmtSigned = (n) => (n > 0 ? "+" : "") + n.toLocaleString("zh-CN")
+        const line = (bucket, detailId, pnlId) => {
+          const bets = Number(bucket.bets) || 0
+          const wins = Number(bucket.wins) || 0
+          const losses = Number(bucket.losses) || 0
+          const pnl = Number(bucket.net_pnl) || 0
+          $(detailId).innerHTML =
+            `下注 <b>${bets}</b> 场（胜 <span class="w">${wins}</span> / 负 <span class="l">${losses}</span>）`
+          const pnlEl = $(pnlId)
+          pnlEl.textContent = fmtSigned(pnl)
+          pnlEl.className =
+            "sl-pnl " + (pnl > 0 ? "plus" : pnl < 0 ? "minus" : "flat")
+        }
+        line(stats.today || {}, "statsTodayDetail", "statsTodayPnl")
+        line(stats.month || {}, "statsMonthDetail", "statsMonthPnl")
+        line(stats.total || {}, "statsTotalDetail", "statsTotalPnl")
+      }
+
+      // 每日返还和任务都以后端返回的领取资格、金额为准。
+      function renderTaskDot() {
+        const dot = $("taskDot")
+        if (!dot) return
+        const rb = state.rebate
+        const rebateReady = Boolean(
+          state.settings.rebate_bps > 0 &&
+          rb &&
+          rb.eligible &&
+          !rb.claimed &&
+          Number(rb.amount) > 0
+        )
+        const taskReady = state.tasks.some((t) => t.state === "claimable")
+        dot.style.display = rebateReady || taskReady ? "inline-block" : "none"
+      }
+      function renderRebate() {
+        const info = $("rebateInfo"),
+          btn = $("btnRebate"),
+          rateEl = $("rebateRate")
+        if (!info || !btn) return
+        const rb = state.rebate
+        const fmt = (n) => Number(n || 0).toLocaleString("zh-CN")
+        renderTaskDot()
+        const s = state.settings
+        const showRebate = s.rebate_bps > 0 || rb?.claimed
+        $("rebateCard").hidden = !showRebate
+        $("rebateGroup").hidden = rb?.claimed || !s.rebate_workgroup_only
+        rateEl.parentElement.hidden = Boolean(rb?.claimed)
+        $("taskNote").textContent =
+          [
+            rb?.claimed
+              ? "今日返还已领取"
+              : showRebate
+                ? s.rebate_workgroup_only
+                  ? "每日返还仅限工作组成员"
+                  : "每日返还面向所有成员"
+                : "",
+            state.tasks.length
+              ? "成长任务接取后开始统计，每月任务于每月 1 日重置，一次性任务仅可完成一次。"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || "暂无开放的任务"
+        if (!showRebate) return
+        rateEl.textContent = s.rebate_bps / 100 + "%"
+        if (!rb) {
+          info.className = "rebate-info none"
+          info.textContent = "暂无任务数据"
+          btn.disabled = true
+          btn.className = "rebate-btn"
+          btn.textContent = "暂不可领取"
+          return
+        }
+        const pct = s.rebate_bps / 100
+        if (rb.claimed) {
+          const claimedAmt = rb.claimed_amount ?? rb.amount
+          info.className = "rebate-info done"
+          info.innerHTML = `已领取昨日（${escAttr(rb.date)}）返还 <span class="rb-amt">+${fmt(claimedAmt)}</span> 魔力`
+          btn.disabled = true
+          btn.className = "rebate-btn done"
+          btn.textContent = `已领取 +${fmt(claimedAmt)}`
+        } else if (!rb.eligible) {
+          info.className = "rebate-info none lock"
+          info.textContent = s.rebate_workgroup_only
+            ? "当前仅在任工作组成员可领取返还。"
+            : "当前暂不可领取。"
+          btn.disabled = true
+          btn.className = "rebate-btn"
+          btn.textContent = "暂不可领取"
+        } else if (Number(rb.amount) > 0) {
+          info.className = "rebate-info"
+          info.innerHTML = `昨日（${escAttr(rb.date)}）可领取 ${pct}% 返还：<span class="rb-amt">+${fmt(rb.amount)}</span> 魔力`
+          btn.disabled = state.rebateClaiming
+          btn.className = "rebate-btn"
+          btn.textContent = state.rebateClaiming
+            ? "领取中…"
+            : `领取 ${fmt(rb.amount)} 魔力`
+        } else {
+          info.className = "rebate-info none"
+          info.innerHTML = `昨日（${escAttr(rb.date)}）暂无可返还的魔力`
+          btn.disabled = true
+          btn.className = "rebate-btn"
+          btn.textContent = "不可领取"
+        }
+      }
+      async function claimRebate() {
+        const rb = state.rebate
+        if (
+          !state.online ||
+          busy() ||
+          !state.settings.rebate_bps ||
+          !rb?.eligible ||
+          rb.claimed ||
+          !(Number(rb.amount) > 0)
+        )
+          return
+        state.rebateClaiming = true
+        renderRebate()
+        try {
+          const body = await submit("/sicbo/rebate")
+          state.magic = Number(body.balance_after)
+          rb.claimed = true
+          rb.claimed_amount = body.amount
+          notifyParent()
+          beep(880, 0.1, "sine", 0.07)
+          toast(
+            "领取成功 · +" +
+              Number(body.amount).toLocaleString("zh-CN") +
+              " 魔力",
+            "ok"
+          )
+        } catch (err) {
+          toast(problemText(err), "err")
+        } finally {
+          state.rebateClaiming = false
+          renderRebate()
+          await sync()
+        }
+      }
+      // === 成长任务（后台配置，接取 → 进行中 → 可领奖 → 已完成）===
+      function taskMetricUnit(metric) {
+        return metric === "sicbo_stake" ? "魔" : "次"
+      }
+      function renderTasks() {
+        const wrap = $("growthTasks"),
+          title = $("growthTitle")
+        if (!wrap || !title) return
+        const tasks = state.tasks || []
+        if (!tasks.length) {
+          wrap.innerHTML = ""
+          title.style.display = "none"
+          return
+        }
+        title.style.display = ""
+        const fmt = (n) => Number(n || 0).toLocaleString("zh-CN")
+        wrap.innerHTML = tasks
+          .map((t) => {
+            const progress = Math.max(0, Number(t.progress) || 0)
+            const target = Math.max(1, Number(t.target) || 1)
+            const pct = Math.min(100, Math.round((progress / target) * 100))
+            const busy = state.taskBusy === t.code
+            let btnCls = "accept",
+              btnText = "领取任务",
+              btnDis = false,
+              action = "accept"
+            let cardCls = ""
+            if (t.state === "in_progress") {
+              btnCls = "progress"
+              btnText = "进行中"
+              btnDis = true
+              action = ""
+            } else if (t.state === "claimable") {
+              btnCls = "claim"
+              btnText = busy ? "领取中…" : `领取 ${fmt(t.reward)} 魔`
+              btnDis = busy
+              action = "claim"
+              cardCls = " claimable"
+            } else if (t.state === "completed") {
+              btnCls = "done"
+              btnText = "已完成"
+              btnDis = true
+              action = ""
+              cardCls = " completed"
+            } else if (busy) {
+              btnText = "接取中…"
+              btnDis = true
+            }
+            const unit = taskMetricUnit(t.metric)
+            return `<div class="grow-card${cardCls}" data-code="${escAttr(t.code)}">
+      <div class="grow-head">
+        <div class="grow-icon">${escAttr(t.icon || "任")}</div>
+        <div class="grow-main">
+          <div class="grow-title">${escAttr(t.title)}<span class="grow-cycle ${t.cycle === "monthly" ? "" : "once"}">${t.cycle === "monthly" ? "每月" : "一次性"}</span><span class="grow-reward">任务奖励：${fmt(t.reward)} 魔力</span></div>
+          <div class="grow-desc">${escAttr(t.description)}</div>
+        </div>
+        <button class="grow-btn ${btnCls}" ${action ? `data-task-action="${action}" data-task-code="${escAttr(t.code)}"` : ""} ${btnDis ? "disabled" : ""}>${btnText}</button>
+      </div>
+      <div class="grow-bar-row">
+        <div class="grow-bar"><i style="width:${pct}%"></i></div>
+        <span class="grow-num">${fmt(progress)}/${fmt(target)} ${unit}</span>
+      </div>
+    </div>`
+          })
+          .join("")
+        renderTaskDot()
+      }
+      async function updateTask(code, action) {
+        const task = state.tasks.find((t) => t.code === code)
+        if (!state.online || !task || busy()) return
+        if (
+          action !==
+          (task.state === "available"
+            ? "accept"
+            : task.state === "claimable"
+              ? "claim"
+              : "")
+        )
+          return
+        state.taskBusy = code
+        renderTasks()
+        try {
+          const body = await submit(
+            "/tasks/" + encodeURIComponent(code) + "/" + action
+          )
+          task.state = body.state
+          if (action === "claim") {
+            state.magic = Number(body.balance_after)
+            notifyParent()
+            toast(
+              "任务奖励到账 · +" +
+                Number(body.reward).toLocaleString("zh-CN") +
+                " 魔力",
+              "ok"
+            )
+          } else {
+            toast("已接取任务 · " + task.title, "ok")
+          }
+          beep(660, 0.08, "sine", 0.05)
+        } catch (err) {
+          toast(problemText(err), "err")
+        } finally {
+          state.taskBusy = ""
+          renderTasks()
+          await sync()
+        }
+      }
+      function showHistory() {
+        // 服务端 recent_bets 已含本期待开奖注，直接用 betHistory，避免重复显示两行
+        const allBets = state.betHistory
+        if (allBets.length === 0) {
+          els.betBody.innerHTML =
+            '<tr><td colspan="5" class="empty">暂无下注记录</td></tr>'
+        } else {
+          els.betBody.innerHTML = allBets
+            .slice(0, 10)
+            .map(
+              (b) => `
+      <tr><td>#${b.round}</td><td>${escAttr(b.typeName)}</td><td>${b.amount}</td>
+      <td class="${b.status === "win" ? "win" : b.status === "lose" ? "lose" : "pending"}">${b.status === "win" ? "中奖" : b.status === "lose" ? "未中" : "待开奖"}</td>
+      <td class="${b.status === "win" ? "win" : ""}">${b.status === "pending" ? "—" : b.win}</td></tr>`
+            )
+            .join("")
+        }
+        // 最近 10 场附有部分玩家明细，整期人数和总金额以服务端汇总为准。
+        const betRounds = state.drawHistory.slice(0, 10)
+        const drawCard = $("recentDrawCard")
+        if (betRounds.length === 0) {
+          if (drawCard) drawCard.style.display = "none"
+          els.drawBody.innerHTML = ""
+        } else {
+          if (drawCard) drawCard.style.display = ""
+          const fmtAmt = (n) => {
+            const v = Number(n) || 0
+            if (v >= 1000)
+              return (Math.round((v / 1000) * 100) / 100).toString() + "k"
+            return String(v)
+          }
+          els.drawBody.innerHTML = betRounds
+            .map((d) => {
+              const poolHtml = fmtAmt(d.total)
+              const allPlayers = d.players || []
+              const caption =
+                d.count > allPlayers.length
+                  ? `<div>共 ${d.count} 人 · 展示 ${allPlayers.length} 人</div>`
+                  : ""
+              const playerHtml =
+                caption +
+                allPlayers
+                  .map((w) => {
+                    const isWin = w.status === "win"
+                    const net = isWin
+                      ? Math.max(
+                          0,
+                          (Number(w.win) || 0) - (Number(w.amount) || 0)
+                        )
+                      : -(Number(w.amount) || 0)
+                    const nm = w.isMe
+                      ? `<b>${escAttr(w.name)}</b>`
+                      : escAttr(w.name)
+                    const cls = isWin ? "win" : "lose"
+                    const sign = isWin ? "+" : "-"
+                    return `<div class="winner-row">${nm} <span class="${cls}">${sign}${fmtAmt(Math.abs(net))}</span></div>`
+                  })
+                  .join("")
+              return `<tr><td>#${d.round}</td><td>${d.time}</td><td><b>${d.dice.split("").join(" ")}</b></td><td>${d.bigSmall}${d.shape === "顺子" ? "·顺子" : ""}</td><td class="muted-cell">${poolHtml}</td><td class="win-cell">${playerHtml}</td></tr>`
+            })
+            .join("")
+        }
+        // 开奖记录：同样只展示有人下注的期（无下注的空期不显示），与「最近开奖」一致
+        const histBetRounds = state.drawHistory
+        if (histBetRounds.length === 0) {
+          els.histDrawBody.innerHTML =
+            '<tr><td colspan="6" class="empty">暂无开奖记录</td></tr>'
+        } else {
+          els.histDrawBody.innerHTML = histBetRounds
+            .map((d) => {
+              const shapeHtml =
+                d.shape === "豹子"
+                  ? '<span style="color:var(--gold);font-weight:700">豹子</span>'
+                  : d.shape === "顺子"
+                    ? '<span style="color:var(--brand);font-weight:700">顺子</span>'
+                    : "普通"
+              const bsCls =
+                d.bigSmall === "大" ? "win" : d.bigSmall === "小" ? "lose" : ""
+              return `<tr><td>#${d.round}</td><td>${d.time}</td><td><b>${d.dice.split("").join(" ")}</b></td>
+        <td>${d.sum}</td><td class="${bsCls}">${d.bigSmall}</td><td>${shapeHtml}</td></tr>`
+            })
+            .join("")
+        }
+        if (allBets.length === 0) {
+          els.histBetBody.innerHTML =
+            '<tr><td colspan="6" class="empty">暂无下注记录</td></tr>'
+        } else {
+          els.histBetBody.innerHTML = allBets
+            .map((b) => {
+              const net = b.status === "win" ? b.win - b.amount : -b.amount
+              const cls =
+                b.status === "pending"
+                  ? ""
+                  : net > 0
+                    ? "win"
+                    : net < 0
+                      ? "lose"
+                      : ""
+              return `<tr><td>#${b.round}</td><td>${escAttr(b.typeName)}</td><td>${b.amount}</td>
+        <td class="${b.status === "win" ? "win" : b.status === "lose" ? "lose" : "pending"}">${b.status === "win" ? "中奖" : b.status === "lose" ? "未中" : "待开奖"}</td>
+        <td class="${b.status === "win" ? "win" : ""}">${b.status === "pending" ? "—" : b.win}</td>
+        <td class="${cls}">${b.status === "pending" ? "0" : net > 0 ? "+" + net : net}</td></tr>`
+            })
+            .join("")
+        }
+        renderTrend()
+        renderRanking()
+      }
+      // === 走势分析：最近 20 场，按 大 / 小 / 和（豹子）统计，最新在最前 ===
+      function renderTrend() {
+        const statsEl = $("trendStats"),
+          dotsEl = $("trendDots"),
+          sumEl = $("trendSummary"),
+          subEl = $("trendSub")
+        if (!statsEl || !dotsEl || !sumEl) return
+        // drawHistory 后端按 round_number DESC（新→旧），取最新 20 场，不反转：items[0] 为最新
+        const rounds = state.drawHistory.slice(0, 20)
+        if (rounds.length === 0) {
+          statsEl.innerHTML = ""
+          dotsEl.innerHTML = ""
+          sumEl.textContent = "暂无开奖数据"
+          if (subEl) subEl.textContent = "最近 20 场 · 大 / 小 / 和"
+          return
+        }
+        const clsOf = (d) =>
+          d.bigSmall === "大" ? "big" : d.bigSmall === "小" ? "small" : "tie"
+        const labelOf = (c) =>
+          c === "big" ? "大" : c === "small" ? "小" : "和"
+        const items = rounds.map((d) => ({
+          cls: clsOf(d),
+          round: d.round,
+          sum: d.sum,
+          label: d.bigSmall,
+        }))
+        const total = items.length
+        const count = (list) => {
+          const c = { big: 0, small: 0, tie: 0 }
+          list.forEach((x) => {
+            c[x.cls] += 1
+          })
+          return c
+        }
+        const last10 = items.slice(0, Math.min(10, total))
+        const c10 = count(last10)
+        const c20 = count(items)
+        const pct = (n, base) => (base ? Math.round((n / base) * 100) : 0)
+        // 当前连续趋势：从最新一期(items[0])往回数，连续相同的大/小/和
+        const lastCls = items[0].cls
+        let streak = 1
+        for (let i = 1; i < total; i++) {
+          if (items[i].cls === lastCls) streak += 1
+          else break
+        }
+        const line = (c, n, base) =>
+          `<div class="t-line"><span class="c-${c}">${labelOf(c)}：</span><span class="n">${n}</span> 次 <span class="p">(${pct(n, base)}%)</span></div>`
+        statsEl.innerHTML = `
+    <div class="trend-stat">
+      <div class="t-title">最近 ${last10.length} 场</div>
+      ${line("big", c10.big, last10.length)}
+      ${line("small", c10.small, last10.length)}
+      ${line("tie", c10.tie, last10.length)}
+    </div>
+    <div class="trend-stat">
+      <div class="t-title">最近 ${total} 场</div>
+      ${line("big", c20.big, total)}
+      ${line("small", c20.small, total)}
+      ${line("tie", c20.tie, total)}
+    </div>
+    <div class="trend-stat">
+      <div class="t-title">当前趋势</div>
+      <div class="t-streak">连续 <span class="c-${lastCls}">${streak} 次${labelOf(lastCls)}</span></div>
+    </div>`
+        dotsEl.innerHTML = items
+          .map(
+            (x) =>
+              `<span class="tdot ${x.cls}" title="#${x.round} 期 · ${x.label === "豹子" ? "和（豹子）" : x.label} · 和值 ${x.sum}">${labelOf(x.cls)}</span>`
+          )
+          .join("")
+        const order = ["big", "small", "tie"]
+        const sorted = [...order].sort((a, b) => c20[b] - c20[a])
+        const top = sorted[0],
+          second = sorted[1]
+        if (c20[top] === c20[second]) {
+          sumEl.textContent = `${labelOf(top)}、${labelOf(second)} 场数持平（各 ${c20[top]} 次）`
+        } else {
+          sumEl.textContent = `${labelOf(top)}出现较多（比${labelOf(second)}多 ${c20[top] - c20[second]} 次）`
+        }
+        if (subEl) subEl.textContent = `最近 ${total} 场 · 大 / 小 / 和`
+      }
+      // 用户名 → 真实勋章图片（服务端 player_medals，/api/v1/medal-artwork/...）
+      function escAttr(s) {
+        return String(s == null ? "" : s).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c]
+        )
+      }
+      function userMedals(name, limit) {
+        const list = state.playerMedals.get(name) ?? []
+        if (!list.length) return "" // 没佩戴勋章就空着，不造假勋章
+        return list
+          .filter((m) => /^\/(?!\/)/.test(m.image_path))
+          .slice(0, limit || 5)
+          .map(
+            (m) =>
+              `<img class="medal-img" src="${escAttr(m.image_path)}" alt="${escAttr(m.name)}" title="${escAttr(m.name)}" loading="lazy">`
+          )
+          .join("")
+      }
+
+      // 用户排名：本日/本周/本月 × 盈利榜/亏损榜（服务端全量按站点时区聚合，参照躺平）
+      function renderRankBoards() {
+        const period = state.rankPeriod || "day"
+        const bucket = (state.ranks && state.ranks[period]) || {
+          winners: [],
+          losers: [],
+        }
+        const normalize = (list) =>
+          (Array.isArray(list) ? list : []).map((e) => ({
+            name: e.username || "",
+            net: Number(e.net_pnl || 0),
+            totalBet: Number(e.total_bet || 0),
+            rounds: Number(e.rounds || 0),
+            winRounds: Number(e.win_rounds || 0),
+            isMe: e.username === state.username,
+          }))
+        const winners = normalize(bucket.winners)
+        const losers = normalize(bucket.losers)
+        const posHtml = (i) =>
+          i < 3
+            ? `<span class="pos p${i + 1}">${i + 1}</span>`
+            : `<span class="pos">${i + 1}</span>`
+        const rowHtml = (u, i) => `<div class="rank-row">${posHtml(i)}
+    <div class="rmain">
+      <span class="uname${u.isMe ? " me" : ""}"><span class="nm">${escAttr(u.name)}</span><span class="medals">${userMedals(u.name)}</span></span>
+      <div class="rsub">参与 ${u.rounds} 期 · 胜 ${u.winRounds} 期</div>
+    </div>
+    <div class="rright">
+      <span class="net ${u.net > 0 ? "plus" : "minus"}">${u.net > 0 ? "+" : ""}${u.net.toLocaleString("zh-CN")}</span>
+      <div class="rsub">总下注 ${u.totalBet.toLocaleString("zh-CN")}</div>
+    </div>
+  </div>`
+
+        const winList = $("rankWinList"),
+          loseList = $("rankLoseList")
+        if (winList)
+          winList.innerHTML = winners.length
+            ? winners.map(rowHtml).join("")
+            : '<div class="col-empty">暂无</div>'
+        if (loseList)
+          loseList.innerHTML = losers.length
+            ? losers.map(rowHtml).join("")
+            : '<div class="col-empty">暂无</div>'
+      }
+
+      // 我的荣誉：与月榜称号口径一致——财神爷/散财星君为本月唯一榜首(1/0)，财神/散财童子为本月获得每日称号的天数
+      function renderHonor() {
+        const grid = $("honorGrid")
+        if (!grid) return
+        const h = state.honor || {}
+        const values = {
+          god: Number(h.god_month) || 0,
+          king: Number(h.king_month) || 0,
+          bigCharity: Number(h.big_charity_month) || 0,
+          charity: Number(h.charity_month) || 0,
+        }
+        grid.querySelectorAll(".hnum[data-h]").forEach((cell) => {
+          const key = cell.getAttribute("data-h")
+          cell.innerHTML = (values[key] || 0) + "<small>次</small>"
+        })
+      }
+
+      function renderRanking() {
+        renderRankBoards()
+        // === 右侧盈亏榜四档（服务端按站点时区自然日全量聚合）===
+        // 月榜：只统计已结束自然日的每日称号(财神/散财童子)获得天数累计排名，金额=称号日盈亏，每日0点结算后更新；日榜：当日实时盈亏金额排名
+        const lb = state.leaderboards || {}
+        const config = [
+          {
+            key: "mWin",
+            rows: lb.month_god,
+            prev: lb.prev_month_god,
+            kind: "month",
+            title: "财神",
+            honor: "财神爷",
+          },
+          { key: "dWin", rows: lb.today_god, kind: "day", title: "今日财神" },
+          {
+            key: "mLose",
+            rows: lb.month_charity,
+            prev: lb.prev_month_charity,
+            kind: "month",
+            title: "散财童子",
+            honor: "散财星君",
+          },
+          {
+            key: "dLose",
+            rows: lb.today_charity,
+            kind: "day",
+            title: "今日散财童子",
+          },
+        ]
+        config.forEach((cfg) => {
+          const rows = Array.isArray(cfg.rows) ? cfg.rows : []
+          const prevRows = Array.isArray(cfg.prev) ? cfg.prev : []
+          const champ =
+            cfg.kind === "month" && prevRows.length ? prevRows[0] : null
+          let html = ""
+          // 月榜顶部红色「0」行 = 上个月已结算公布的月冠军（每月财神爷 / 每月散财星君），
+          // 滚动显示上一个月（1月显示12月、2月显示1月…）；本月 1/2/3… 只是统计，下月才公布、不挂月称号
+          if (champ) {
+            const cName = champ.username || "未知"
+            const cBets = Number(champ.bets) || 0
+            const cDays = Number(champ.title_days) || 0
+            const cMe = cName === state.username
+            html += `<div class="lb-row lb-champ"><span class="pos p0">0</span><div class="lb-main">
+        <div class="lb-top"><span class="uname${cMe ? " me" : ""}"><span class="nm">${escAttr(cName)}</span><span class="medals">${userMedals(cName)}</span></span><span class="lb-val"><span class="tag">${cfg.honor}</span></span></div>
+        <div class="lb-sub"><span class="cnt">${cfg.title} ${cDays}次</span><span class="bets">下注 ${cBets} 注</span></div>
+      </div></div>`
+          }
+          html += rows.length
+            ? rows
+                .map((u, i) => {
+                  const pos =
+                    i < 3
+                      ? `<span class="pos p${i + 1}">${i + 1}</span>`
+                      : `<span class="pos">${i + 1}</span>`
+                  const name = u.username || "未知"
+                  const net = Number(u.net_pnl) || 0
+                  const bets = Number(u.bets) || 0
+                  const days = Number(u.title_days) || 0
+                  const cls = net > 0 ? "plus" : net < 0 ? "minus" : ""
+                  const sign = net > 0 ? "+" : ""
+                  const netText = `${sign}${net.toLocaleString("zh-CN")}`
+                  const isMe = name === state.username
+                  // 月榜：本月仅统计（不挂月称号，冠军下月才公布）；日榜金额大字(红赚绿亏)
+                  const main =
+                    cfg.kind === "month"
+                      ? ""
+                      : `<span class="lb-val ${cls}">${netText}</span>`
+                  const tag =
+                    cfg.kind === "month"
+                      ? `<span class="cnt">${cfg.title} ${days}次</span>`
+                      : `<span class="bets">下注 ${bets} 注</span>`
+                  return `<div class="lb-row">${pos}<div class="lb-main">
+        <div class="lb-top"><span class="uname${isMe ? " me" : ""}"><span class="nm">${escAttr(name)}</span><span class="medals">${userMedals(name)}</span></span>${main}</div>
+        <div class="lb-sub">${tag}</div>
+      </div></div>`
+                })
+                .join("")
+            : champ
+              ? ""
+              : '<div class="col-empty">暂无</div>'
+          els.rankLists[cfg.key].innerHTML = html
+        })
+      }
+
+      // === 盈亏榜子标签切换 ===
+      document.querySelectorAll(".subtab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document
+            .querySelectorAll(".subtab")
+            .forEach((b) => b.classList.remove("active"))
+          document
+            .querySelectorAll(".subpanel")
+            .forEach((p) => p.classList.remove("active"))
+          btn.classList.add("active")
+          $("sub-" + btn.dataset.sub).classList.add("active")
+        })
+      })
+
+      // === 用户排名：本日/本周/本月切换 ===
+      document.querySelectorAll(".rperiod").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document
+            .querySelectorAll(".rperiod")
+            .forEach((b) => b.classList.remove("active"))
+          btn.classList.add("active")
+          state.rankPeriod = btn.dataset.period
+          renderRankBoards()
+        })
+      })
+
+      // === 事件绑定 ===
+      document.querySelectorAll('input[name="betType"]').forEach((r) => {
+        r.addEventListener("change", () => {
+          els.numInput.disabled = !(r.value === "number" && r.checked)
+          if (r.value === "number" && r.checked) els.numInput.focus()
+        })
+      })
+      $("quickRow").addEventListener("click", (event) => {
+        const q = event.target.closest("button")
+        if (!q || q.disabled) return
+        els.amountInput.value =
+          q.dataset.amt === "all"
+            ? Math.min(state.magic, state.settings.maximum_bet)
+            : q.dataset.amt
+        document
+          .querySelectorAll(".quick")
+          .forEach((x) => x.classList.toggle("active", x === q))
+      })
+      els.amountInput.addEventListener("input", () => {
+        document
+          .querySelectorAll(".quick")
+          .forEach((q) => q.classList.remove("active"))
+      })
+      els.btnBet.addEventListener("click", placeBet)
+      $("btnRebate").addEventListener("click", claimRebate)
+      const growthTasksEl = $("growthTasks")
+      if (growthTasksEl)
+        growthTasksEl.addEventListener("click", (e) => {
+          const btn = e.target.closest("button[data-task-action]")
+          if (!btn || btn.disabled) return
+          const code = btn.dataset.taskCode
+          updateTask(code, btn.dataset.taskAction)
+        })
+      els.amountInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") placeBet()
+      })
+      els.numInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") placeBet()
+      })
+      document.querySelectorAll(".tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document
+            .querySelectorAll(".tab")
+            .forEach((t) => t.classList.remove("active"))
+          document
+            .querySelectorAll(".tab-panel")
+            .forEach((p) => p.classList.remove("active"))
+          tab.classList.add("active")
+          $("panel-" + tab.dataset.tab).classList.add("active")
+        })
+      })
+
+      // === 勋章悬浮大图（事件委托，支持动态渲染的榜单/战绩卡）===
+      ;(function initMedalTip() {
+        const tip = document.getElementById("medalTip")
+        const tipImg = document.getElementById("medalTipImg")
+        const tipName = document.getElementById("medalTipName")
+        if (!tip || !tipImg || !tipName) return
+        let showTimer = null,
+          hideTimer = null
+        function place(x, y) {
+          const w = tip.offsetWidth || 176,
+            h = tip.offsetHeight || 180
+          let left = x + 14,
+            top = y + 14
+          if (left + w > window.innerWidth - 8) left = x - w - 14
+          if (top + h > window.innerHeight - 8) top = Math.max(8, y - h - 14)
+          tip.style.left = Math.max(8, left) + "px"
+          tip.style.top = Math.max(8, top) + "px"
+        }
+        document.addEventListener("mouseover", (e) => {
+          const img = e.target.closest && e.target.closest(".medal-img")
+          if (!img) return
+          if (hideTimer) {
+            clearTimeout(hideTimer)
+            hideTimer = null
+          }
+          if (showTimer) clearTimeout(showTimer)
+          const src = img.getAttribute("src"),
+            name =
+              img.getAttribute("title") || img.getAttribute("alt") || "勋章"
+          showTimer = setTimeout(() => {
+            tipImg.src = src
+            tipImg.alt = name
+            tipName.textContent = name
+            place(e.clientX, e.clientY)
+            tip.classList.add("show")
+            showTimer = null
+          }, 120)
+        })
+        document.addEventListener("mousemove", (e) => {
+          if (tip.classList.contains("show")) place(e.clientX, e.clientY)
+        })
+        document.addEventListener("mouseout", (e) => {
+          const img = e.target.closest && e.target.closest(".medal-img")
+          if (!img) return
+          if (showTimer) {
+            clearTimeout(showTimer)
+            showTimer = null
+          }
+          if (hideTimer) clearTimeout(hideTimer)
+          hideTimer = setTimeout(() => {
+            tip.classList.remove("show")
+            hideTimer = null
+          }, 100)
+        })
+      })()
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) void sync()
+      })
+      setInterval(tick, 500)
+      void sync()
+    </script>
+  </body>
+</html>

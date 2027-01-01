@@ -168,6 +168,14 @@ paths:
     $ref: "./domains/magicstore.yaml#/MyPvPChallengeAcceptPath"
   /api/v1/me/magic-games/pvp/challenges/{challenge_id}/cancel:
     $ref: "./domains/magicstore.yaml#/MyPvPChallengeCancelPath"
+  /api/v1/me/magic-games/sicbo/bets:
+    $ref: "./domains/magicstore.yaml#/MySicboBetsPath"
+  /api/v1/me/magic-games/sicbo/rebate:
+    $ref: "./domains/magicstore.yaml#/MySicboRebatePath"
+  /api/v1/me/magic-games/tasks/{task_code}/accept:
+    $ref: "./domains/magicstore.yaml#/MyMagicTaskAcceptPath"
+  /api/v1/me/magic-games/tasks/{task_code}/claim:
+    $ref: "./domains/magicstore.yaml#/MyMagicTaskClaimPath"
   /api/v1/me/workgroups:
     $ref: "./domains/workgroups.yaml#/MyWorkgroupsPath"
   /api/v1/me/workgroups/retention/targets:

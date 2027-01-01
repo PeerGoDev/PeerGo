@@ -199,6 +199,9 @@ function MedalCenter({
 }) {
   const items = filteredMedals(overview.items, filter)
   const wearingItems = filteredMedals(overview.items, "wearing")
+  const sortableItems = wearingItems.filter(
+    (item) => !item.is_workgroup && !item.holding?.sicbo_slot
+  )
 
   return (
     <>
@@ -230,7 +233,7 @@ function MedalCenter({
             </Badge>
           </CardTitle>
           <CardDescription>
-            工作组勋章自动生效，不占普通佩戴名额；以下数值已经按站点上限封顶。
+            工作组勋章和骰宝称号勋章自动生效，不占普通佩戴名额。骰宝日榜、月榜各有一个专属位。下方加成已按站点上限封顶。
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -277,7 +280,7 @@ function MedalCenter({
           <MedalTab
             value="wearing"
             label="佩戴中"
-            count={overview.wearing_count}
+            count={String(wearingItems.length)}
           />
           <MedalTab
             value="shop"
@@ -304,7 +307,7 @@ function MedalCenter({
         ) : (
           <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
             {items.map((medal) => {
-              const wearingIndex = wearingItems.findIndex(
+              const wearingIndex = sortableItems.findIndex(
                 (item) => item.id === medal.id
               )
               return (
@@ -314,7 +317,7 @@ function MedalCenter({
                   shop={filter === "shop"}
                   busy={busyMedalId === Number(medal.id)}
                   firstWearing={wearingIndex === 0}
-                  lastWearing={wearingIndex === wearingItems.length - 1}
+                  lastWearing={wearingIndex === sortableItems.length - 1}
                   onPurchase={() => {
                     void onPurchase(medal).catch(() => undefined)
                   }}
@@ -549,6 +552,15 @@ function MedalCard({
           ) : medal.is_workgroup ? (
             <Button variant="outline" className="flex-1" disabled>
               工作组权益自动生效
+            </Button>
+          ) : medal.holding?.sicbo_slot ? (
+            <Button variant="outline" className="flex-1" disabled>
+              骰宝{medal.holding.sicbo_slot === "daily" ? "日榜" : "月榜"} ·{" "}
+              {!holdingActive
+                ? "已过期"
+                : medal.holding.state === "wearing"
+                  ? "自动佩戴"
+                  : "已替换"}
             </Button>
           ) : (
             <>

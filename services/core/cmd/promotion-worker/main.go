@@ -9,10 +9,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peergo/peergo/services/core/internal/modules/accountretention"
+	"github.com/peergo/peergo/services/core/internal/modules/audit"
+	"github.com/peergo/peergo/services/core/internal/modules/authz"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/haremreward"
 	"github.com/peergo/peergo/services/core/internal/modules/economy/magicstore"
+	"github.com/peergo/peergo/services/core/internal/modules/economy/medals"
 	"github.com/peergo/peergo/services/core/internal/modules/hnradmin"
 	"github.com/peergo/peergo/services/core/internal/modules/identity"
 	"github.com/peergo/peergo/services/core/internal/modules/newcomer"
@@ -234,10 +238,25 @@ func main() {
 		logger.Error("compose magic store repository", "error", err)
 		os.Exit(1)
 	}
-	magicGameRunner, err := magicstore.NewRunner(magicStoreRepository, time.Minute, logger, time.Now)
+	magicGameRunner, err := magicstore.NewRunner(magicStoreRepository, 10*time.Second, logger, time.Now)
 	if err != nil {
 		logger.Error("compose magic game runner", "error", err)
 		os.Exit(1)
+	}
+	medalRepository, err := medals.NewPostgresRepository(pool)
+	if err != nil {
+		logger.Error("compose medal repository", "error", err)
+		os.Exit(1)
+	}
+	magicGameRunner.SetTitleMedalExpiry(medalRepository.ExpireSicboTitles)
+	if settings.SicboTitleMedalGrantorID == "" {
+		logger.Info("sicbo title medal awarder disabled", "reason", "grantor is not configured")
+	} else if grantorID, parseErr := uuid.Parse(settings.SicboTitleMedalGrantorID); parseErr != nil || grantorID == uuid.Nil {
+		logger.Warn("sicbo title medal awarder disabled", "reason", "PEERGO_SICBO_TITLE_MEDAL_GRANTOR_ID must be a valid UUID")
+	} else if titleMedalAwarder, awarderErr := newTitleMedalAwarder(startupCtx, pool, medalRepository, grantorID, logger); awarderErr != nil {
+		logger.Error("sicbo title medal awarder disabled", "error", awarderErr)
+	} else {
+		magicGameRunner.SetTitleMedalAwarder(titleMedalAwarder)
 	}
 	retentionRepository, err := accountretention.NewRepository(pool)
 	if err != nil {
@@ -256,7 +275,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger.Info("Core policy worker started", "controls", []string{"promotion", "hnr_policy", "workgroup_benefit", "vip_benefit", "ratio_watch", "newcomer_assessment", "hnr_enforcement", "workgroup_contribution_enforcement", "workgroup_payroll", "harem_reward", "magic_games", "account_retention"})
+	logger.Info("Core policy worker started", "controls", []string{"promotion", "hnr_policy", "workgroup_benefit", "vip_benefit", "ratio_watch", "newcomer_assessment", "hnr_enforcement", "workgroup_contribution_enforcement", "workgroup_payroll", "harem_reward", "magic_games", "sicbo_title_expiry", "account_retention"})
 	errors := make(chan error, 12)
 	go func() { errors <- dispatcher.Run(ctx) }()
 	go func() { errors <- hnrDispatcher.Run(ctx) }()
@@ -276,4 +295,31 @@ func main() {
 		logger.Error("Core policy worker stopped unexpectedly", "error", err)
 		os.Exit(1)
 	}
+}
+
+func newTitleMedalAwarder(ctx context.Context, pool *pgxpool.Pool, repository *medals.PostgresRepository, grantorID uuid.UUID, logger *slog.Logger) (*magicstore.TitleMedalGrantAwarder, error) {
+	settings, err := config.LoadStaffBootstrap()
+	if err != nil {
+		return nil, err
+	}
+	recorder, err := audit.NewDecisionRecorder(audit.NewPostgresRepository(pool), audit.RecorderConfig{
+		PseudonymKey: settings.AuditPseudonymKey, PseudonymKeyEpoch: settings.AuditKeyEpoch,
+	})
+	if err != nil {
+		return nil, err
+	}
+	authorizer, err := authz.NewService(authz.NewPostgresRepository(pool), recorder, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizer.ValidateCatalog(ctx); err != nil {
+		return nil, err
+	}
+	granter, err := medals.NewSicboTitleGranter(repository, authorizer)
+	if err != nil {
+		return nil, err
+	}
+	return magicstore.NewTitleMedalGrantAwarder(pool, granter, magicstore.TitleMedalGrantConfig{
+		GrantorID: grantorID, Logger: logger,
+	})
 }

@@ -16,6 +16,7 @@ MyNotificationKind:
       reseed_bounty_accepted,
       zero_seed_rescue_settled,
       zero_seed_rescue_cancelled,
+      sicbo_title,
     ]
 
 MyRatioWatchNotificationStatus:
@@ -207,6 +208,31 @@ MyNotification:
       type: string
       minLength: 1
       maxLength: 240
+    sicbo_title_kind:
+      type: string
+      enum: [daily_god, daily_charity, monthly_god, monthly_charity]
+    sicbo_title_period:
+      type: string
+      pattern: "^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"
+    sicbo_title_medal_id:
+      type: integer
+      format: int64
+      minimum: 1
+    sicbo_title_medal_name:
+      type: string
+      minLength: 1
+      maxLength: 120
+    sicbo_title_net_pnl:
+      type: integer
+      format: int64
+    sicbo_title_magic_bonus_bps:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 100000
+    sicbo_title_expires_at:
+      type: string
+      format: date-time
     created_at:
       type: string
       format: date-time

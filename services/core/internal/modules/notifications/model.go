@@ -44,9 +44,11 @@ const (
 	KindTorrentReseedRestored  Kind = "torrent_reseed_restored"
 	KindTorrentReseedRewarded  Kind = "torrent_reseed_rewarded"
 	// 补种任务相关：悬赏被接单通知发布者，0 种救援结算与作废通知认领人。
-	KindReseedBountyAccepted      Kind = "reseed_bounty_accepted"
-	KindZeroSeedRescueSettled     Kind = "zero_seed_rescue_settled"
-	KindZeroSeedRescueCancelled   Kind = "zero_seed_rescue_cancelled"
+	KindReseedBountyAccepted    Kind = "reseed_bounty_accepted"
+	KindZeroSeedRescueSettled   Kind = "zero_seed_rescue_settled"
+	KindZeroSeedRescueCancelled Kind = "zero_seed_rescue_cancelled"
+	// 骰宝日/月称号结算后发放的限时勋章通知。
+	KindSicboTitle Kind = "sicbo_title"
 )
 
 // Notification is a private inbox envelope around exactly one typed source.
@@ -67,6 +69,21 @@ type Notification struct {
 	ContentTip            *ContentTipNotification
 	TorrentReseed         *TorrentReseedNotification
 	ReseedTask            *ReseedTaskNotification
+	SicboTitle            *SicboTitleNotification
+}
+
+// SicboTitleNotification tells a member that a completed natural day or month
+// of sicbo settled in their favour: which title they won, the medal that was
+// granted for it, the settled net PnL and when the medal lapses. Only the
+// member-safe projection enters the inbox; grant receipts stay private.
+type SicboTitleNotification struct {
+	TitleKind     string
+	Period        string
+	MedalID       int64
+	MedalName     string
+	NetPnL        int64
+	MagicBonusBPS int
+	ExpiresAt     time.Time
 }
 
 type TorrentReseedNotification struct {

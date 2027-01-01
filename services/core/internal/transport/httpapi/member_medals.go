@@ -93,6 +93,9 @@ func (h *Handler) UpdateMyMedalWearing(ctx context.Context, request generated.Up
 	case errors.Is(err, medals.ErrCommemorative):
 		problem := newProblemFromContext(ctx, http.StatusConflict, "medal_commemorative", "勋章已被收回", "该勋章仅作纪念，需管理员恢复后才可佩戴。")
 		return generated.UpdateMyMedalWearing409ApplicationProblemPlusJSONResponse(problem), nil
+	case errors.Is(err, medals.ErrSicboManaged):
+		problem := newProblemFromContext(ctx, http.StatusConflict, "medal_sicbo_managed", "称号勋章自动佩戴", "骰宝称号勋章由系统管理，到期后自动失效。")
+		return generated.UpdateMyMedalWearing409ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, medals.ErrDisabled), errors.Is(err, medals.ErrWearLimit), errors.Is(err, medals.ErrWorkgroupManaged), errors.Is(err, medals.ErrExpired), errors.Is(err, medals.ErrNoChange), errors.Is(err, medals.ErrVersionConflict):
 		problem := newProblemFromContext(ctx, http.StatusConflict, "medal_wear_conflict", "佩戴状态已经变化", "可能已达到佩戴上限、勋章已过期，或其他页面刚刚修改了状态，请刷新后确认。")
 		return generated.UpdateMyMedalWearing409ApplicationProblemPlusJSONResponse(problem), nil
@@ -176,7 +179,7 @@ func memberMedalHoldingDTO(value medals.Holding) generated.MemberMedalHolding {
 	return generated.MemberMedalHolding{
 		Id: strconv.FormatInt(value.ID, 10), State: generated.MemberMedalHoldingState(value.State),
 		Priority: value.Priority, ExpiresAt: value.ExpiresAt, AcquiredAt: value.AcquiredAt,
-		Version: value.Version,
+		Version: value.Version, SicboSlot: value.SicboSlot,
 	}
 }
 
