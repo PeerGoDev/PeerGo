@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -142,7 +143,16 @@ func (recorder *DecisionRecorder) RecordDecision(ctx context.Context, request au
 		return errors.New("authorization decision event exceeds outbox limit")
 	}
 	digest := sha256.Sum256(payload)
-	return recorder.appender.Append(ctx, Event{
+	// Authorization decisions require durable audit evidence, so appending to
+	// the standalone Core outbox must not be aborted when the HTTP client
+	// disconnects or the request context is canceled mid-flight. DecisionRecorder
+	// is always composed with the pool-backed outbox repository (never a domain
+	// transaction), so detaching the request cancellation signal cannot break
+	// transaction atomicity. A bounded timeout keeps a stalled DB write from
+	// hanging the goroutine indefinitely.
+	evidenceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return recorder.appender.Append(evidenceCtx, Event{
 		ID:            eventID,
 		Type:          DecisionRecordedEventType,
 		SchemaVersion: DecisionRecordedSchemaVersion,

@@ -29,6 +29,17 @@ func (appender *memoryAppender) Append(_ context.Context, event Event) error {
 	return nil
 }
 
+type contextAwareAppender struct {
+	appendCtxErr error
+	events       []Event
+}
+
+func (appender *contextAwareAppender) Append(ctx context.Context, event Event) error {
+	appender.appendCtxErr = ctx.Err()
+	appender.events = append(appender.events, event)
+	return nil
+}
+
 func TestDecisionRecorderPseudonymizesAndCapturesEffectiveAuthority(t *testing.T) {
 	t.Parallel()
 
@@ -162,5 +173,46 @@ func TestDecisionRecorderSafelyRepresentsMalformedDeniedRequest(t *testing.T) {
 	}
 	if !strings.HasPrefix(payload.Action, "invalid_sha256_") || payload.CredentialAudience != "invalid" || payload.Scope.Type != "invalid" || !strings.HasPrefix(payload.Scope.ID, "invalid_sha256_") || payload.Purpose != "" || !strings.HasPrefix(payload.PurposeSHA256, "sha256_") {
 		t.Fatalf("normalized malformed denial = %+v", payload)
+	}
+}
+
+func TestDecisionRecorderDetachesCanceledRequestContext(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
+	actorID := uuid.MustParse("0198f20a-6da8-7e51-9c64-111111111111")
+	appender := &contextAwareAppender{}
+	recorder, err := NewDecisionRecorder(appender, RecorderConfig{
+		PseudonymKey:      []byte("peergo-test-audit-pseudonym-key-2026"),
+		PseudonymKeyEpoch: "2026-08",
+	})
+	if err != nil {
+		t.Fatalf("NewDecisionRecorder() error = %v", err)
+	}
+	request := authz.Request{
+		Subject:            authz.Subject{ID: actorID, Status: authz.SubjectActive},
+		Action:             authz.ActionCapabilityReadSelf,
+		CredentialAudience: authz.AudienceWebSession,
+		Resource:           authz.Resource{OwnerID: actorID, Scope: authz.SiteScope()},
+		Context:            authz.EvaluationContext{Now: now},
+	}
+	decision := authz.Decision{
+		ID:            uuid.New(),
+		Reason:        authz.ReasonActionUnknown,
+		PolicyVersion: authz.PolicyVersion,
+	}
+
+	// A client disconnect or HTTP write timeout cancels the request context
+	// mid-flight; durable audit evidence must still be appended.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := recorder.RecordDecision(ctx, request, decision); err != nil {
+		t.Fatalf("RecordDecision(canceled ctx) error = %v", err)
+	}
+	if appender.appendCtxErr != nil {
+		t.Fatalf("appender received canceled context: %v", appender.appendCtxErr)
+	}
+	if len(appender.events) != 1 {
+		t.Fatalf("appended events = %d, want 1", len(appender.events))
 	}
 }

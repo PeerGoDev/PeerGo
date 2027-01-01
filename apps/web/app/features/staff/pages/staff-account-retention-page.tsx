@@ -135,6 +135,12 @@ function PolicyForm({
       onSaved()
       client.setQueryData(policyKey, data)
     },
+    onError: () => {
+      // 保存失败时回滚开关状态到服务端已持久化的值，避免界面停留在「已开启」
+      // 而实际未生效、刷新后又被打回关闭，让用户误以为保存成功。
+      setEnabled(policy.enabled)
+      setDisableAtZero(policy.disable_at_zero)
+    },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -197,7 +203,7 @@ function PolicyForm({
           {save.isError ? (
             <div className="flex flex-wrap items-center gap-3">
               <p role="alert" className="text-sm text-destructive">
-                {requestErrorDescription(save.error)}
+                保存未生效，请重试：{requestErrorDescription(save.error)}
               </p>
               {save.error instanceof ApiProblemError &&
               save.error.status === 409 ? (
