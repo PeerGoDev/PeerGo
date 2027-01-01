@@ -337,6 +337,8 @@ function templateLabel(template: string) {
       return "密码找回"
     case "peergo-account-inactivity-v1":
       return "账号保留提醒"
+    case "peergo-invitation-v1":
+      return "注册邀请"
     default:
       return "未知模板"
   }

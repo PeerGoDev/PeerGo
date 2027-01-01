@@ -11,6 +11,7 @@ import (
 
 const (
 	maximumPrice        = int64(100_000_000)
+	maximumUploadGiB    = 1 << 20 // 1024 TiB per unit
 	maximumPrizes       = 12
 	maximumLotteryTiers = 10
 	maximumWinners      = 200
@@ -24,6 +25,7 @@ type Settings struct {
 	ShopEnabled     bool                `json:"shop_enabled"`
 	Invite          InviteItem          `json:"invite"`
 	TemporaryInvite TemporaryInviteItem `json:"temporary_invite"`
+	UploadCredit    UploadCreditItem    `json:"upload_credit"`
 	VIP             VIPItem             `json:"vip"`
 	NameColor       NameColorItem       `json:"name_color"`
 	MakeupCard      MakeupCardItem      `json:"makeup_card"`
@@ -87,6 +89,13 @@ type TemporaryInviteItem struct {
 	Enabled      bool  `json:"enabled"`
 	Price        int64 `json:"price"`
 	ValidDays    int   `json:"valid_days"`
+	MonthlyLimit int   `json:"monthly_limit"`
+}
+
+type UploadCreditItem struct {
+	Enabled      bool  `json:"enabled"`
+	Price        int64 `json:"price"`
+	GiB          int   `json:"gib"`
 	MonthlyLimit int   `json:"monthly_limit"`
 }
 
@@ -262,7 +271,11 @@ func NameStyleTierOf(style string) (NameStyleTier, bool) {
 func DecodeSettings(document []byte) (Settings, error) {
 	decoder := json.NewDecoder(bytes.NewReader(document))
 	decoder.DisallowUnknownFields()
-	settings := Settings{Sicbo: defaultSicboGame()}
+	settings := Settings{
+		Sicbo: defaultSicboGame(),
+		// Settings saved before upload exchange leave the item disabled.
+		UploadCredit: UploadCreditItem{Price: 10_000, GiB: 1, MonthlyLimit: 10},
+	}
 	if err := decoder.Decode(&settings); err != nil {
 		return Settings{}, ErrInput
 	}
@@ -285,6 +298,8 @@ func NormalizeSettings(settings Settings) (Settings, error) {
 	if !validPrice(settings.Invite.Price) || !between(settings.Invite.MonthlyLimit, 0, 100) ||
 		!validPrice(settings.TemporaryInvite.Price) || !between(settings.TemporaryInvite.ValidDays, 1, 90) ||
 		!between(settings.TemporaryInvite.MonthlyLimit, 0, 100) ||
+		!validPrice(settings.UploadCredit.Price) || !between(settings.UploadCredit.GiB, 1, maximumUploadGiB) ||
+		!between(settings.UploadCredit.MonthlyLimit, 0, 100) ||
 		!validPrice(settings.VIP.Price) || !between(settings.VIP.DurationDays, 1, 365) ||
 		!validPrice(settings.NameColor.SolidPrice) || !validPrice(settings.NameColor.GradientPrice) ||
 		!between(settings.NameColor.DurationDays, 1, 365) ||

@@ -165,6 +165,7 @@ type InvitationNetwork struct {
 type InvitationIssueResult struct {
 	Invitation MemberInvitation
 	Token      string
+	EmailSent  bool
 }
 
 type invitationIssuerSnapshot struct {

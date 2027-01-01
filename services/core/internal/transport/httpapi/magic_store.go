@@ -18,7 +18,7 @@ import (
 
 type MagicStoreService interface {
 	ShopOverview(context.Context, string) (magicstore.ShopOverview, error)
-	Purchase(context.Context, string, string, uuid.UUID, magicstore.ItemKey, int, string, *int64) (magicstore.PurchaseReceipt, error)
+	Purchase(context.Context, string, string, uuid.UUID, magicstore.ItemKey, int, string, *int64, *int) (magicstore.PurchaseReceipt, error)
 	SetNameStyle(context.Context, string, string, string) (magicstore.NameStyle, error)
 	ActiveNameStyles(context.Context, string) ([]magicstore.NameStyle, error)
 	GamesOverview(context.Context, string) (magicstore.GamesOverview, uuid.UUID, error)
@@ -63,7 +63,8 @@ var magicStoreProblems = []struct {
 	{magicstore.ErrChallengeForbidden, magicProblemSpec{http.StatusForbidden, "pvp_challenge_forbidden", "不能撤回", "只有发起人可以撤回自己的擂台。"}},
 	{magicstore.ErrChallengeNotFound, magicProblemSpec{http.StatusNotFound, "pvp_challenge_not_found", "擂台不存在", "这个擂台已经不存在，请刷新列表。"}},
 	{magicstore.ErrShopDisabled, magicProblemSpec{http.StatusConflict, "magic_shop_disabled", "商品暂未开放", "魔力商店或该商品已暂停销售。"}},
-	{magicstore.ErrShopPriceChanged, magicProblemSpec{http.StatusConflict, "magic_shop_price_changed", "商品价格已变更", "请核对最新价格后重新购买。"}},
+	{magicstore.ErrShopPriceChanged, magicProblemSpec{http.StatusConflict, "magic_shop_price_changed", "商品配置已变更", "请核对最新价格和兑换内容后重新购买。"}},
+	{magicstore.ErrUploadCreditLimit, magicProblemSpec{http.StatusConflict, "magic_upload_credit_limit", "无法兑换", "有效上传量已达上限，无法继续兑换。"}},
 	{magicstore.ErrGameDisabled, magicProblemSpec{http.StatusConflict, "magic_game_disabled", "游戏暂未开放", "该游戏已暂停，请稍后再来。"}},
 	{magicstore.ErrInsufficientMagic, magicProblemSpec{http.StatusConflict, "magic_insufficient", "魔力值不足", "当前可用魔力值不足以完成这次操作。"}},
 	{magicstore.ErrIdempotencyConflict, magicProblemSpec{http.StatusConflict, "magic_idempotency_conflict", "请求标识已经使用", "请刷新页面后重新操作。"}},
@@ -159,7 +160,7 @@ func (h *Handler) PurchaseMagicShopItem(ctx context.Context, request generated.P
 	}
 	receipt, err := h.magicStore.Purchase(
 		ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken), request.Params.IdempotencyKey,
-		magicstore.ItemKey(request.Body.ItemKey), request.Body.Quantity, style, request.Body.ExpectedUnitPrice,
+		magicstore.ItemKey(request.Body.ItemKey), request.Body.Quantity, style, request.Body.ExpectedUnitPrice, request.Body.ExpectedUploadGib,
 	)
 	if err != nil {
 		return magicResponse(ctx, err, build)
@@ -588,7 +589,7 @@ func magicShopOrderDTO(order magicstore.Order) generated.MagicShopOrder {
 	return generated.MagicShopOrder{
 		Id: order.ID, ItemKey: generated.MagicShopItemKey(order.ItemKey), Quantity: order.Quantity,
 		UnitPrice: order.UnitPrice, TotalPrice: order.TotalPrice, StyleKey: order.StyleKey,
-		EffectUntil: order.EffectUntil, PurchasedAt: order.PurchasedAt,
+		EffectUntil: order.EffectUntil, PurchasedAt: order.PurchasedAt, UploadGib: order.UploadGiB,
 	}
 }
 
@@ -599,6 +600,7 @@ func magicShopOverviewDTO(overview magicstore.ShopOverview) generated.MagicShopO
 		MagicBalance:                       strconv.FormatInt(overview.MagicBalance, 10),
 		InvitesPurchasedThisMonth:          overview.InvitesPurchasedThisMonth,
 		TemporaryInvitesPurchasedThisMonth: overview.TemporaryPurchasedMonth,
+		UploadCreditsPurchasedThisMonth:    overview.UploadCreditsPurchasedThisMonth,
 		RemainingInvites:                   overview.RemainingInvites,
 		TemporaryInvites:                   overview.TemporaryInvites,
 		TemporaryInviteNextExpiry:          overview.TemporaryInviteNextExpiry,

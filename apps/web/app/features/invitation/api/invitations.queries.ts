@@ -45,6 +45,8 @@ export function invitationOverviewQueryOptions(
 export function useIssueInvitation() {
   const queryClient = useQueryClient()
   return useMutation({
+    gcTime: 0,
+    retry: false,
     mutationFn: async (input: {
       csrfToken: string
       email: string

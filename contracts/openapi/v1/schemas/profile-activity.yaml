@@ -21,6 +21,9 @@ UserTrackerTask:
       type: integer
       format: int64
       minimum: 1
+    torrent_title:
+      type: string
+      description: 匹配当前任务的已发布种子名称。旧任务无法匹配时省略。
     info_hash_v1:
       type: string
       pattern: "^[0-9a-f]{40}$"

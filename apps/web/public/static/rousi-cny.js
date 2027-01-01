@@ -17,15 +17,11 @@
   }
   if (!inWindow(new Date())) return // 不在档期直接不注入，零残留
 
-  var host = document.querySelector(TARGET)
-  if (!host || document.getElementById("rousi-cny")) return
-
   var el = document.createElement("span")
   el.id = "rousi-cny"
   // 内联样式，沿用状态栏橙棕色，不注入全局 CSS，避免与模板冲突
   el.style.cssText =
     "color:#C2410C;font-weight:600;pointer-events:none;margin-right:4px"
-  host.insertBefore(el, host.firstChild)
 
   function isCnyDay(d) {
     return (
@@ -46,13 +42,26 @@
       (n > 0 ? n : 0) +
       "</b> 天"
   }
-  render()
-
-  // 不刷新页面也会自动收工/更新：每 60 秒检查一次，2/7 起移除并停掉检查
-  var t = setInterval(function () {
-    if (!inWindow(new Date())) {
-      clearInterval(t)
-      el.remove()
-    } else render()
-  }, 60000)
+  // 首屏可能只有登录页或加载占位。页头挂载时复用同一个节点和定时器。
+  var timer
+  function mount() {
+    if (!inWindow(new Date()) || document.getElementById("rousi-cny")) return
+    var host = document.querySelector(TARGET)
+    if (!host) return
+    render()
+    host.insertBefore(el, host.firstChild)
+    clearInterval(timer)
+    timer = setInterval(function () {
+      if (!inWindow(new Date())) {
+        document.removeEventListener("rousi:countdown-host", mount)
+        clearInterval(timer)
+        el.remove()
+      } else if (!el.isConnected) {
+        clearInterval(timer)
+        el.remove()
+      } else render()
+    }, 60000)
+  }
+  document.addEventListener("rousi:countdown-host", mount)
+  mount()
 })()

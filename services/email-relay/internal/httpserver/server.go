@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/textproto"
 	"strings"
 
 	"github.com/peergo/peergo/services/email-relay/internal/delivery"
@@ -51,8 +52,14 @@ func New(renderer *delivery.Renderer, mailer sender, serviceToken string, logger
 			return
 		}
 		if err := mailer.Send(request.Context(), message); err != nil {
-			// Recipient addresses and action links intentionally never enter logs.
-			logger.ErrorContext(request.Context(), "transactional email delivery failed", "template", input.Template, "error", err)
+			// SMTP rejection text can quote the recipient or message. Log only
+			// the numeric response code and the validated template name.
+			attrs := []slog.Attr{slog.String("template", string(input.Template))}
+			var smtpErr *textproto.Error
+			if errors.As(err, &smtpErr) {
+				attrs = append(attrs, slog.Int("smtp_code", smtpErr.Code))
+			}
+			logger.LogAttrs(request.Context(), slog.LevelError, "transactional email delivery failed", attrs...)
 			writeJSON(response, http.StatusServiceUnavailable, map[string]string{"code": "delivery_unavailable"})
 			return
 		}

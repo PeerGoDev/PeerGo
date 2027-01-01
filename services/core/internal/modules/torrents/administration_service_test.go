@@ -21,6 +21,8 @@ type torrentAdministrationRepositoryStub struct {
 	changeCalls    int
 	peerTarget     ManagedTorrentPeerTarget
 	peerIdentities []ManagedTorrentPeerIdentity
+	taskTitles     []TrackerTaskTitle
+	titleLookups   [][]int64
 }
 
 func (stub *torrentAdministrationRepositoryStub) ListManaged(_ context.Context, query ManagedTorrentQuery) (ManagedTorrentPage, error) {
@@ -38,6 +40,11 @@ func (stub *torrentAdministrationRepositoryStub) ChangeAvailability(_ context.Co
 func (stub *torrentAdministrationRepositoryStub) ManagedPeerTarget(_ context.Context, torrentID TorrentID) (ManagedTorrentPeerTarget, error) {
 	stub.peerTarget.TorrentID = torrentID
 	return stub.peerTarget, nil
+}
+
+func (stub *torrentAdministrationRepositoryStub) PublishedTrackerTaskTitles(_ context.Context, ids []int64) ([]TrackerTaskTitle, error) {
+	stub.titleLookups = append(stub.titleLookups, ids)
+	return stub.taskTitles, nil
 }
 
 func (stub *torrentAdministrationRepositoryStub) ManagedPeerIdentities(_ context.Context, _ []uuid.UUID) ([]ManagedTorrentPeerIdentity, error) {
@@ -197,12 +204,20 @@ func TestTorrentAdministrationAggregatesLiveTasksForAuthorizedUserView(t *testin
 		},
 	}}
 	authorizer := &torrentAdministrationAuthorizerStub{decision: torrentAdministrationAllowedDecision(now)}
-	service, err := NewTorrentAdministrationService(&torrentAdministrationRepositoryStub{}, authorizer, func() time.Time { return now }, tracker)
+	repository := &torrentAdministrationRepositoryStub{taskTitles: []TrackerTaskTitle{
+		{TorrentID: 42, InfoHashV1: tracker.userPage.Items[0].InfoHashV1, Title: "测试种子"},
+		{TorrentID: 43, InfoHashV1: tracker.userPage.Items[0].InfoHashV1, Title: "已变更的种子"},
+	}}
+	service, err := NewTorrentAdministrationService(repository, authorizer, func() time.Time { return now }, tracker)
 	if err != nil {
 		t.Fatal(err)
 	}
 	activity, err := service.UserActivePeers(context.Background(), torrentAdministrationTestActor(), userID)
+	if len(repository.titleLookups) != 1 || len(repository.titleLookups[0]) != 2 {
+		t.Fatalf("expected a single batched title query, got %v", repository.titleLookups)
+	}
 	if err != nil || activity.TotalConnections != 3 || len(activity.Items) != 2 ||
+		activity.Items[0].TorrentTitle == nil || *activity.Items[0].TorrentTitle != "测试种子" || activity.Items[1].TorrentTitle != nil ||
 		activity.Items[0].TorrentID != 42 || activity.Items[0].ActiveConnections != 2 ||
 		activity.Items[0].UploadSpeed != 30 || len(activity.Items[0].AddressFamilies) != 2 ||
 		!activity.Items[0].Seedbox || activity.Items[1].ProgressBasisPoints != 2500 {

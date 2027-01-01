@@ -69,6 +69,7 @@ type Querier interface {
 	ListPublishedTorrentFacetValues(ctx context.Context, torrentID int64) ([]ListPublishedTorrentFacetValuesRow, error)
 	ListPublishedTorrentFiles(ctx context.Context, arg ListPublishedTorrentFilesParams) ([]ListPublishedTorrentFilesRow, error)
 	ListPublishedTorrentScreenshotLocations(ctx context.Context, objectID uuid.UUID) ([]ListPublishedTorrentScreenshotLocationsRow, error)
+	ListPublishedTrackerTaskTitles(ctx context.Context, torrentIds []int64) ([]ListPublishedTrackerTaskTitlesRow, error)
 	ListReadableTorrentObjectLocations(ctx context.Context, objectID uuid.UUID) ([]ListReadableTorrentObjectLocationsRow, error)
 	ListUserTorrentSubmissions(ctx context.Context, arg ListUserTorrentSubmissionsParams) ([]ListUserTorrentSubmissionsRow, error)
 	LockStorageCleanupItem(ctx context.Context, arg LockStorageCleanupItemParams) (uuid.UUID, error)

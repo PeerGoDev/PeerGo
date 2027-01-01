@@ -16,6 +16,7 @@ type Template string
 const (
 	TemplateVerification     Template = "peergo-email-verification-v1"
 	TemplatePasswordRecovery Template = "peergo-password-recovery-v1"
+	TemplateInvitation       Template = "peergo-invitation-v1"
 	TemplateDeliveryTest     Template = "peergo-delivery-test-v1"
 	TemplateInactivity       Template = "peergo-account-inactivity-v1"
 )
@@ -73,6 +74,13 @@ func (renderer *Renderer) Render(request Request) (Message, error) {
 		subject = fmt.Sprintf("重置你的 %s 密码", renderer.siteName)
 		textSource = "有人请求重置你的 {{.SiteName}} 账户密码。\n\n打开链接：{{.ActionURL}}\n\n链接有效至 {{.ExpiresAt}}。如果不是你本人操作，请忽略此邮件。"
 		htmlSource = `<h1>重置密码</h1><p>有人请求重置你的 <strong>{{.SiteName}}</strong> 账户密码。</p><p><a href="{{.ActionURL}}">重置密码</a></p><p>链接有效至 {{.ExpiresAt}}。如果不是你本人操作，请忽略此邮件。</p>`
+	case TemplateInvitation:
+		if err := validateAction(request); err != nil {
+			return Message{}, err
+		}
+		subject = fmt.Sprintf("邀请你加入 %s", renderer.siteName)
+		textSource = "你收到了一份来自 {{.SiteName}} 成员的注册邀请。请使用收到这封邮件的邮箱注册。\n\n注册链接：{{.ActionURL}}\n\n链接有效至 {{.ExpiresAt}}，仅可使用一次。请勿转发。若你不认识邀请人，请忽略此邮件。"
+		htmlSource = `<h1>邀请你加入 {{.SiteName}}</h1><p>你收到了一份来自 {{.SiteName}} 成员的注册邀请。请使用收到这封邮件的邮箱注册。</p><p><a href="{{.ActionURL}}">注册账户</a></p><p>链接有效至 {{.ExpiresAt}}，仅可使用一次。请勿转发。若你不认识邀请人，请忽略此邮件。</p>`
 	case TemplateInactivity:
 		if request.ActionURL != "" || !request.ExpiresAt.IsZero() {
 			return Message{}, errors.New("an inactivity reminder must not carry an action link")

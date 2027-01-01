@@ -50,7 +50,7 @@ func TestEmailDeliveryCheckRequiresProductionRelayAndSecurePublicOrigins(t *test
 		"verification_ttl_seconds":1800,
 		"password_recovery_ttl_seconds":1800,
 		"cooldown_seconds":120,
-		"templates":["peergo-email-verification-v1","peergo-password-recovery-v1"]
+		"templates":["peergo-email-verification-v1","peergo-password-recovery-v1","peergo-account-inactivity-v1","peergo-invitation-v1"]
 		,"stats":{}
 	}`
 	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {

@@ -6,7 +6,7 @@ MagicPrice:
 
 MagicShopItemKey:
   type: string
-  enum: [invite, temporary_invite, vip, name_color_solid, name_color_gradient, makeup_card]
+  enum: [invite, temporary_invite, vip, name_color_solid, name_color_gradient, makeup_card, upload_credit]
 
 NameStyleTier:
   type: string
@@ -20,7 +20,7 @@ MagicStoreSettings:
   type: object
   additionalProperties: false
   required:
-    [timezone, shop_enabled, invite, temporary_invite, vip, name_color, makeup_card, games_enabled, scratch, lottery, pvp, sicbo]
+    [timezone, shop_enabled, invite, temporary_invite, vip, name_color, makeup_card, upload_credit, games_enabled, scratch, lottery, pvp, sicbo]
   properties:
     timezone: { type: string, minLength: 1, maxLength: 64 }
     shop_enabled: { type: boolean }
@@ -67,6 +67,15 @@ MagicStoreSettings:
         price: { $ref: "#/MagicPrice" }
         window_days: { type: integer, minimum: 1, maximum: 30 }
         maximum_holding: { type: integer, minimum: 1, maximum: 100 }
+    upload_credit:
+      type: object
+      additionalProperties: false
+      required: [enabled, price, gib, monthly_limit]
+      properties:
+        enabled: { type: boolean }
+        price: { $ref: "#/MagicPrice" }
+        gib: { type: integer, minimum: 1, maximum: 1048576, description: 每份有效上传量，单位 GiB。 }
+        monthly_limit: { type: integer, minimum: 0, maximum: 100, description: 每人每月可兑换份数，0 表示不限。 }
     games_enabled: { type: boolean }
     scratch: { $ref: "#/ScratchGameSettings" }
     lottery:
@@ -284,6 +293,7 @@ MagicShopOrder:
     quantity: { type: integer, minimum: 1, maximum: 100 }
     unit_price: { type: integer, format: int64, minimum: 1 }
     total_price: { type: integer, format: int64, minimum: 1 }
+    upload_gib: { type: integer, minimum: 1, maximum: 104857600, description: 本单增加的有效上传总量，单位 GiB。 }
     style_key: { type: string, nullable: true }
     effect_until: { type: string, format: date-time, nullable: true }
     purchased_at: { type: string, format: date-time }
@@ -306,6 +316,7 @@ MagicShopOverview:
     - magic_balance
     - invites_purchased_this_month
     - temporary_invites_purchased_this_month
+    - upload_credits_purchased_this_month
     - remaining_invites
     - temporary_invites
     - vip
@@ -318,6 +329,7 @@ MagicShopOverview:
     magic_balance: { $ref: "./economy.yaml#/SignedIntegerText" }
     invites_purchased_this_month: { type: integer, minimum: 0 }
     temporary_invites_purchased_this_month: { type: integer, minimum: 0 }
+    upload_credits_purchased_this_month: { type: integer, minimum: 0 }
     remaining_invites: { type: integer, minimum: 0 }
     temporary_invites: { type: integer, minimum: 0 }
     temporary_invite_next_expiry: { type: string, format: date-time, nullable: true }
@@ -349,6 +361,11 @@ PurchaseMagicShopItemRequest:
       format: int64
       minimum: 1
       description: 页面显示的商品单价。单价已变更时返回冲突，会员可按新单价重新确认。
+    expected_upload_gib:
+      type: integer
+      minimum: 1
+      maximum: 1048576
+      description: 兑换上传量时与单价一并提交，每份数量变更后需要重新确认。
     style_key: { $ref: "#/NameStyleKey" }
 
 MagicShopPurchaseReceipt:

@@ -194,7 +194,7 @@ NameStylesPath:
 MyAttendanceMakeupPath:
   post:
     operationId: makeupMyAttendance
-    summary: 使用补签卡补回最近一次签到后的漏签日
+    summary: 使用补签卡补回期限内最早的漏签日
     tags: [economy]
     x-audience: [member]
     x-owner: core-economy

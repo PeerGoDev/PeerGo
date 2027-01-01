@@ -827,7 +827,7 @@ AttendanceOverview:
       type: string
       format: date
       nullable: true
-      description: 现在可以用补签卡补回的日期；没有可补日期时为空。
+      description: 期限内可补签的最早日期。当天已签到也可补签，没有可补日期时为空。
 
 SeedingRewardPolicyInput:
   type: object

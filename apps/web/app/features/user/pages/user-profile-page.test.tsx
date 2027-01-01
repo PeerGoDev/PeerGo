@@ -198,6 +198,7 @@ describe("UserProfilePage", () => {
       items: [
         {
           torrent_id: 42,
+          torrent_title: "山海纪事 2026",
           info_hash_v1: "a".repeat(40),
           client_families: ["qBittorrent"],
           address_families: ["IPv4", "IPv6"],
@@ -229,6 +230,12 @@ describe("UserProfilePage", () => {
     expect(screen.getByText("双栈")).toBeVisible()
     expect(screen.getByText("盒子")).toBeVisible()
     expect(screen.getByText("qBittorrent")).toBeVisible()
+    expect(screen.getByText("山海纪事 2026").closest("a")).toHaveAttribute(
+      "href",
+      "/torrents/42"
+    )
+    expect(screen.getByText("种子 #42")).toBeVisible()
+    expect(screen.getByText("a".repeat(40))).toBeVisible()
   })
 
   it("does not misreport a temporary profile failure as a missing member", async () => {

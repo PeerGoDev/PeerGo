@@ -28,6 +28,7 @@ const overview = {
     vip: {},
     name_color: {},
     makeup_card: {},
+    upload_credit: { enabled: false, price: 10000, gib: 1, monthly_limit: 10 },
     games_enabled: true,
     scratch: {
       price: 100,
@@ -92,6 +93,40 @@ it("does not allow changing title medals without the grant permission", () => {
   renderSettings(false)
   expect(screen.getByLabelText("每日财神")).toBeDisabled()
   expect(screen.getByLabelText("押大或押小（倍）")).toBeEnabled()
+})
+
+it("saves the exact amount in GB for a TB offer and rejects fractional GB", async () => {
+  const put = vi.spyOn(apiClient, "PUT").mockResolvedValue({
+    data: { ...overview, version: 9 },
+    response: new Response(),
+  })
+  renderSettings(false)
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  change("变更原因", "开放魔力商店按份兑换有效上传量")
+  fireEvent.click(screen.getByRole("switch", { name: "开放上传量兑换" }))
+  change("每份所需魔力", "76543")
+  change("每月兑换上限（份）", "4")
+  change("上传量单位", "TB")
+  change("每份上传量", "0.1")
+  const save = screen.getByRole("button", { name: "保存并立即生效" })
+  fireEvent.click(save)
+  expect(put).not.toHaveBeenCalled()
+  change("每份上传量", "1.5")
+  fireEvent.click(save)
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+  expect(put.mock.calls[0]?.[1]).toMatchObject({
+    body: {
+      settings: {
+        upload_credit: {
+          enabled: true,
+          price: 76543,
+          gib: 1536,
+          monthly_limit: 4,
+        },
+      },
+    },
+  })
 })
 
 it(

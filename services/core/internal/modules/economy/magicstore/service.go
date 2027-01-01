@@ -96,19 +96,20 @@ func (service *MemberService) ShopOverview(ctx context.Context, cookieToken stri
 	return service.repository.ShopOverview(ctx, userID, now)
 }
 
-func (service *MemberService) Purchase(ctx context.Context, cookieToken, csrfToken string, requestID uuid.UUID, item ItemKey, quantity int, style string, expectedUnitPrice *int64) (PurchaseReceipt, error) {
-	style = strings.TrimSpace(style)
-	if requestID == uuid.Nil || !validItem(item) || quantity < 1 || quantity > 100 {
+func (service *MemberService) Purchase(ctx context.Context, cookieToken, csrfToken string, requestID uuid.UUID, item ItemKey, quantity int, style string, expectedUnitPrice *int64, expectedUploadGiB *int) (PurchaseReceipt, error) {
+	command := PurchaseCommand{
+		RequestID: requestID, ItemKey: item, Quantity: quantity, StyleKey: strings.TrimSpace(style),
+		ExpectedUnitPrice: expectedUnitPrice, ExpectedUploadGiB: expectedUploadGiB,
+	}
+	if !command.validRequest() {
 		return PurchaseReceipt{}, ErrInput
 	}
 	userID, now, err := service.write(ctx, cookieToken, csrfToken, authz.ActionEconomyMagicShopPurchaseSelf)
 	if err != nil {
 		return PurchaseReceipt{}, err
 	}
-	return service.repository.Purchase(ctx, PurchaseCommand{
-		RequestID: requestID, UserID: userID, ItemKey: item, Quantity: quantity, StyleKey: style, Now: now,
-		ExpectedUnitPrice: expectedUnitPrice,
-	})
+	command.UserID, command.Now = userID, now
+	return service.repository.Purchase(ctx, command)
 }
 
 func (service *MemberService) SetNameStyle(ctx context.Context, cookieToken, csrfToken, style string) (NameStyle, error) {

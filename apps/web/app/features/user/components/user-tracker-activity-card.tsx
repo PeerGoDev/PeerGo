@@ -92,9 +92,23 @@ export function UserTrackerActivityCard({
                   <div className="min-w-0">
                     <Link
                       to={`/torrents/${item.torrent_id}`}
-                      className="font-medium text-title transition-colors hover:text-title-hover"
+                      className="block font-medium text-title transition-colors hover:text-title-hover"
+                      title={item.torrent_title}
                     >
-                      种子 #{item.torrent_id}
+                      {item.torrent_title && (
+                        <span className="line-clamp-2 wrap-anywhere">
+                          {item.torrent_title}
+                        </span>
+                      )}
+                      <span
+                        className={
+                          item.torrent_title
+                            ? "text-xs text-muted-foreground"
+                            : undefined
+                        }
+                      >
+                        种子 #{item.torrent_id}
+                      </span>
                     </Link>
                     <p className="truncate font-mono text-2xs text-faint">
                       {item.info_hash_v1}

@@ -21,6 +21,7 @@ type TransactionalEmailTemplate string
 const (
 	EmailTemplateVerification     TransactionalEmailTemplate = "peergo-email-verification-v1"
 	EmailTemplatePasswordRecovery TransactionalEmailTemplate = "peergo-password-recovery-v1"
+	EmailTemplateInvitation       TransactionalEmailTemplate = "peergo-invitation-v1"
 	EmailTemplateDeliveryTest     TransactionalEmailTemplate = "peergo-delivery-test-v1"
 	EmailTemplateInactivity       TransactionalEmailTemplate = "peergo-account-inactivity-v1"
 )
@@ -160,7 +161,7 @@ func validateTransactionalEmailMessage(message TransactionalEmailMessage) error 
 		}
 		return nil
 	}
-	if (message.Template != EmailTemplateVerification && message.Template != EmailTemplatePasswordRecovery) ||
+	if (message.Template != EmailTemplateVerification && message.Template != EmailTemplatePasswordRecovery && message.Template != EmailTemplateInvitation) ||
 		message.ActionURL == "" || message.ExpiresAt.IsZero() {
 		return errors.New("transactional email delivery is missing required fields")
 	}

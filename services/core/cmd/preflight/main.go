@@ -302,7 +302,7 @@ func emailDeliveryCheck(ctx context.Context, client *http.Client, vaultOrigin, s
 		"peergo-password-recovery-v1":  false,
 	}
 	for _, template := range status.Templates {
-		if template == "peergo-account-inactivity-v1" {
+		if template == "peergo-account-inactivity-v1" || template == "peergo-invitation-v1" {
 			continue
 		}
 		if _, exists := expectedTemplates[template]; !exists {

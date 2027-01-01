@@ -9,6 +9,8 @@ import { attendanceKeys } from "~/features/economy/api/attendance.queries"
 import { economyKeys } from "~/features/economy/api/economy.queries"
 import { medalKeys } from "~/features/economy/api/medals.queries"
 import { invitationKeys } from "~/features/invitation/api/invitations.queries"
+import { trafficKeys } from "~/features/traffic/api/traffic.queries"
+import { userKeys } from "~/features/user/api/user.queries"
 import type { components } from "~/generated/api"
 import { apiClient } from "~/shared/api/client"
 import { ApiProblemError } from "~/shared/api/problem"
@@ -114,6 +116,7 @@ export function usePurchaseMagicShopItem() {
       quantity: number
       unitPrice: number
       styleKey?: string
+      uploadGiB?: number
     }) =>
       unwrap(
         await apiClient.POST("/api/v1/me/magic-shop/orders", {
@@ -127,13 +130,22 @@ export function usePurchaseMagicShopItem() {
             item_key: input.itemKey,
             quantity: input.quantity,
             expected_unit_price: input.unitPrice,
+            ...(input.itemKey === "upload_credit"
+              ? { expected_upload_gib: input.uploadGiB }
+              : {}),
             ...(input.styleKey ? { style_key: input.styleKey } : {}),
           },
         })
       ),
-    onSettled: async () => {
+    onSettled: async (_, _error, input) => {
       await Promise.all([
         invalidate(),
+        ...(input.itemKey === "upload_credit"
+          ? [
+              queryClient.invalidateQueries({ queryKey: trafficKeys.all }),
+              queryClient.invalidateQueries({ queryKey: userKeys.all }),
+            ]
+          : []),
         queryClient.invalidateQueries({ queryKey: attendanceKeys.all }),
         queryClient.invalidateQueries({ queryKey: invitationKeys.all }),
       ])

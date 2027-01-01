@@ -85,6 +85,12 @@ FROM torrents.torrents AS torrent
 WHERE torrent.id = sqlc.arg(torrent_id)::bigint
   AND torrent.state = 'published';
 
+-- name: ListPublishedTrackerTaskTitles :many
+SELECT torrent.id, encode(torrent.info_hash_v1, 'hex')::text AS info_hash, torrent.title
+FROM torrents.torrents AS torrent
+WHERE torrent.id = ANY(sqlc.arg(torrent_ids)::bigint[])
+  AND torrent.state = 'published';
+
 -- name: ListManagedTorrentPeerIdentities :many
 SELECT users.id, users.numeric_id, users.username, users.display_name
 FROM identity.users AS users

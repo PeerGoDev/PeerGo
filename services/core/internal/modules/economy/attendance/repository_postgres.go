@@ -64,31 +64,6 @@ func (repository *PostgresRepository) Overview(ctx context.Context, userID uuid.
 	if userID == uuid.Nil || now.IsZero() || limit < 1 || limit > 100 {
 		return Overview{}, ErrInput
 	}
-	result, err := repository.overview(ctx, userID, now, limit)
-	if err != nil || result.Policy == nil {
-		return result, err
-	}
-	if result.MakeupCards, err = makeupCardBalance(ctx, repository.pool, userID); err != nil {
-		return Overview{}, err
-	}
-	window, err := makeupWindowDays(ctx, repository.pool)
-	if err != nil {
-		return Overview{}, err
-	}
-	result.MakeupWindowDays = window
-	if !result.ClaimedToday {
-		target, found, err := makeupTarget(ctx, repository.pool, userID, result.Today, window)
-		if err != nil {
-			return Overview{}, err
-		}
-		if found {
-			result.MakeupDate = &target
-		}
-	}
-	return result, nil
-}
-
-func (repository *PostgresRepository) overview(ctx context.Context, userID uuid.UUID, now time.Time, limit int) (Overview, error) {
 	policy, found, err := resolvePolicy(ctx, repository.pool, now)
 	if err != nil {
 		return Overview{}, err
@@ -130,35 +105,29 @@ LIMIT $2`, userID, limit)
 		return Overview{}, fmt.Errorf("finish attendance history: %w", err)
 	}
 	rows.Close()
-	var last attendanceOpening
-	if len(result.History) == 0 {
-		last, _, err = readAttendanceOpening(ctx, repository.pool, userID)
-		if err != nil {
-			return Overview{}, err
-		}
-	} else {
-		latest := result.History[0]
-		last = attendanceOpening{
-			CurrentStreak: latest.CurrentStreak, TotalDays: latest.TotalDays,
-			LongestStreak: latest.LongestStreak, LastAttendanceDate: latest.AttendanceDate,
-		}
-		if latest.AttendanceDate == today {
-			result.TodayRecord = &latest
-		}
+	if len(result.History) > 0 && result.History[0].AttendanceDate == today {
+		result.TodayRecord = &result.History[0]
 	}
-	grant, err := readAttendanceStreakGrant(ctx, repository.pool, userID, today)
+	if result.MakeupCards, err = makeupCardBalance(ctx, repository.pool, userID); err != nil {
+		return Overview{}, err
+	}
+	if result.MakeupWindowDays, err = makeupWindowDays(ctx, repository.pool); err != nil {
+		return Overview{}, err
+	}
+	calendar, err := readAttendanceCalendar(ctx, repository.pool, userID, today, result.MakeupWindowDays)
 	if err != nil {
 		return Overview{}, err
 	}
-	projected, err := applyStreakGrant(last, grant)
+	projected, _, err := calendar.project("")
 	if err != nil {
 		return Overview{}, err
 	}
 	if err := applyAttendanceOpening(&result, projected, today); err != nil {
 		return Overview{}, err
 	}
-	result.ClaimedToday = last.LastAttendanceDate == today
-	result.StreakGrantDays = grant.Days
+	result.ClaimedToday = result.TodayRecord != nil || calendar.opening.LastAttendanceDate == today
+	result.StreakGrantDays = calendar.grant.Days
+	result.MakeupDate = calendar.makeupDate()
 	return result, nil
 }
 
@@ -214,20 +183,17 @@ func (repository *PostgresRepository) Claim(ctx context.Context, command ClaimCo
 		return Record{}, ErrInvariant
 	}
 	attendanceDate := command.Now.In(location).Format(time.DateOnly)
-	if _, found, err := readRecord(ctx, tx, "WHERE user_id = $1 AND attendance_date = $2::date", command.UserID, attendanceDate); err != nil {
+	calendar, err := readAttendanceCalendar(ctx, tx, command.UserID, attendanceDate, 0)
+	if err != nil {
 		return Record{}, err
-	} else if found {
-		return Record{}, ErrAlreadyClaimed
 	}
 	// A same-day claim made on PtYes is already included in the migrated magic
 	// and experience opening.  It must block a second PeerGo reward even though
 	// no synthetic live-ledger receipt is created for the historical claim.
-	if opening, found, err := readAttendanceOpening(ctx, tx, command.UserID); err != nil {
-		return Record{}, err
-	} else if found && opening.LastAttendanceDate == attendanceDate {
+	if calendar.claimed(attendanceDate) {
 		return Record{}, ErrAlreadyClaimed
 	}
-	result, err := repository.settle(ctx, tx, command, policy, attendanceDate, false)
+	result, err := repository.settle(ctx, tx, command, policy, calendar, attendanceDate, false)
 	if err != nil {
 		return Record{}, err
 	}
@@ -237,9 +203,7 @@ func (repository *PostgresRepository) Claim(ctx context.Context, command ClaimCo
 	return result, nil
 }
 
-// Makeup spends one make-up card to fill the single missing day right after
-// the member's latest attendance, which keeps every record's streak derivable
-// from its predecessor.
+// Makeup spends one card on the earliest eligible gap, even after today's claim.
 func (repository *PostgresRepository) Makeup(ctx context.Context, command ClaimCommand) (Record, error) {
 	command.Now = canonicalTime(command.Now)
 	if command.RequestID == uuid.Nil || command.UserID == uuid.Nil || command.Now.IsZero() {
@@ -289,11 +253,12 @@ func (repository *PostgresRepository) Makeup(ctx context.Context, command ClaimC
 	if err != nil {
 		return Record{}, err
 	}
-	target, found, err := makeupTarget(ctx, tx, command.UserID, today, window)
+	calendar, err := readAttendanceCalendar(ctx, tx, command.UserID, today, window)
 	if err != nil {
 		return Record{}, err
 	}
-	if !found {
+	target := calendar.makeupDate()
+	if target == nil {
 		return Record{}, ErrMakeupUnavailable
 	}
 	cards, err := makeupCardBalance(ctx, tx, command.UserID)
@@ -304,7 +269,7 @@ func (repository *PostgresRepository) Makeup(ctx context.Context, command ClaimC
 		return Record{}, ErrNoMakeupCard
 	}
 	// Keep the ledger lock ahead of the inventory write, as in shop purchases.
-	result, err := repository.settle(ctx, tx, command, policy, target, true)
+	result, err := repository.settle(ctx, tx, command, policy, calendar, *target, true)
 	if err != nil {
 		return Record{}, err
 	}
@@ -361,53 +326,12 @@ FROM economy.magic_store_settings WHERE singleton`).Scan(&window)
 	return window, nil
 }
 
-// makeupTarget returns the day after the latest attendance when that day is
-// before today and inside the window. A member who never attended has no gap.
-func makeupTarget(ctx context.Context, querier queryRower, userID uuid.UUID, today string, window int) (string, bool, error) {
-	if window < 1 {
-		return "", false, nil
-	}
-	var latest string
-	err := querier.QueryRow(ctx, `
-SELECT attendance_date::text FROM economy.attendance_records
-WHERE user_id = $1 ORDER BY attendance_date DESC LIMIT 1`, userID).Scan(&latest)
-	if errors.Is(err, pgx.ErrNoRows) {
-		opening, _, err := readAttendanceOpening(ctx, querier, userID)
-		if err != nil {
-			return "", false, err
-		}
-		latest = opening.LastAttendanceDate
-	} else if err != nil {
-		return "", false, fmt.Errorf("read latest attendance: %w", err)
-	}
-	grant, err := readAttendanceStreakGrant(ctx, querier, userID, today)
-	if err != nil {
-		return "", false, err
-	}
-	latest = max(latest, grant.EffectiveOn)
-	if latest == "" {
-		return "", false, nil
-	}
-	latestDay, err := time.Parse(time.DateOnly, latest)
-	if err != nil {
-		return "", false, ErrInvariant
-	}
-	todayDay, err := time.Parse(time.DateOnly, today)
-	if err != nil {
-		return "", false, ErrInvariant
-	}
-	target := latestDay.AddDate(0, 0, 1)
-	if !target.Before(todayDay) || target.Before(todayDay.AddDate(0, 0, -window)) {
-		return "", false, nil
-	}
-	return target.Format(time.DateOnly), true, nil
-}
-
-func (repository *PostgresRepository) settle(ctx context.Context, tx pgx.Tx, command ClaimCommand, policy PublishedPolicy, attendanceDate string, makeup bool) (Record, error) {
-	currentStreak, totalDays, longestStreak, err := nextStatistics(ctx, tx, command.UserID, attendanceDate)
+func (repository *PostgresRepository) settle(ctx context.Context, tx pgx.Tx, command ClaimCommand, policy PublishedPolicy, calendar attendanceCalendar, attendanceDate string, makeup bool) (Record, error) {
+	projected, currentStreak, err := calendar.project(attendanceDate)
 	if err != nil {
 		return Record{}, err
 	}
+	totalDays, longestStreak := projected.TotalDays, projected.LongestStreak
 	baseReward := policy.Policy.FixedReward
 	if command.Mode == ModeRandom {
 		baseReward, err = repository.randomInt(policy.Policy.RandomMin, policy.Policy.RandomMax)
@@ -525,37 +449,6 @@ type recordPayload struct {
 	LongestStreak       int32  `json:"longest_streak"`
 	PolicyRevision      string `json:"policy_revision"`
 	OccurredAt          string `json:"occurred_at"`
-}
-
-func nextStatistics(ctx context.Context, tx pgx.Tx, userID uuid.UUID, attendanceDate string) (int32, int32, int32, error) {
-	var previous attendanceOpening
-	err := tx.QueryRow(ctx, `
-SELECT attendance_date::text, current_streak, total_days, longest_streak
-FROM economy.attendance_records
-WHERE user_id = $1
-ORDER BY attendance_date DESC
-LIMIT 1`, userID).Scan(&previous.LastAttendanceDate, &previous.CurrentStreak, &previous.TotalDays, &previous.LongestStreak)
-	if errors.Is(err, pgx.ErrNoRows) {
-		previous, _, err = readAttendanceOpening(ctx, tx, userID)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-	} else if err != nil {
-		return 0, 0, 0, fmt.Errorf("read previous attendance: %w", err)
-	}
-	grant, err := readAttendanceStreakGrant(ctx, tx, userID, attendanceDate)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	if grant.EffectiveOn == attendanceDate {
-		current, total, longest, err := statisticsAfterOpening(previous, attendanceDate)
-		return max(current, grant.Days), total, max(longest, grant.Days), err
-	}
-	projected, err := applyStreakGrant(previous, grant)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	return statisticsAfterOpening(projected, attendanceDate)
 }
 
 type attendanceOpening struct {

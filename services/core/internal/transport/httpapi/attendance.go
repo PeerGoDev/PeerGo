@@ -88,7 +88,7 @@ func (h *Handler) MakeupMyAttendance(ctx context.Context, request generated.Make
 		problem := newProblemFromContext(ctx, http.StatusConflict, "attendance_unavailable", "签到暂未开放", "当前没有已生效的签到政策。")
 		return generated.MakeupMyAttendance409ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, attendance.ErrMakeupUnavailable), errors.Is(err, attendance.ErrAlreadyClaimed):
-		problem := newProblemFromContext(ctx, http.StatusConflict, "attendance_makeup_unavailable", "没有可补签的日期", "补签只能补回最近一次签到之后、补签期限内的那一天，且需在今天签到之前使用。")
+		problem := newProblemFromContext(ctx, http.StatusConflict, "attendance_makeup_unavailable", "没有可补签的日期", "补签期限内没有可补回的漏签日，请刷新签到状态。")
 		return generated.MakeupMyAttendance409ApplicationProblemPlusJSONResponse(problem), nil
 	case errors.Is(err, attendance.ErrNoMakeupCard):
 		problem := newProblemFromContext(ctx, http.StatusConflict, "attendance_makeup_card_missing", "没有补签卡", "当前没有可用的补签卡。")

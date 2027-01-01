@@ -63,6 +63,7 @@ const disabledHumanVerification = {
 describe("RegistrationPage", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it("shows the invite-only field and focuses the first invalid control", async () => {
@@ -121,6 +122,15 @@ describe("RegistrationPage", () => {
     expect(
       screen.queryByRole("button", { name: "注册" })
     ).not.toBeInTheDocument()
+  })
+
+  it("accepts the invitation email fragment and clears the visible credential", async () => {
+    const historyState = globalThis.history.state
+    const replaceState = vi.spyOn(globalThis.history, "replaceState")
+    renderWithMode("invite", null, `/register#invite=${"A".repeat(43)}`)
+    expect(await screen.findByText("邀请凭证已填写")).toBeVisible()
+    expect(screen.getByLabelText("邮箱")).toBeVisible()
+    expect(replaceState).toHaveBeenCalledWith(historyState, "", "/register")
   })
 
   it("keeps an optional invitation relationship during open registration", async () => {

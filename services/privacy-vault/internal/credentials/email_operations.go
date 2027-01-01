@@ -2,16 +2,21 @@ package credentials
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 )
 
 var (
-	ErrEmailTestInput    = errors.New("email delivery test input is invalid")
-	ErrEmailTestDelivery = errors.New("email delivery test failed")
+	ErrEmailTestInput          = errors.New("email delivery test input is invalid")
+	ErrEmailTestDelivery       = errors.New("email delivery test failed")
+	ErrInvitationEmailInput    = errors.New("invitation email input is invalid")
+	ErrInvitationEmailCooldown = errors.New("invitation email is cooling down")
 )
 
 type EmailOperationsRuntime struct {
@@ -49,10 +54,11 @@ type EmailOperationsRepository interface {
 }
 
 type EmailOperationsService struct {
-	repository EmailOperationsRepository
-	sender     TransactionalEmailSender
-	runtime    EmailOperationsRuntime
-	now        func() time.Time
+	repository         EmailOperationsRepository
+	sender             TransactionalEmailSender
+	runtime            EmailOperationsRuntime
+	now                func() time.Time
+	invitationCooldown sync.Map
 }
 
 func NewEmailOperationsService(repository EmailOperationsRepository, sender TransactionalEmailSender, runtime EmailOperationsRuntime, now func() time.Time) (*EmailOperationsService, error) {
@@ -87,8 +93,11 @@ func (service *EmailOperationsService) Status(ctx context.Context) (EmailOperati
 		VerificationTTLSeconds:       int64(emailVerificationTTL / time.Second),
 		PasswordRecoveryTTLSeconds:   int64(passwordRecoveryTTL / time.Second),
 		CooldownSeconds:              int64(emailVerificationCooldown / time.Second),
-		Templates:                    []string{string(EmailTemplateVerification), string(EmailTemplatePasswordRecovery), string(EmailTemplateInactivity)},
-		Stats:                        stats,
+		Templates: []string{
+			string(EmailTemplateVerification), string(EmailTemplatePasswordRecovery),
+			string(EmailTemplateInactivity), string(EmailTemplateInvitation),
+		},
+		Stats: stats,
 	}, nil
 }
 
@@ -108,6 +117,31 @@ func (service *EmailOperationsService) Test(ctx context.Context, rawRecipient st
 		return time.Time{}, errors.Join(ErrEmailTestDelivery, err)
 	}
 	return acceptedAt, nil
+}
+
+// SendInvitationEmail accepts only the issued token. The public origin comes
+// from Vault configuration, never from the caller or a forwarded Host header.
+func (service *EmailOperationsService) SendInvitationEmail(ctx context.Context, rawRecipient, token string, expiresAt time.Time) error {
+	recipient, err := normalizeEmailAddress(rawRecipient)
+	if err != nil || !expiresAt.After(service.now()) || len(token) != base64.RawURLEncoding.EncodedLen(32) {
+		return ErrInvitationEmailInput
+	}
+	if decoded, err := base64.RawURLEncoding.Strict().DecodeString(token); err != nil || len(decoded) != 32 {
+		return ErrInvitationEmailInput
+	}
+	// An invitee has no credential yet. Suppress rapid reissues to this
+	// address within this Vault process, retaining only a short-lived digest.
+	key := sha256.Sum256([]byte(recipient))
+	if _, loaded := service.invitationCooldown.LoadOrStore(key, true); loaded {
+		return ErrInvitationEmailCooldown
+	}
+	time.AfterFunc(emailVerificationCooldown, func() { service.invitationCooldown.Delete(key) })
+
+	origin, _ := url.Parse(service.runtime.EmailVerificationPublicURL)
+	link := url.URL{Scheme: origin.Scheme, Host: origin.Host, Path: "/register", Fragment: "invite=" + token}
+	return service.sender.SendTransactionalEmail(ctx, TransactionalEmailMessage{
+		Template: EmailTemplateInvitation, Recipient: recipient, ActionURL: link.String(), ExpiresAt: expiresAt.UTC(),
+	})
 }
 
 func (service *EmailOperationsService) SendAccountRetentionReminder(ctx context.Context, credentialRef uuid.UUID) error {

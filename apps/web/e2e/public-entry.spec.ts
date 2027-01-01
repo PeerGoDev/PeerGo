@@ -73,13 +73,34 @@ test("second-factor challenge remains usable", async ({ page }) => {
 test("authenticated navigation keeps primary links visible", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date("2027-01-15T08:00:00Z"))
   await mockPublicApi(page, { includeTorrent: true })
+  await page.route("**/api/v1/me/capabilities", (route) =>
+    route.fulfill({ json: { items: [{ action: "traffic.read.self" }] } })
+  )
+  await page.route("**/api/v1/me/traffic?*", (route) =>
+    route.fulfill({
+      json: {
+        totals: {
+          credited_uploaded_bytes: "3221225472",
+          charged_downloaded_bytes: "1073741824",
+        },
+        entries: [],
+      },
+    })
+  )
   await page.goto("/login")
+  const snow = page.locator("canvas#rousi-snow")
+  const countdown = page.locator("[data-seasonal-countdown] #rousi-cny")
+  await expect(snow).toHaveCount(1)
+  await expect(snow).toHaveCSS("pointer-events", "none")
+  await expect(countdown).toHaveCount(0)
   await page.getByLabel("用户名 / 邮箱").fill("demo")
   await page.getByLabel("密码", { exact: true }).fill("correct-password")
   await page.getByRole("button", { name: "登录", exact: true }).click()
 
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible()
+  await expect(countdown).toHaveText(/新春倒计时 · 距春节 \d+ 天/)
   await expect(
     page.locator("a:visible").filter({ hasText: "Published Release" })
   ).toBeVisible()
@@ -114,6 +135,9 @@ test("authenticated navigation keeps primary links visible", async ({
   }
 
   await expect(page).toHaveURL(/\/torrents$/)
+  await expect(snow).toHaveCount(1)
+  await expect(snow).toHaveCSS("pointer-events", "none")
+  await expect(countdown).toHaveCount(1)
   await expect(page.getByLabel("搜索种子标题")).toBeVisible()
   await expect(
     page.locator("a:visible").filter({ hasText: "Published Release" })

@@ -42,6 +42,7 @@ type passwordRecoveryService interface {
 type emailOperationsService interface {
 	Status(context.Context) (credentials.EmailOperationsStatus, error)
 	Test(context.Context, string) (time.Time, error)
+	SendInvitationEmail(context.Context, string, string, time.Time) error
 	SendAccountRetentionReminder(context.Context, uuid.UUID) error
 }
 
@@ -136,6 +137,35 @@ func New(service credentialService, emailVerification emailVerificationService, 
 			AcceptedAt time.Time `json:"accepted_at"`
 			Template   string    `json:"template"`
 		}{acceptedAt, string(credentials.EmailTemplateDeliveryTest)})
+	})))
+	mux.Handle("POST /internal/v1/operations/email/invitation", requireServiceToken(serviceToken, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !requireJSON(w, r) {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxCredentialRequestBytes)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		var input struct {
+			Recipient string    `json:"recipient"`
+			Token     string    `json:"token"`
+			ExpiresAt time.Time `json:"expires_at"`
+		}
+		if err := decoder.Decode(&input); err != nil || ensureJSONEOF(decoder) != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_request"})
+			return
+		}
+		err := emailOperations.SendInvitationEmail(r.Context(), input.Recipient, input.Token, input.ExpiresAt)
+		switch {
+		case errors.Is(err, credentials.ErrInvitationEmailInput):
+			writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_request"})
+		case errors.Is(err, credentials.ErrInvitationEmailCooldown):
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"code": "invitation_email_cooldown"})
+		case err != nil:
+			logger.ErrorContext(r.Context(), "vault invitation email delivery failed")
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "email_delivery_unavailable"})
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
 	})))
 	mux.Handle("POST /internal/v1/operations/email/account-inactivity", requireServiceToken(serviceToken, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !requireJSON(w, r) {

@@ -157,7 +157,7 @@ func userTrackerActivityDTO(activity torrents.UserTrackerActivity) generated.Use
 		}
 		totalSize := strconv.FormatInt(task.TotalSizeBytes, 10)
 		items = append(items, generated.UserTrackerTask{
-			TorrentId: int64(task.TorrentID), InfoHashV1: task.InfoHashV1,
+			TorrentId: int64(task.TorrentID), TorrentTitle: task.TorrentTitle, InfoHashV1: task.InfoHashV1,
 			TotalSizeBytes: &totalSize,
 			ClientFamilies: task.ClientFamilies, AddressFamilies: addressFamilies,
 			ActiveConnections: task.ActiveConnections, SeedingConnections: task.SeedingConnections,

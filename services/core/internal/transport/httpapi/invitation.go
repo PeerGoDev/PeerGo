@@ -81,7 +81,7 @@ func (h *Handler) IssueMyInvitation(ctx context.Context, request generated.Issue
 		return nil, err
 	}
 	return generated.IssueMyInvitation201JSONResponse{
-		Invitation: memberInvitationDTO(result.Invitation), Token: result.Token,
+		Invitation: memberInvitationDTO(result.Invitation), Token: result.Token, EmailSent: result.EmailSent,
 	}, nil
 }
 

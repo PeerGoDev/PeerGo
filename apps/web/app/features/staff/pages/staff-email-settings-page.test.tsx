@@ -30,6 +30,7 @@ describe("StaffEmailSettingsPage", () => {
     expect(screen.getByText("2 分钟")).toBeVisible()
     expect(screen.getAllByText("邮箱验证")).toHaveLength(2)
     expect(screen.getAllByText("密码找回")).toHaveLength(2)
+    expect(screen.getByText("注册邀请")).toBeVisible()
     expect(screen.getByLabelText("测试收件地址")).toBeEnabled()
     expect(screen.queryByText(/service-token|messages\.jsonl/)).toBeNull()
   })
@@ -83,7 +84,12 @@ function createQueryClient() {
     verification_ttl_seconds: 1800,
     password_recovery_ttl_seconds: 1800,
     cooldown_seconds: 120,
-    templates: ["peergo-email-verification-v1", "peergo-password-recovery-v1"],
+    templates: [
+      "peergo-email-verification-v1",
+      "peergo-password-recovery-v1",
+      "peergo-account-inactivity-v1",
+      "peergo-invitation-v1",
+    ],
     stats: {
       verification_pending: "1",
       verification_sent: "18",

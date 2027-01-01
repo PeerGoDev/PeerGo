@@ -1,5 +1,5 @@
 // Package magicstore owns the member magic shop (invitations, VIP time,
-// colored usernames and attendance make-up cards) and the magic games
+// upload credits, colored usernames and attendance make-up cards) and the magic games
 // (scratch cards, the daily lottery and PvP challenges). Every magic movement
 // is a balanced economy ledger transaction recorded in the same database
 // transaction as the receipt that explains it.
@@ -22,6 +22,7 @@ var (
 	ErrSettingsConflict       = errors.New("magic store settings version changed")
 	ErrMonthlyLimit           = errors.New("monthly purchase limit reached")
 	ErrHoldingLimit           = errors.New("item holding limit reached")
+	ErrUploadCreditLimit      = errors.New("upload credit limit reached")
 	ErrInviteIneligible       = errors.New("member cannot use purchased invitations")
 	ErrVIPPermanent           = errors.New("member already has permanent VIP")
 	ErrAccountUnavailable     = errors.New("member account is not active")
@@ -50,6 +51,7 @@ type ItemKey string
 const (
 	ItemInvite            ItemKey = "invite"
 	ItemTemporaryInvite   ItemKey = "temporary_invite"
+	ItemUploadCredit      ItemKey = "upload_credit"
 	ItemVIP               ItemKey = "vip"
 	ItemNameColorSolid    ItemKey = "name_color_solid"
 	ItemNameColorGradient ItemKey = "name_color_gradient"
@@ -58,7 +60,7 @@ const (
 
 func validItem(item ItemKey) bool {
 	switch item {
-	case ItemInvite, ItemTemporaryInvite, ItemVIP, ItemNameColorSolid, ItemNameColorGradient, ItemMakeupCard:
+	case ItemInvite, ItemTemporaryInvite, ItemUploadCredit, ItemVIP, ItemNameColorSolid, ItemNameColorGradient, ItemMakeupCard:
 		return true
 	default:
 		return false
@@ -71,6 +73,7 @@ type Order struct {
 	Quantity    int
 	UnitPrice   int64
 	TotalPrice  int64
+	UploadGiB   *int // Total delivered by this order, independent of later settings.
 	StyleKey    *string
 	EffectUntil *time.Time
 	PurchasedAt time.Time
@@ -83,7 +86,21 @@ type PurchaseCommand struct {
 	Quantity          int
 	StyleKey          string
 	ExpectedUnitPrice *int64
+	ExpectedUploadGiB *int
 	Now               time.Time
+}
+
+func (command PurchaseCommand) validRequest() bool {
+	if command.RequestID == uuid.Nil || !validItem(command.ItemKey) ||
+		!between(command.Quantity, 1, 100) ||
+		(command.ExpectedUnitPrice != nil && *command.ExpectedUnitPrice < 1) {
+		return false
+	}
+	if command.ItemKey != ItemUploadCredit {
+		return command.ExpectedUploadGiB == nil
+	}
+	return command.StyleKey == "" && command.ExpectedUnitPrice != nil &&
+		command.ExpectedUploadGiB != nil && between(*command.ExpectedUploadGiB, 1, maximumUploadGiB)
 }
 
 type PurchaseReceipt struct {
@@ -107,19 +124,20 @@ type VIPStatus struct {
 }
 
 type ShopOverview struct {
-	Settings                  Settings
-	SettingsVersion           int64
-	MagicBalance              int64
-	InvitesPurchasedThisMonth int
-	TemporaryPurchasedMonth   int
-	RemainingInvites          int
-	TemporaryInvites          int
-	TemporaryInviteNextExpiry *time.Time
-	InviteBlocker             string
-	VIP                       VIPStatus
-	NameStyle                 *NameStyle
-	MakeupCards               int
-	RecentOrders              []Order
+	Settings                        Settings
+	SettingsVersion                 int64
+	MagicBalance                    int64
+	InvitesPurchasedThisMonth       int
+	TemporaryPurchasedMonth         int
+	UploadCreditsPurchasedThisMonth int
+	RemainingInvites                int
+	TemporaryInvites                int
+	TemporaryInviteNextExpiry       *time.Time
+	InviteBlocker                   string
+	VIP                             VIPStatus
+	NameStyle                       *NameStyle
+	MakeupCards                     int
+	RecentOrders                    []Order
 }
 
 type ScratchCard struct {

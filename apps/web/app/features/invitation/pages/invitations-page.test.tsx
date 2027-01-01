@@ -29,66 +29,90 @@ describe("InvitationsPage", () => {
     expect(screen.getByText("剩余邀请")).toBeVisible()
     expect(screen.getByText("5")).toBeVisible()
     expect(screen.getByText("成员邀请暂未开放")).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "绑定邮箱并生成" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "发送邀请邮件" })).toBeDisabled()
   })
 
-  it("shows the raw invitation credential only in the successful issue result", async () => {
-    const user = userEvent.setup()
-    const queryClient = invitationQueryClient(eligibleOverview)
-    const rawToken = "A".repeat(43)
-    const issuedInvitation = {
-      id: invitationId,
-      source: "member" as const,
-      status: "available" as const,
-      email_bound: true,
-      created_at: "2026-08-17T12:00:00Z",
-      expires_at: "2026-08-24T12:00:00Z",
-    }
-    const updatedOverview: InvitationOverview = {
-      ...eligibleOverview,
-      eligibility: {
-        ...eligibleOverview.eligibility,
-        used_invites: 1,
-        remaining_invites: 4,
-      },
-      items: [issuedInvitation],
-      total: 1,
-    }
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse({ invitation: issuedInvitation, token: rawToken }, 201)
-      )
-      .mockResolvedValueOnce(jsonResponse(updatedOverview))
-    vi.stubGlobal("fetch", fetchMock)
+  it.each([true, false])(
+    "keeps one copyable link and reports email_sent=%s",
+    async (emailSent) => {
+      const user = userEvent.setup()
+      const queryClient = invitationQueryClient(eligibleOverview)
+      const rawToken = "A".repeat(43)
+      const issuedInvitation = {
+        id: invitationId,
+        source: "member" as const,
+        status: "available" as const,
+        email_bound: true,
+        created_at: "2026-08-17T12:00:00Z",
+        expires_at: "2026-08-24T12:00:00Z",
+      }
+      const updatedOverview: InvitationOverview = {
+        ...eligibleOverview,
+        eligibility: {
+          ...eligibleOverview.eligibility,
+          used_invites: 1,
+          remaining_invites: 4,
+        },
+        items: [issuedInvitation],
+        total: 1,
+      }
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse(
+            {
+              invitation: issuedInvitation,
+              token: rawToken,
+              email_sent: emailSent,
+            },
+            201
+          )
+        )
+        .mockResolvedValueOnce(jsonResponse(updatedOverview))
+      vi.stubGlobal("fetch", fetchMock)
 
-    renderPage(queryClient)
-    await user.type(
-      await screen.findByLabelText("被邀请人邮箱"),
-      "Friend@Example.com"
-    )
-    await user.click(screen.getByRole("button", { name: "绑定邮箱并生成" }))
-
-    expect(
-      await screen.findByRole("heading", { name: "邀请码已生成" })
-    ).toBeVisible()
-    expect(screen.getByDisplayValue(rawToken)).toBeVisible()
-    expect(
-      screen.getByText(
-        "明文只显示这一次。关闭窗口后只能撤销并重新生成，不能找回。"
+      renderPage(queryClient)
+      await user.type(
+        await screen.findByLabelText("被邀请人邮箱"),
+        "Friend@Example.com"
       )
-    ).toBeVisible()
-    const request = fetchMock.mock.calls[0]?.[0] as Request
-    expect(request.url).toContain("/api/v1/me/invitations")
-    expect(request.method).toBe("POST")
-    expect(request.headers.get("X-CSRF-Token")).toBe("c".repeat(43))
-    await expect(request.clone().json()).resolves.toEqual({
-      email: "friend@example.com",
-    })
-    expect(screen.getByText("friend@example.com")).toBeVisible()
-  })
+      await user.click(screen.getByRole("button", { name: "发送邀请邮件" }))
+
+      expect(
+        await screen.findByRole("heading", { name: "邀请码已生成" })
+      ).toBeVisible()
+      expect(screen.getByDisplayValue(rawToken)).toBeVisible()
+      expect(
+        screen.getByDisplayValue(
+          `${window.location.origin}/register#invite=${rawToken}`
+        )
+      ).toBeVisible()
+      expect(
+        screen.getByText(
+          emailSent ? "邀请邮件已提交发送" : "未能确认邀请邮件已发送"
+        )
+      ).toBeVisible()
+      if (!emailSent) {
+        expect(screen.getByText(/无需重新生成/)).toBeVisible()
+      }
+      expect(
+        fetchMock.mock.calls.filter(([request]) => request.method === "POST")
+      ).toHaveLength(1)
+      expect(
+        screen.getByText(
+          "明文只显示这一次。关闭窗口后只能撤销并重新生成，不能找回。"
+        )
+      ).toBeVisible()
+      const request = fetchMock.mock.calls[0]?.[0] as Request
+      expect(request.url).toContain("/api/v1/me/invitations")
+      expect(request.method).toBe("POST")
+      expect(request.headers.get("X-CSRF-Token")).toBe("c".repeat(43))
+      await expect(request.clone().json()).resolves.toEqual({
+        email: "friend@example.com",
+      })
+      expect(screen.getByText("friend@example.com")).toBeVisible()
+    }
+  )
 
   it("shows migrated invitation relationships without crediting legacy rewards again", async () => {
     const user = userEvent.setup()

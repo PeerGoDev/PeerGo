@@ -10,6 +10,7 @@ import {
   RefreshCwIcon,
   ShoppingBagIcon,
   TicketIcon,
+  UploadCloudIcon,
 } from "lucide-react"
 
 import {
@@ -57,6 +58,12 @@ import { PageLayout } from "~/shared/components/page-layout"
 import { formatCompactDateTime } from "~/shared/formatters/date-time"
 import { formatInteger } from "~/shared/formatters/integer"
 
+function uploadAmount(gib: number) {
+  return gib % 1024 === 0
+    ? `${formatInteger(gib / 1024)} TB`
+    : `${formatInteger(gib)} GB`
+}
+
 export function MagicShopPage() {
   const session = useWebSession()
   const shop = useMagicShop(session.data?.user.id)
@@ -78,7 +85,10 @@ export function MagicShopPage() {
     purchase.mutate(input, {
       onSuccess: (receipt) => {
         setNotice(
-          `已购买「${itemLabel(receipt.order.item_key)}」× ${receipt.order.quantity}，花费 ${formatInteger(receipt.order.total_price)} 魔力值，余额 ${formatInteger(receipt.balance_after)}。`
+          (receipt.order.upload_gib
+            ? `有效上传量已增加 ${uploadAmount(receipt.order.upload_gib)}`
+            : `已购买「${itemLabel(receipt.order.item_key)}」× ${receipt.order.quantity}`) +
+            `，花费 ${formatInteger(receipt.order.total_price)} 魔力值，余额 ${formatInteger(receipt.balance_after)}。`
         )
       },
     })
@@ -179,6 +189,10 @@ export function MagicShopPage() {
               itemKey,
               quantity,
               unitPrice,
+              uploadGiB:
+                itemKey === "upload_credit"
+                  ? shop.data?.settings.upload_credit.gib
+                  : undefined,
               styleKey,
             })
           }}
@@ -225,6 +239,11 @@ function ShopContent({
 }) {
   const { settings } = overview
   const balance = BigInt(overview.magic_balance)
+  const credit = settings.upload_credit
+  const creditRemaining = monthlyRemaining(
+    overview.upload_credits_purchased_this_month,
+    credit.monthly_limit
+  )
   const invitesRemaining = monthlyRemaining(
     overview.invites_purchased_this_month,
     settings.invite.monthly_limit
@@ -360,6 +379,30 @@ function ShopContent({
           ]}
         />
         <ShopItemCard
+          icon={UploadCloudIcon}
+          title="兑换上传量"
+          description="兑换后直接增加有效上传量，计入分享率。实际上传流量和做种记录保持不变。"
+          price={credit.price}
+          uploadGiB={credit.gib}
+          balance={balance}
+          maximum={creditRemaining}
+          enabled={settings.shop_enabled && credit.enabled}
+          busy={busyItem === "upload_credit"}
+          locked={locked}
+          blocker={creditRemaining === 0 ? "本月已达兑换上限" : undefined}
+          onBuy={(quantity) => onBuy("upload_credit", quantity, credit.price)}
+          facts={[
+            ["每份上传量", uploadAmount(credit.gib)],
+            [
+              "本月已兑换（份）",
+              limitText(
+                overview.upload_credits_purchased_this_month,
+                credit.monthly_limit
+              ),
+            ],
+          ]}
+        />
+        <ShopItemCard
           icon={CalendarCheckIcon}
           title="补签卡"
           description={`漏签后可补签最近 ${settings.makeup_card.window_days} 天内最早断开的一天，补签同样计入连续签到并发放奖励。`}
@@ -426,6 +469,7 @@ function ShopItemCard({
   footer,
   onBuy,
   prizeOnly,
+  uploadGiB,
 }: {
   icon: typeof TicketIcon
   title: string
@@ -440,6 +484,7 @@ function ShopItemCard({
   facts: [string, string][]
   footer?: React.ReactNode
   prizeOnly?: boolean
+  uploadGiB?: number
   onBuy: (quantity: number) => void
 }) {
   const [quantity, setQuantity] = React.useState("1")
@@ -493,7 +538,7 @@ function ShopItemCard({
                 max={maximum}
                 value={quantity}
                 onChange={(event) => setQuantity(event.target.value)}
-                aria-label={`${title}购买数量`}
+                aria-label={uploadGiB ? "上传量兑换份数" : `${title}购买数量`}
                 disabled={locked}
                 className="w-24"
               />
@@ -512,7 +557,7 @@ function ShopItemCard({
                 ? "暂未开放"
                 : (unavailable ??
                   (valid
-                    ? `购买 · ${formatInteger(total)} 魔力`
+                    ? `${uploadGiB ? "兑换 " + uploadAmount(uploadGiB * count) : "购买"} · ${formatInteger(total)} 魔力`
                     : `请输入 1–${maximum} 的整数`))}
             </Button>
           </>
@@ -712,6 +757,9 @@ function RecentOrders({ orders }: { orders: MagicShopOrder[] }) {
                 <TableRow key={order.id}>
                   <TableCell>
                     {itemLabel(order.item_key)}
+                    {order.upload_gib
+                      ? `（合计 ${uploadAmount(order.upload_gib)}）`
+                      : ""}
                     {order.quantity > 1 ? ` ×${order.quantity}` : ""}
                     {order.style_key ? (
                       <span className="ml-2 text-xs text-muted-foreground">
@@ -748,6 +796,7 @@ export function itemLabel(key: MagicShopItemKey) {
     name_color_solid: "彩色 ID（纯色）",
     name_color_gradient: "彩色 ID（渐变）",
     makeup_card: "补签卡",
+    upload_credit: "兑换上传量",
   }[key]
 }
 

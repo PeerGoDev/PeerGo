@@ -30,6 +30,18 @@ export function HeaderAttendanceButton({
   ) {
     return null
   }
+  if (overview.makeup_date && (overview.makeup_cards ?? 0) > 0) {
+    return (
+      <Button
+        render={<Link to="/account/economy?tab=attendance" />}
+        nativeButton={false}
+        size="sm"
+      >
+        <CalendarCheck2Icon />
+        {overview.claimed_today ? "补签" : "签到与补签"}
+      </Button>
+    )
+  }
   if (overview.claimed_today) {
     return (
       <Button
@@ -42,18 +54,6 @@ export function HeaderAttendanceButton({
       >
         <CalendarCheck2Icon />
         已签到 {overview.current_streak} 天
-      </Button>
-    )
-  }
-  if (overview.makeup_date && (overview.makeup_cards ?? 0) > 0) {
-    return (
-      <Button
-        render={<Link to="/account/economy?tab=attendance" />}
-        nativeButton={false}
-        size="sm"
-      >
-        <CalendarCheck2Icon />
-        签到与补签
       </Button>
     )
   }

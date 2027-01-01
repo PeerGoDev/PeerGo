@@ -129,6 +129,20 @@ const SHOP_SECTIONS: Section[] = [
       { path: ["makeup_card", "maximum_holding"], label: "持有上限" },
     ],
   },
+  {
+    title: "上传量兑换",
+    description:
+      "增加计入分享率的有效上传量，不改变实际上传流量。1 TB = 1,024 GB。",
+    toggle: ["upload_credit", "enabled"],
+    fields: [
+      { path: ["upload_credit", "price"], label: "每份所需魔力" },
+      {
+        path: ["upload_credit", "monthly_limit"],
+        label: "每月兑换上限（份）",
+        description: "0 表示不限，每人最多可设 100 份",
+      },
+    ],
+  },
 ]
 
 const GAME_SECTIONS: Section[] = [
@@ -429,7 +443,15 @@ function SettingsEditor({
               draft={draft}
               disabled={disabled}
               setPath={setPath}
-            />
+            >
+              {section.toggle[0] === "upload_credit" ? (
+                <UploadAmountField
+                  credit={draft.upload_credit}
+                  disabled={disabled}
+                  onChange={(value) => setPath(["upload_credit", "gib"], value)}
+                />
+              ) : null}
+            </SectionCard>
           ))}
         </div>
 
@@ -859,6 +881,56 @@ function nextTaskCode(tasks: { code: string }[]) {
   return `task-${index}`
 }
 
+function UploadAmountField({
+  credit,
+  disabled,
+  onChange,
+}: {
+  credit: MagicStoreSettings["upload_credit"]
+  disabled: boolean
+  onChange: (gib: number) => void
+}) {
+  const [unit, setUnit] = React.useState(credit.gib % 1024 === 0 ? "TB" : "GB")
+  const [amount, setAmount] = React.useState(
+    String(credit.gib / (unit === "TB" ? 1024 : 1))
+  )
+  function change(value: string, nextUnit: string) {
+    if (!/^\d{0,7}(?:\.\d{0,10})?$/.test(value)) return
+    setAmount(value)
+    setUnit(nextUnit)
+    onChange(Number(value) * (nextUnit === "TB" ? 1024 : 1))
+  }
+  return (
+    <Field>
+      <FieldLabel htmlFor="upload-credit-amount">每份上传量</FieldLabel>
+      <div className="flex gap-2">
+        <Input
+          id="upload-credit-amount"
+          value={amount}
+          inputMode="decimal"
+          disabled={disabled}
+          onChange={(event) => change(event.target.value, unit)}
+        />
+        <select
+          className="h-9 rounded-md border bg-background px-3 text-sm"
+          aria-label="上传量单位"
+          disabled={disabled}
+          value={unit}
+          onChange={(event) => change(amount, event.target.value)}
+        >
+          <option value="GB">GB</option>
+          <option value="TB">TB</option>
+        </select>
+      </div>
+      <FieldDescription>
+        {Number.isInteger(credit.gib) && credit.gib > 0 && credit.gib <= 1048576
+          ? `${formatInteger(credit.price)} 魔力可换 ${formatInteger(credit.gib)} GB 有效上传量。`
+          : "每份须折合为整数 GB，范围 1 GB 至 1,024 TB。"}
+      </FieldDescription>
+    </Field>
+  )
+}
+
 function SectionCard({
   section,
   draft,
@@ -1110,6 +1182,21 @@ function scratchReturnBPS(settings: MagicStoreSettings) {
 function validateSettings(settings: MagicStoreSettings, reason: string) {
   const length = [...reason.trim()].length
   if (length < 10 || length > 500) return "变更原因需要 10–500 个字符。"
+  const credit = settings.upload_credit
+  if (
+    !Number.isInteger(credit.price) ||
+    credit.price < 1 ||
+    credit.price > 100_000_000
+  )
+    return "每份上传量所需魔力须为 1–100,000,000 的整数。"
+  if (!Number.isInteger(credit.gib) || credit.gib < 1 || credit.gib > 1_048_576)
+    return "每份上传量须折合为整数 GB，范围 1 GB 至 1,024 TB。"
+  if (
+    !Number.isInteger(credit.monthly_limit) ||
+    credit.monthly_limit < 0 ||
+    credit.monthly_limit > 100
+  )
+    return "每月兑换上限须为 0–100 的整数。"
   if (settings.pvp.minimum_stake > settings.pvp.maximum_stake)
     return "擂台最低押注不能大于最高押注。"
   const { sicbo } = settings

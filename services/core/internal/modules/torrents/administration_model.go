@@ -130,6 +130,7 @@ type ManagedTorrentPeerList struct {
 // no endpoint, port, peer ID, passkey or durable session identifier.
 type UserTrackerTask struct {
 	TorrentID           TorrentID
+	TorrentTitle        *string
 	InfoHashV1          string
 	TotalSizeBytes      int64
 	ClientFamilies      []string
@@ -144,6 +145,12 @@ type UserTrackerTask struct {
 	DownloadSpeed       int64
 	LastAnnounce        time.Time
 	Seedbox             bool
+}
+
+type TrackerTaskTitle struct {
+	TorrentID  TorrentID
+	InfoHashV1 string
+	Title      string
 }
 
 type UserTrackerActivity struct {

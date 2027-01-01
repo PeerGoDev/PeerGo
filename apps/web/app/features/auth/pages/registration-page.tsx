@@ -33,6 +33,7 @@ import {
   AuthEntryLoading,
 } from "~/features/auth/components/auth-entry-card"
 import { TurnstileWidget } from "~/features/auth/components/turnstile-widget"
+import { useFragmentToken } from "~/features/auth/hooks/use-fragment-token"
 import {
   registrationFieldErrors,
   registrationFormSchema,
@@ -45,7 +46,9 @@ import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
 
 export function RegistrationPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const linkedInvitation = searchParams.get("invite")?.trim() ?? ""
+  const fragmentInvitation = useFragmentToken("invite")
+  const legacyInvitation = searchParams.get("invite")?.trim() ?? ""
+  const linkedInvitation = fragmentInvitation || legacyInvitation
   const webSession = useWebSession()
   const siteInfo = useSiteInfo()
   const createRegistration = useCreateRegistration()
@@ -65,10 +68,10 @@ export function RegistrationPage() {
   } | null>(null)
 
   React.useEffect(() => {
-    if (linkedInvitation) {
+    if (legacyInvitation) {
       setSearchParams({}, { replace: true })
     }
-  }, [linkedInvitation, setSearchParams])
+  }, [legacyInvitation, setSearchParams])
 
   if (webSession.isPending || siteInfo.isPending) {
     return <AuthEntryLoading label="正在读取注册策略" />

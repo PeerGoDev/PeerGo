@@ -893,11 +893,11 @@ EmailSettingsOverview:
     templates:
       type: array
       minItems: 2
-      maxItems: 3
+      maxItems: 4
       uniqueItems: true
       items:
         type: string
-        enum: [peergo-email-verification-v1, peergo-password-recovery-v1, peergo-account-inactivity-v1]
+        enum: [peergo-email-verification-v1, peergo-password-recovery-v1, peergo-account-inactivity-v1, peergo-invitation-v1]
     stats: { $ref: "#/EmailDeliveryStats" }
 
 TestEmailDeliveryRequest:

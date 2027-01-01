@@ -11,8 +11,9 @@ import {
   GiftIcon,
   KeyRoundIcon,
   Link2Icon,
-  LockIcon,
   LogInIcon,
+  MailCheckIcon,
+  MailPlusIcon,
   RefreshCwIcon,
   ShieldXIcon,
   TicketIcon,
@@ -126,19 +127,26 @@ export function InvitationsPage() {
     "invites" | "tree" | "harem" | "chain"
   >("invites")
 
-  async function handleIssue(event: React.FormEvent<HTMLFormElement>) {
+  const invitationLink = issued
+    ? `${window.location.origin}/register#invite=${encodeURIComponent(issued.token)}`
+    : ""
+
+  function handleIssue(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!session.data) return
+    if (!session.data || issue.isPending) return
     const normalizedEmail = inviteeEmail.trim().toLowerCase()
-    const result = await issue.mutateAsync({
-      csrfToken: session.data.csrf_token,
-      email: normalizedEmail,
-    })
-    setCopied(undefined)
-    setCopyError("")
-    setIssuedEmail(normalizedEmail)
-    setInviteeEmail("")
-    setIssued(result)
+    issue.mutate(
+      { csrfToken: session.data.csrf_token, email: normalizedEmail },
+      {
+        onSuccess: (result) => {
+          setCopied(undefined)
+          setCopyError("")
+          setIssuedEmail(normalizedEmail)
+          setInviteeEmail("")
+          setIssued(result)
+        },
+      }
+    )
   }
 
   async function handleRevoke() {
@@ -152,10 +160,7 @@ export function InvitationsPage() {
 
   async function copyValue(kind: "token" | "link") {
     if (!issued) return
-    const value =
-      kind === "token"
-        ? issued.token
-        : `${window.location.origin}/register?invite=${encodeURIComponent(issued.token)}`
+    const value = kind === "token" ? issued.token : invitationLink
     try {
       await navigator.clipboard.writeText(value)
       setCopyError("")
@@ -253,7 +258,7 @@ export function InvitationsPage() {
                 issueError={issue.error}
                 inviteeEmail={inviteeEmail}
                 onInviteeEmailChange={setInviteeEmail}
-                onIssue={(event) => void handleIssue(event)}
+                onIssue={handleIssue}
               />
               <InvitationHistory
                 items={overview.data.items}
@@ -289,6 +294,7 @@ export function InvitationsPage() {
         onOpenChange={(open) => {
           if (!open) {
             setIssued(undefined)
+            setIssuedEmail("")
             setCopyError("")
             issue.reset()
           }
@@ -303,28 +309,34 @@ export function InvitationsPage() {
           </DialogHeader>
           {issued ? (
             <div className="grid gap-4">
+              <Alert variant={issued.email_sent ? "default" : "destructive"}>
+                {issued.email_sent ? <MailCheckIcon /> : <CircleAlertIcon />}
+                <AlertTitle>
+                  {issued.email_sent
+                    ? "邀请邮件已提交发送"
+                    : "未能确认邀请邮件已发送"}
+                </AlertTitle>
+                <AlertDescription>
+                  {issued.email_sent
+                    ? "请提醒对方查收邮件，注册时使用"
+                    : "邀请码仍然有效，无需重新生成。请复制下方链接发给对方，注册时使用"}{" "}
+                  <span className="font-medium break-all text-foreground">
+                    {issuedEmail}
+                  </span>
+                  。
+                </AlertDescription>
+              </Alert>
+              <CopyField
+                label="邀请注册链接"
+                value={invitationLink}
+                copied={copied === "link"}
+                onCopy={() => void copyValue("link")}
+              />
               <CopyField
                 label="邀请凭证"
                 value={issued.token}
                 copied={copied === "token"}
                 onCopy={() => void copyValue("token")}
-              />
-              <Alert>
-                <LockIcon />
-                <AlertTitle>已绑定注册邮箱</AlertTitle>
-                <AlertDescription>
-                  仅{" "}
-                  <span className="font-medium text-foreground">
-                    {issuedEmail}
-                  </span>{" "}
-                  可以使用这个邀请码完成注册，其他邮箱会被拒绝。
-                </AlertDescription>
-              </Alert>
-              <CopyField
-                label="邀请注册链接"
-                value={`${typeof window === "undefined" ? "" : window.location.origin}/register?invite=${encodeURIComponent(issued.token)}`}
-                copied={copied === "link"}
-                onCopy={() => void copyValue("link")}
               />
               <p className="text-xs text-muted-foreground">
                 有效至 {formatDateTime(issued.invitation.expires_at)}
@@ -484,7 +496,7 @@ function InvitationSummary({
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>生成邀请码</CardTitle>
+            <CardTitle>发送邀请</CardTitle>
             <CardDescription>
               当前剩余 {formatInteger(eligibility.remaining_invites)} 个名额，
               邀请码有效期 {eligibility.invite_valid_days} 天。需要邮箱已验证、
@@ -526,14 +538,13 @@ function InvitationSummary({
                     {issuePending ? (
                       <Spinner data-icon="inline-start" />
                     ) : (
-                      <KeyRoundIcon data-icon="inline-start" />
+                      <MailPlusIcon data-icon="inline-start" />
                     )}
-                    {issuePending ? "生成中…" : "绑定邮箱并生成"}
+                    {issuePending ? "发送中…" : "发送邀请邮件"}
                   </Button>
                 </div>
                 <FieldDescription>
-                  邮箱将在注册时强制匹配；Core
-                  只保存不可还原的绑定摘要，不保存邮箱明文。
+                  系统会向该邮箱发送注册链接，并扣除一个邀请名额。对方只能使用这个邮箱注册。
                 </FieldDescription>
               </Field>
             </FieldGroup>

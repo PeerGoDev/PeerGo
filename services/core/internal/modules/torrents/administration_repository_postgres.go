@@ -65,6 +65,18 @@ func (repository *PostgresTorrentAdministrationRepository) ManagedPeerTarget(ctx
 	}, nil
 }
 
+func (repository *PostgresTorrentAdministrationRepository) PublishedTrackerTaskTitles(ctx context.Context, ids []int64) ([]TrackerTaskTitle, error) {
+	rows, err := torrentdb.New(repository.pool).ListPublishedTrackerTaskTitles(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list published tracker task titles: %w", err)
+	}
+	result := make([]TrackerTaskTitle, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, TrackerTaskTitle{TorrentID: TorrentID(row.ID), InfoHashV1: row.InfoHash, Title: row.Title})
+	}
+	return result, nil
+}
+
 func (repository *PostgresTorrentAdministrationRepository) ManagedPeerIdentities(ctx context.Context, userIDs []uuid.UUID) ([]ManagedTorrentPeerIdentity, error) {
 	if len(userIDs) == 0 {
 		return []ManagedTorrentPeerIdentity{}, nil

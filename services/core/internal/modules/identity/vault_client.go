@@ -39,6 +39,7 @@ type VaultClient struct {
 	emailRegistrationURL        string
 	emailOperationsURL          string
 	emailOperationsTestURL      string
+	invitationEmailURL          string
 	accountInactivityEmailURL   string
 	serviceToken                string
 	httpClient                  *http.Client
@@ -115,6 +116,8 @@ func NewVaultClient(baseURL, serviceToken string, timeout time.Duration) (*Vault
 	emailOperationsURL.Path = basePath + "/internal/v1/operations/email"
 	emailOperationsTestURL := *parsed
 	emailOperationsTestURL.Path = basePath + "/internal/v1/operations/email/test"
+	invitationEmailURL := *parsed
+	invitationEmailURL.Path = basePath + "/internal/v1/operations/email/invitation"
 	accountInactivityEmailURL := *parsed
 	accountInactivityEmailURL.Path = basePath + "/internal/v1/operations/email/account-inactivity"
 	return &VaultClient{
@@ -132,6 +135,7 @@ func NewVaultClient(baseURL, serviceToken string, timeout time.Duration) (*Vault
 		emailRegistrationURL:        emailRegistrationURL.String(),
 		emailOperationsURL:          emailOperationsURL.String(),
 		emailOperationsTestURL:      emailOperationsTestURL.String(),
+		invitationEmailURL:          invitationEmailURL.String(),
 		accountInactivityEmailURL:   accountInactivityEmailURL.String(),
 		serviceToken:                serviceToken,
 		httpClient: &http.Client{
@@ -172,6 +176,27 @@ func (c *VaultClient) EmailRegistered(ctx context.Context, email string) (bool, 
 		return false, fmt.Errorf("%w: Vault response has trailing data", ErrInvitationEmailDirectoryUnavailable)
 	}
 	return result.Registered, nil
+}
+
+func (c *VaultClient) SendInvitationEmail(ctx context.Context, recipient, token string, expiresAt time.Time) error {
+	payload, err := json.Marshal(struct {
+		Recipient string    `json:"recipient"`
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}{recipient, token, expiresAt.UTC()})
+	if err != nil {
+		return errors.New("encode Vault invitation email request")
+	}
+	response, err := c.postJSON(ctx, c.invitationEmailURL, payload)
+	if err != nil {
+		return errors.New("Vault invitation email request failed")
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, vaultResponseLimit))
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("Vault invitation email returned status %d", response.StatusCode)
+	}
+	return nil
 }
 
 // TestEmail forwards a single authorized recipient to Vault without storing it
@@ -236,7 +261,9 @@ func (c *VaultClient) EmailOperations(ctx context.Context) (vaultoperations.Emai
 		status.VerificationTTLSeconds < 1 || status.PasswordRecoveryTTLSeconds < 1 || status.CooldownSeconds < 1 ||
 		!slices.Contains(status.Templates, "peergo-email-verification-v1") ||
 		!slices.Contains(status.Templates, "peergo-password-recovery-v1") ||
-		(len(status.Templates) != 2 && (len(status.Templates) != 3 || !slices.Contains(status.Templates, "peergo-account-inactivity-v1"))) {
+		(len(status.Templates) > 2 && !slices.Contains(status.Templates, "peergo-account-inactivity-v1")) ||
+		(len(status.Templates) > 3 && !slices.Contains(status.Templates, "peergo-invitation-v1")) ||
+		len(status.Templates) > 4 {
 		return vaultoperations.EmailStatus{}, errors.New("Vault returned an invalid email operations response")
 	}
 	var extra any

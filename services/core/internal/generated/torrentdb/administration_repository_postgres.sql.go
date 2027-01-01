@@ -523,3 +523,36 @@ func (q *Queries) ListManagedTorrents(ctx context.Context, arg ListManagedTorren
 	}
 	return items, nil
 }
+
+const listPublishedTrackerTaskTitles = `-- name: ListPublishedTrackerTaskTitles :many
+SELECT torrent.id, encode(torrent.info_hash_v1, 'hex')::text AS info_hash, torrent.title
+FROM torrents.torrents AS torrent
+WHERE torrent.id = ANY($1::bigint[])
+  AND torrent.state = 'published'
+`
+
+type ListPublishedTrackerTaskTitlesRow struct {
+	ID       int64
+	InfoHash string
+	Title    string
+}
+
+func (q *Queries) ListPublishedTrackerTaskTitles(ctx context.Context, torrentIds []int64) ([]ListPublishedTrackerTaskTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listPublishedTrackerTaskTitles, torrentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublishedTrackerTaskTitlesRow{}
+	for rows.Next() {
+		var i ListPublishedTrackerTaskTitlesRow
+		if err := rows.Scan(&i.ID, &i.InfoHash, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

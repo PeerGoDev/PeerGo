@@ -16,6 +16,7 @@ import (
 
 	"github.com/peergo/peergo/services/core/internal/modules/economy"
 	"github.com/peergo/peergo/services/core/internal/modules/identity"
+	"github.com/peergo/peergo/services/core/internal/modules/traffic"
 )
 
 var (
@@ -132,6 +133,20 @@ WHERE user_id = $1 AND item_key = $2 AND purchased_at >= $3`, userID, string(ite
 	return int(count), nil
 }
 
+func checkMonthlyLimit(ctx context.Context, tx pgx.Tx, command PurchaseCommand, location *time.Location, limit int) error {
+	if limit == 0 {
+		return nil
+	}
+	purchased, err := monthlyPurchased(ctx, tx, command.UserID, command.ItemKey, monthStart(command.Now, location))
+	if err != nil {
+		return err
+	}
+	if purchased+command.Quantity > limit {
+		return ErrMonthlyLimit
+	}
+	return nil
+}
+
 func itemQuantity(ctx context.Context, db querier, userID uuid.UUID, item ItemKey) (int, error) {
 	var quantity int
 	err := db.QueryRow(ctx, `
@@ -166,7 +181,7 @@ WHERE style.user_id = $1 AND style.expires_at > $2`, userID, now).Scan(
 	return &style, nil
 }
 
-const orderColumns = `id, item_key, quantity, unit_price, total_price, style_key, effect_until, purchased_at`
+const orderColumns = `id, item_key, quantity, unit_price, total_price, style_key, effect_until, purchased_at, upload_gib`
 
 func scanOrder(row pgx.Row) (Order, error) {
 	var order Order
@@ -174,7 +189,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 	var style pgtype.Text
 	var until pgtype.Timestamptz
 	if err := row.Scan(&order.ID, &item, &order.Quantity, &order.UnitPrice, &order.TotalPrice,
-		&style, &until, &order.PurchasedAt); err != nil {
+		&style, &until, &order.PurchasedAt, &order.UploadGiB); err != nil {
 		return Order{}, err
 	}
 	order.ItemKey = ItemKey(item)
@@ -208,6 +223,9 @@ func (repository *PostgresRepository) ShopOverview(ctx context.Context, userID u
 		return ShopOverview{}, err
 	}
 	if result.TemporaryPurchasedMonth, err = monthlyPurchased(ctx, tx, userID, ItemTemporaryInvite, since); err != nil {
+		return ShopOverview{}, err
+	}
+	if result.UploadCreditsPurchasedThisMonth, err = monthlyPurchased(ctx, tx, userID, ItemUploadCredit, since); err != nil {
 		return ShopOverview{}, err
 	}
 	if err := tx.QueryRow(ctx, `
@@ -261,9 +279,7 @@ ORDER BY purchased_at DESC, id DESC LIMIT 20`, userID)
 }
 
 func (repository *PostgresRepository) Purchase(ctx context.Context, command PurchaseCommand) (PurchaseReceipt, error) {
-	if command.RequestID == uuid.Nil || command.UserID == uuid.Nil || !validItem(command.ItemKey) ||
-		command.Quantity < 1 || command.Quantity > 100 || command.Now.IsZero() ||
-		(command.ExpectedUnitPrice != nil && *command.ExpectedUnitPrice < 1) {
+	if !command.validRequest() || command.UserID == uuid.Nil || command.Now.IsZero() {
 		return PurchaseReceipt{}, ErrInput
 	}
 	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{})
@@ -279,6 +295,7 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 	if err == nil {
 		if replay.ItemKey != command.ItemKey || replay.Quantity != command.Quantity ||
 			(replay.StyleKey != nil && *replay.StyleKey != command.StyleKey) ||
+			(command.ExpectedUploadGiB != nil && (replay.UploadGiB == nil || *replay.UploadGiB != *command.ExpectedUploadGiB*command.Quantity)) ||
 			(command.ExpectedUnitPrice != nil && replay.UnitPrice != *command.ExpectedUnitPrice) {
 			return PurchaseReceipt{}, ErrIdempotencyConflict
 		}
@@ -304,6 +321,20 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 	order := Order{ID: orderID, ItemKey: command.ItemKey, Quantity: command.Quantity, PurchasedAt: command.Now}
 
 	switch command.ItemKey {
+	case ItemUploadCredit:
+		item := settings.UploadCredit
+		if !item.Enabled {
+			return PurchaseReceipt{}, ErrShopDisabled
+		}
+		if *command.ExpectedUploadGiB != item.GiB {
+			return PurchaseReceipt{}, ErrShopPriceChanged
+		}
+		if err := checkMonthlyLimit(ctx, tx, command, location, item.MonthlyLimit); err != nil {
+			return PurchaseReceipt{}, err
+		}
+		order.UnitPrice = item.Price
+		total := item.GiB * command.Quantity
+		order.UploadGiB = &total
 	case ItemInvite, ItemTemporaryInvite:
 		enabled, price, limit := settings.Invite.Enabled, settings.Invite.Price, settings.Invite.MonthlyLimit
 		if command.ItemKey == ItemTemporaryInvite {
@@ -312,14 +343,8 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 		if !enabled {
 			return PurchaseReceipt{}, ErrShopDisabled
 		}
-		if limit > 0 {
-			purchased, err := monthlyPurchased(ctx, tx, command.UserID, command.ItemKey, monthStart(command.Now, location))
-			if err != nil {
-				return PurchaseReceipt{}, err
-			}
-			if purchased+command.Quantity > limit {
-				return PurchaseReceipt{}, ErrMonthlyLimit
-			}
+		if err := checkMonthlyLimit(ctx, tx, command, location, limit); err != nil {
+			return PurchaseReceipt{}, err
 		}
 		blocker, err := identity.InvitationPurchaseBlocker(ctx, tx, command.UserID, command.Now)
 		if err != nil {
@@ -375,14 +400,15 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 	order.TotalPrice = order.UnitPrice * int64(command.Quantity)
 
 	payload, err := payloadDigest(struct {
-		OrderID  string `json:"order_id"`
-		UserID   string `json:"user_id"`
-		Item     string `json:"item"`
-		Quantity int    `json:"quantity"`
-		Price    int64  `json:"unit_price"`
-		Style    string `json:"style"`
-		Version  int64  `json:"settings_version"`
-	}{orderID.String(), command.UserID.String(), string(command.ItemKey), command.Quantity, order.UnitPrice, command.StyleKey, version})
+		OrderID   string `json:"order_id"`
+		UserID    string `json:"user_id"`
+		Item      string `json:"item"`
+		Quantity  int    `json:"quantity"`
+		Price     int64  `json:"unit_price"`
+		Style     string `json:"style"`
+		Version   int64  `json:"settings_version"`
+		UploadGiB *int   `json:"upload_gib,omitempty"`
+	}{orderID.String(), command.UserID.String(), string(command.ItemKey), command.Quantity, order.UnitPrice, command.StyleKey, version, order.UploadGiB})
 	if err != nil {
 		return PurchaseReceipt{}, err
 	}
@@ -402,7 +428,17 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 		return PurchaseReceipt{}, classifyLedgerError(err)
 	}
 
+	var creditedUploadedAfter *int64
 	switch command.ItemKey {
+	case ItemUploadCredit:
+		after, err := traffic.GrantPurchasedUpload(ctx, tx, command.UserID, int64(*order.UploadGiB)<<30, command.Now)
+		if errors.Is(err, traffic.ErrUploadCreditLimit) {
+			return PurchaseReceipt{}, ErrUploadCreditLimit
+		}
+		if err != nil {
+			return PurchaseReceipt{}, err
+		}
+		creditedUploadedAfter = &after
 	case ItemInvite:
 		if _, err := identity.GrantPurchasedInvitations(ctx, tx, command.UserID, command.Quantity, command.Now); err != nil {
 			return PurchaseReceipt{}, err
@@ -434,11 +470,12 @@ FROM economy.magic_shop_orders WHERE user_id = $1 AND request_id = $2`, command.
 	if _, err := tx.Exec(ctx, `
 INSERT INTO economy.magic_shop_orders (
     id, request_id, user_id, item_key, quantity, unit_price, total_price,
-    style_key, effect_until, settings_version, magic_transaction_id, purchased_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    style_key, effect_until, settings_version, magic_transaction_id, purchased_at,
+    upload_gib, credited_uploaded_after
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		orderID, command.RequestID, command.UserID, string(command.ItemKey), command.Quantity,
 		order.UnitPrice, order.TotalPrice, order.StyleKey, order.EffectUntil, version,
-		transactionID, command.Now); err != nil {
+		transactionID, command.Now, order.UploadGiB, creditedUploadedAfter); err != nil {
 		return PurchaseReceipt{}, fmt.Errorf("insert magic shop order: %w", err)
 	}
 	if command.ItemKey == ItemTemporaryInvite {

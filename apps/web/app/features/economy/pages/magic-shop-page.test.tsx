@@ -16,6 +16,7 @@ const overview: MagicShopOverview = {
   settings: {
     timezone: "Asia/Shanghai",
     shop_enabled: true,
+    upload_credit: { enabled: true, price: 500, gib: 1024, monthly_limit: 5 },
     invite: { enabled: true, price: 10000, monthly_limit: 2 },
     temporary_invite: {
       enabled: true,
@@ -60,6 +61,7 @@ const overview: MagicShopOverview = {
   magic_balance: "2000",
   invites_purchased_this_month: 0,
   temporary_invites_purchased_this_month: 0,
+  upload_credits_purchased_this_month: 2,
   remaining_invites: 0,
   temporary_invites: 0,
   vip: { active: false, permanent: false },
@@ -69,6 +71,70 @@ const overview: MagicShopOverview = {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it("checks remaining quota and submits the upload amount as well as its price", async () => {
+  const client = new QueryClient()
+  client.setQueryData(sessionKeys.current(), {
+    user: { id: "viewer", username: "viewer" },
+    csrf_token: "test-csrf",
+  })
+  client.setQueryData(magicStoreKeys.shop("viewer"), overview)
+  const order = {
+    id: "order-credited",
+    item_key: "upload_credit",
+    upload_gib: 3072,
+    quantity: 3,
+    unit_price: 500,
+    total_price: 1500,
+    purchased_at: "2027-01-01T10:00:00Z",
+  }
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json(
+        { order, balance_after: "500", replayed: false },
+        { status: 201 }
+      )
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ...overview,
+        magic_balance: "500",
+        upload_credits_purchased_this_month: 5,
+        recent_orders: [order],
+      })
+    )
+  vi.stubGlobal("fetch", fetchMock)
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MagicShopPage />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const amount = screen.getByRole("spinbutton", { name: "上传量兑换份数" })
+  fireEvent.change(amount, { target: { value: "4" } })
+  expect(
+    screen.getByRole("button", { name: "请输入 1–3 的整数" })
+  ).toBeDisabled()
+  fireEvent.change(amount, { target: { value: "3" } })
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "兑换 3 TB · 1,500 魔力" }))
+  expect(await screen.findByText(/有效上传量已增加 3 TB/)).toBeVisible()
+  expect(screen.getByText(/合计 3 TB/)).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "本月已达兑换上限" })
+  ).toBeDisabled()
+  await expect(
+    (fetchMock.mock.calls[0][0] as Request).clone().json()
+  ).resolves.toEqual({
+    item_key: "upload_credit",
+    quantity: 3,
+    expected_unit_price: 500,
+    expected_upload_gib: 1024,
+  })
+})
 
 it("checks quantity and submits the displayed unit price for a bulk purchase", async () => {
   const user = userEvent.setup()

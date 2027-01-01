@@ -3106,7 +3106,7 @@ paths:
   /api/v1/me/attendance/makeup:
     post:
       operationId: makeupMyAttendance
-      summary: 使用补签卡补回最近一次签到后的漏签日
+      summary: 使用补签卡补回期限内最早的漏签日
       tags:
         - economy
       x-audience:
@@ -21404,7 +21404,7 @@ components:
           type: string
           format: date
           nullable: true
-          description: 现在可以用补签卡补回的日期；没有可补日期时为空。
+          description: 期限内可补签的最早日期。当天已签到也可补签，没有可补日期时为空。
     MagicStatementEntry:
       type: object
       additionalProperties: false
@@ -22158,7 +22158,7 @@ components:
         templates:
           type: array
           minItems: 2
-          maxItems: 3
+          maxItems: 4
           uniqueItems: true
           items:
             type: string
@@ -22166,6 +22166,7 @@ components:
               - peergo-email-verification-v1
               - peergo-password-recovery-v1
               - peergo-account-inactivity-v1
+              - peergo-invitation-v1
         stats:
           $ref: '#/components/schemas/EmailDeliveryStats'
     TestEmailDeliveryRequest:
@@ -22998,7 +22999,11 @@ components:
       required:
         - invitation
         - token
+        - email_sent
       properties:
+        email_sent:
+          type: boolean
+          description: 邀请邮件是否已提交给邮件服务。未提交时仍可手动分享本次邀请链接。
         invitation:
           $ref: '#/components/schemas/MemberInvitation'
         token:
@@ -23844,6 +23849,9 @@ components:
           type: integer
           format: int64
           minimum: 1
+        torrent_title:
+          type: string
+          description: 匹配当前任务的已发布种子名称。旧任务无法匹配时省略。
         info_hash_v1:
           type: string
           pattern: ^[0-9a-f]{40}$
@@ -25618,6 +25626,7 @@ components:
         - vip
         - name_color
         - makeup_card
+        - upload_credit
         - games_enabled
         - scratch
         - lottery
@@ -25724,6 +25733,29 @@ components:
               type: integer
               minimum: 1
               maximum: 100
+        upload_credit:
+          type: object
+          additionalProperties: false
+          required:
+            - enabled
+            - price
+            - gib
+            - monthly_limit
+          properties:
+            enabled:
+              type: boolean
+            price:
+              $ref: '#/components/schemas/MagicPrice'
+            gib:
+              type: integer
+              minimum: 1
+              maximum: 1048576
+              description: 每份有效上传量，单位 GiB。
+            monthly_limit:
+              type: integer
+              minimum: 0
+              maximum: 100
+              description: 每人每月可兑换份数，0 表示不限。
         games_enabled:
           type: boolean
         scratch:
@@ -25866,6 +25898,7 @@ components:
         - name_color_solid
         - name_color_gradient
         - makeup_card
+        - upload_credit
     MagicShopOrder:
       type: object
       additionalProperties: false
@@ -25894,6 +25927,11 @@ components:
           type: integer
           format: int64
           minimum: 1
+        upload_gib:
+          type: integer
+          minimum: 1
+          maximum: 104857600
+          description: 本单增加的有效上传总量，单位 GiB。
         style_key:
           type: string
           nullable: true
@@ -25913,6 +25951,7 @@ components:
         - magic_balance
         - invites_purchased_this_month
         - temporary_invites_purchased_this_month
+        - upload_credits_purchased_this_month
         - remaining_invites
         - temporary_invites
         - vip
@@ -25932,6 +25971,9 @@ components:
           type: integer
           minimum: 0
         temporary_invites_purchased_this_month:
+          type: integer
+          minimum: 0
+        upload_credits_purchased_this_month:
           type: integer
           minimum: 0
         remaining_invites:
@@ -25983,6 +26025,11 @@ components:
           format: int64
           minimum: 1
           description: 页面显示的商品单价。单价已变更时返回冲突，会员可按新单价重新确认。
+        expected_upload_gib:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+          description: 兑换上传量时与单价一并提交，每份数量变更后需要重新确认。
         style_key:
           $ref: '#/components/schemas/NameStyleKey'
     MagicShopPurchaseReceipt:

@@ -10,11 +10,38 @@ import {
   economyKeys,
   type EconomyOverview,
 } from "~/features/economy/api/economy.queries"
+import { HeaderAttendanceButton } from "~/features/economy/components/header-attendance-button"
 import { EconomyPage } from "~/features/economy/pages/economy-page"
 
 const userId = "0198f20a-6da8-7e51-9c64-111111111111"
 
 describe("EconomyPage", () => {
+  it("keeps a missed day reachable after today's claim", async () => {
+    const user = userEvent.setup()
+    const queryClient = economyQueryClient()
+    queryClient.setQueryData(attendanceOverviewQueryOptions(userId).queryKey, {
+      ...attendanceOverview,
+      makeup_date: "2026-08-23",
+      makeup_cards: 1,
+      makeup_window_days: 7,
+    })
+
+    render(
+      <MemoryRouter initialEntries={["/account/economy"]}>
+        <QueryClientProvider client={queryClient}>
+          <HeaderAttendanceButton userId={userId} csrfToken="csrf" enabled />
+          <EconomyPage />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+
+    await user.click(await screen.findByRole("button", { name: "补签" }))
+    expect(screen.getByText("今日已签到")).toBeVisible()
+    expect(screen.getByText(/2026-08-23 漏签/)).toBeVisible()
+    expect(screen.getByRole("button", { name: "使用补签卡" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "立即签到" })).toBeNull()
+  })
+
   it("restores the compact level dashboard and separates the legacy-style sections", async () => {
     const user = userEvent.setup()
     const queryClient = economyQueryClient()

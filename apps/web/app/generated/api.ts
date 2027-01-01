@@ -1250,7 +1250,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 使用补签卡补回最近一次签到后的漏签日 */
+        /** 使用补签卡补回期限内最早的漏签日 */
         post: operations["makeupMyAttendance"];
         delete?: never;
         options?: never;
@@ -7684,7 +7684,7 @@ export interface components {
             makeup_window_days?: number;
             /**
              * Format: date
-             * @description 现在可以用补签卡补回的日期；没有可补日期时为空。
+             * @description 期限内可补签的最早日期。当天已签到也可补签，没有可补日期时为空。
              */
             makeup_date?: string | null;
         };
@@ -7932,7 +7932,7 @@ export interface components {
             password_recovery_ttl_seconds: number;
             /** Format: int64 */
             cooldown_seconds: number;
-            templates: ("peergo-email-verification-v1" | "peergo-password-recovery-v1" | "peergo-account-inactivity-v1")[];
+            templates: ("peergo-email-verification-v1" | "peergo-password-recovery-v1" | "peergo-account-inactivity-v1" | "peergo-invitation-v1")[];
             stats: components["schemas"]["EmailDeliveryStats"];
         };
         TestEmailDeliveryRequest: {
@@ -8279,6 +8279,8 @@ export interface components {
             email: string;
         };
         InvitationIssueResult: {
+            /** @description 邀请邮件是否已提交给邮件服务。未提交时仍可手动分享本次邀请链接。 */
+            email_sent: boolean;
             invitation: components["schemas"]["MemberInvitation"];
             /** @description 只在成功签发响应中返回一次，之后无法找回。 */
             token: string;
@@ -8554,6 +8556,8 @@ export interface components {
         UserTrackerTask: {
             /** Format: int64 */
             torrent_id: number;
+            /** @description 匹配当前任务的已发布种子名称。旧任务无法匹配时省略。 */
+            torrent_title?: string;
             /** @description 用于识别旧版任务的公开 v1 info hash；不包含 passkey 或 peer id。 */
             info_hash_v1: string;
             client_families: string[];
@@ -9211,6 +9215,14 @@ export interface components {
                 window_days: number;
                 maximum_holding: number;
             };
+            upload_credit: {
+                enabled: boolean;
+                price: components["schemas"]["MagicPrice"];
+                /** @description 每份有效上传量，单位 GiB。 */
+                gib: number;
+                /** @description 每人每月可兑换份数，0 表示不限。 */
+                monthly_limit: number;
+            };
             games_enabled: boolean;
             scratch: components["schemas"]["ScratchGameSettings"];
             lottery: {
@@ -9258,7 +9270,7 @@ export interface components {
             tier: components["schemas"]["NameStyleTier"];
         };
         /** @enum {string} */
-        MagicShopItemKey: "invite" | "temporary_invite" | "vip" | "name_color_solid" | "name_color_gradient" | "makeup_card";
+        MagicShopItemKey: "invite" | "temporary_invite" | "vip" | "name_color_solid" | "name_color_gradient" | "makeup_card" | "upload_credit";
         MagicShopOrder: {
             /** Format: uuid */
             id: string;
@@ -9268,6 +9280,8 @@ export interface components {
             unit_price: number;
             /** Format: int64 */
             total_price: number;
+            /** @description 本单增加的有效上传总量，单位 GiB。 */
+            upload_gib?: number;
             style_key?: string | null;
             /** Format: date-time */
             effect_until?: string | null;
@@ -9281,6 +9295,7 @@ export interface components {
             magic_balance: components["schemas"]["SignedIntegerText"];
             invites_purchased_this_month: number;
             temporary_invites_purchased_this_month: number;
+            upload_credits_purchased_this_month: number;
             remaining_invites: number;
             temporary_invites: number;
             /** Format: date-time */
@@ -9301,6 +9316,8 @@ export interface components {
              * @description 页面显示的商品单价。单价已变更时返回冲突，会员可按新单价重新确认。
              */
             expected_unit_price?: number;
+            /** @description 兑换上传量时与单价一并提交，每份数量变更后需要重新确认。 */
+            expected_upload_gib?: number;
             style_key?: components["schemas"]["NameStyleKey"];
         };
         MagicShopPurchaseReceipt: {

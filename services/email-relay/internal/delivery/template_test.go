@@ -6,6 +6,31 @@ import (
 	"time"
 )
 
+func TestRendererSendsInvitationLinkInBothFormats(t *testing.T) {
+	t.Parallel()
+	renderer, err := NewRenderer("PeerGo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := "https://peergo.example/register#invite=" + strings.Repeat("A", 43)
+	input := Request{
+		Template: TemplateInvitation, Recipient: "new@example.test",
+		ActionURL: link, ExpiresAt: time.Date(2027, 1, 15, 8, 0, 0, 0, time.UTC),
+	}
+	message, err := renderer.Render(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.Subject != "邀请你加入 PeerGo" || !strings.Contains(message.HTMLBody, `href="`+link+`"`) ||
+		!strings.Contains(message.TextBody, link) || !strings.Contains(message.TextBody, "2027-01-15 08:00 UTC") {
+		t.Fatal("missing invitation subject, link or expiration")
+	}
+	input.ActionURL = "https://peergo.example/register?invite=invalid"
+	if _, err := renderer.Render(input); err == nil {
+		t.Fatal("invitation link must carry a fragment")
+	}
+}
+
 func TestRendererProducesVersionedSafeMessages(t *testing.T) {
 	t.Parallel()
 	renderer, err := NewRenderer("PeerGo")

@@ -29,11 +29,11 @@ type InvitationSessionAuthenticator interface {
 	AuthenticateWrite(context.Context, string, string) (WebSession, error)
 }
 
-// InvitationEmailDirectory is a boolean-only privacy boundary. Core may ask
-// whether an already-authorized invitation target is occupied, but it cannot
-// enumerate or persist Vault identifiers.
-type InvitationEmailDirectory interface {
+// InvitationEmailVault checks one target and delivers a committed invitation.
+// Neither operation returns or persists a copy of the recipient in Core.
+type InvitationEmailVault interface {
 	EmailRegistered(context.Context, string) (bool, error)
+	SendInvitationEmail(context.Context, string, string, time.Time) error
 }
 
 // InvitationService keeps bearer-token generation above persistence and below
@@ -43,7 +43,7 @@ type InvitationService struct {
 	authenticator       InvitationSessionAuthenticator
 	authorizer          authz.Authorizer
 	repository          InvitationRepository
-	emailDirectory      InvitationEmailDirectory
+	emailVault          InvitationEmailVault
 	seedingTotalsReader SeedingTotalsReader
 	now                 func() time.Time
 	random              func([]byte) (int, error)
@@ -53,22 +53,22 @@ func NewInvitationService(
 	authenticator InvitationSessionAuthenticator,
 	authorizer authz.Authorizer,
 	repository InvitationRepository,
-	emailDirectory InvitationEmailDirectory,
+	emailVault InvitationEmailVault,
 	now func() time.Time,
 ) (*InvitationService, error) {
-	if authenticator == nil || authorizer == nil || repository == nil || emailDirectory == nil {
+	if authenticator == nil || authorizer == nil || repository == nil || emailVault == nil {
 		return nil, errors.New("invitation service dependencies are required")
 	}
 	if now == nil {
 		now = time.Now
 	}
 	return &InvitationService{
-		authenticator:  authenticator,
-		authorizer:     authorizer,
-		repository:     repository,
-		emailDirectory: emailDirectory,
-		now:            now,
-		random:         rand.Read,
+		authenticator: authenticator,
+		authorizer:    authorizer,
+		repository:    repository,
+		emailVault:    emailVault,
+		now:           now,
+		random:        rand.Read,
 	}, nil
 }
 
@@ -136,7 +136,7 @@ func (service *InvitationService) Issue(ctx context.Context, cookieToken, csrfTo
 	if err != nil {
 		return InvitationIssueResult{}, err
 	}
-	registered, err := service.emailDirectory.EmailRegistered(ctx, normalizedEmail)
+	registered, err := service.emailVault.EmailRegistered(ctx, normalizedEmail)
 	if err != nil {
 		return InvitationIssueResult{}, fmt.Errorf("%w: %v", ErrInvitationEmailDirectoryUnavailable, err)
 	}
@@ -157,7 +157,10 @@ func (service *InvitationService) Issue(ctx context.Context, cookieToken, csrfTo
 	if err != nil {
 		return InvitationIssueResult{}, err
 	}
-	return InvitationIssueResult{Invitation: invitation, Token: token}, nil
+	// The quota debit has committed and the token cannot be recovered. Even if
+	// delivery fails, return the original link for the issuer to share manually.
+	err = service.emailVault.SendInvitationEmail(ctx, normalizedEmail, token, invitation.ExpiresAt)
+	return InvitationIssueResult{Invitation: invitation, Token: token, EmailSent: err == nil}, nil
 }
 
 func invitationEmailBindingHMAC(token, normalizedEmail string) []byte {

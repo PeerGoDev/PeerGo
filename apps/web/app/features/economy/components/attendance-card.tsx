@@ -141,6 +141,7 @@ function AttendanceContent({
   onMakeup: () => void
 }) {
   const makeupCards = overview.makeup_cards ?? 0
+  const historyLimit = Math.max(7, (overview.makeup_window_days ?? 0) + 1)
   const policy = overview.policy
   const settings = policy?.settings
   const defaultMode: AttendanceMode = settings?.fixed_enabled
@@ -274,7 +275,7 @@ function AttendanceContent({
               <p className="mt-0.5 text-xs text-muted-foreground">
                 持有补签卡 {makeupCards} 张
                 {overview.makeup_window_days
-                  ? `，可补签最近 ${overview.makeup_window_days} 天`
+                  ? `，每张可补回过去 ${overview.makeup_window_days} 天内最早的漏签日`
                   : ""}
               </p>
             </div>
@@ -329,12 +330,12 @@ function AttendanceContent({
                 <TableRow>
                   <TableHead>日期</TableHead>
                   <TableHead>方式</TableHead>
-                  <TableHead>连续</TableHead>
+                  <TableHead>签到时连续</TableHead>
                   <TableHead className="text-right">魔力值</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {overview.history.slice(0, 7).map((record) => (
+                {overview.history.slice(0, historyLimit).map((record) => (
                   <TableRow
                     key={`${record.attendance_date}-${record.occurred_at}`}
                   >

@@ -32,6 +32,7 @@ type TorrentAdministrationRepository interface {
 
 type TorrentPeerRepository interface {
 	ManagedPeerTarget(context.Context, TorrentID) (ManagedTorrentPeerTarget, error)
+	PublishedTrackerTaskTitles(context.Context, []int64) ([]TrackerTaskTitle, error)
 	ManagedPeerIdentities(context.Context, []uuid.UUID) ([]ManagedTorrentPeerIdentity, error)
 }
 
@@ -141,6 +142,24 @@ func (service *TorrentAdministrationService) userActivePeers(ctx context.Context
 		}
 		clients[active.TorrentID][active.ClientFamily] = struct{}{}
 		addressFamilies[active.TorrentID][addressFamilyLabel(active.AddressFamily)] = struct{}{}
+	}
+	// A snapshot may outlive a catalog change. Only attach a title if both
+	// identifiers still match, and keep live activity usable without metadata.
+	if len(grouped) > 0 {
+		ids := make([]int64, 0, len(grouped))
+		for id := range grouped {
+			ids = append(ids, id)
+		}
+		titles, err := service.peerRepository.PublishedTrackerTaskTitles(ctx, ids)
+		if err != nil && ctx.Err() != nil {
+			return UserTrackerActivity{}, ctx.Err()
+		}
+		for _, title := range titles {
+			task := grouped[int64(title.TorrentID)]
+			if task != nil && title.InfoHashV1 == task.InfoHashV1 && strings.TrimSpace(title.Title) != "" {
+				task.TorrentTitle = &title.Title
+			}
+		}
 	}
 	items := make([]UserTrackerTask, 0, len(grouped))
 	for torrentID, task := range grouped {

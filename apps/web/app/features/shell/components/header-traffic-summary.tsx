@@ -20,6 +20,11 @@ import {
   formatInteger,
 } from "~/shared/formatters/integer"
 
+// The deferred seasonal script can run before the authenticated shell mounts.
+function notifyCountdownHost(node: HTMLDivElement | null) {
+  if (node) document.dispatchEvent(new Event("rousi:countdown-host"))
+}
+
 export function HeaderTrafficSummary({
   userId,
   trafficEnabled,
@@ -124,6 +129,7 @@ export function HeaderTrafficSummary({
         className={cn("grid w-[13.75rem] grid-cols-2 gap-x-4", className)}
         aria-label="正在加载账户汇总"
         aria-busy="true"
+        ref={notifyCountdownHost}
         data-seasonal-countdown
       >
         <HeaderSummarySkeleton rows={3} />
@@ -135,6 +141,7 @@ export function HeaderTrafficSummary({
   return (
     <div
       className={cn("flex items-start gap-4 text-[11px] leading-4", className)}
+      ref={notifyCountdownHost}
       data-seasonal-countdown
     >
       {totals && ratio ? (

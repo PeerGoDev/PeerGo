@@ -549,8 +549,11 @@ InvitationOverview:
 InvitationIssueResult:
   type: object
   additionalProperties: false
-  required: [invitation, token]
+  required: [invitation, token, email_sent]
   properties:
+    email_sent:
+      type: boolean
+      description: 邀请邮件是否已提交给邮件服务。未提交时仍可手动分享本次邀请链接。
     invitation:
       $ref: "#/MemberInvitation"
     token:
