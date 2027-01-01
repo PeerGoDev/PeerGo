@@ -196,6 +196,10 @@ func (unavailableInvitationService) Issue(context.Context, string, string, strin
 	return identity.InvitationIssueResult{}, identity.ErrSessionNotFound
 }
 
+func (unavailableInvitationService) Resend(context.Context, string, string, uuid.UUID, string, string) (identity.InvitationIssueResult, error) {
+	return identity.InvitationIssueResult{}, identity.ErrSessionNotFound
+}
+
 func (unavailableInvitationService) Revoke(context.Context, string, string, uuid.UUID) (identity.MemberInvitation, error) {
 	return identity.MemberInvitation{}, identity.ErrSessionNotFound
 }

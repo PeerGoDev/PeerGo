@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"math"
@@ -179,7 +180,9 @@ WITH history AS (
         invitation.claimed_at,
         invitation.consumed_at,
         invitation.revoked_at,
-        invitation.email_binding_hmac IS NOT NULL AS email_bound
+        invitation.email_binding_hmac IS NOT NULL AS email_bound,
+        invitation.invitation_delivery IS NOT NULL AS has_delivery,
+        invitation.last_email_attempt_at
     FROM identity.registration_invitations AS invitation
     LEFT JOIN identity.registrations AS registration
       ON registration.id = invitation.claimed_by
@@ -205,7 +208,9 @@ WITH history AS (
         COALESCE(native_invitation.claimed_at, opening.source_claimed_at),
         COALESCE(native_invitation.consumed_at, opening.source_claimed_at),
         native_invitation.revoked_at,
-        native_invitation.email_binding_hmac IS NOT NULL AS email_bound
+        native_invitation.email_binding_hmac IS NOT NULL AS email_bound,
+        false AS has_delivery,
+        NULL::timestamptz AS last_email_attempt_at
     FROM migration.legacy_invitation_code_openings AS opening
     LEFT JOIN identity.users AS legacy_invitee
       ON legacy_invitee.id = opening.invitee_user_id
@@ -216,7 +221,8 @@ WITH history AS (
     WHERE opening.inviter_user_id = $1
 )
 SELECT id, record_source, status, invitee_username,
-       created_at, expires_at, claimed_at, consumed_at, revoked_at, email_bound
+       created_at, expires_at, claimed_at, consumed_at, revoked_at, email_bound,
+       has_delivery, last_email_attempt_at
 FROM history
 ORDER BY created_at DESC, id DESC
 LIMIT $3 OFFSET $4`, userID, asOf, limit, offset)
@@ -228,10 +234,12 @@ LIMIT $3 OFFSET $4`, userID, asOf, limit, offset)
 	for rows.Next() {
 		var item MemberInvitation
 		var source, status, inviteeUsername string
-		var claimedAt, consumedAt, revokedAt pgtype.Timestamptz
+		var claimedAt, consumedAt, revokedAt, lastAttempt pgtype.Timestamptz
+		var hasDelivery bool
 		if err := rows.Scan(
 			&item.ID, &source, &status, &inviteeUsername,
 			&item.CreatedAt, &item.ExpiresAt, &claimedAt, &consumedAt, &revokedAt, &item.EmailBound,
+			&hasDelivery, &lastAttempt,
 		); err != nil {
 			return nil, err
 		}
@@ -242,6 +250,9 @@ LIMIT $3 OFFSET $4`, userID, asOf, limit, offset)
 		item.ClaimedAt = invitationOptionalTime(claimedAt)
 		item.ConsumedAt = invitationOptionalTime(consumedAt)
 		item.RevokedAt = invitationOptionalTime(revokedAt)
+		if item.Source == InvitationRecordMember && item.Status == InvitationStatusAvailable && item.EmailBound {
+			item.setResendState(hasDelivery, lastAttempt.Time)
+		}
 		if inviteeUsername != "" {
 			item.InviteeUsername = &inviteeUsername
 		}
@@ -254,6 +265,17 @@ LIMIT $3 OFFSET $4`, userID, asOf, limit, offset)
 		return nil, err
 	}
 	return items, nil
+}
+
+func (item *MemberInvitation) setResendState(hasDelivery bool, lastAttempt time.Time) {
+	// Older senders only recorded creation. Their first delivery is subject to
+	// the same cooldown, even during a rolling upgrade.
+	if lastAttempt.IsZero() {
+		lastAttempt = item.CreatedAt
+	}
+	next := lastAttempt.UTC().Add(invitationResendCooldown)
+	item.ResendReady = hasDelivery
+	item.ResendAfter = &next
 }
 
 func validateInvitationHistoryItem(item MemberInvitation) error {
@@ -552,24 +574,21 @@ FROM policy CROSS JOIN live`, userID, asOf).Scan(
 // Concurrent requests from one member therefore cannot over-issue codes.
 func (repository *PostgresInvitationRepository) Issue(ctx context.Context, command IssueInvitationCommand) (MemberInvitation, error) {
 	if command.ID == uuid.Nil || command.UserID == uuid.Nil || len(command.TokenSHA256) != invitationTokenDigestBytes ||
-		len(command.EmailBindingHMAC) != sha256.Size ||
+		len(command.EmailBindingHMAC) != sha256.Size || len(command.Delivery) > maxInvitationDeliveryBytes ||
 		command.OccurredAt.IsZero() || command.Authorization.ID == uuid.Nil || !command.Authorization.Allow {
 		return MemberInvitation{}, ErrInvitationInput
+	}
+	if len(command.Delivery) == 0 {
+		command.Delivery = nil
 	}
 	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return MemberInvitation{}, fmt.Errorf("begin invitation issue: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	queries := identitydb.New(tx)
-	contextRow, err := queries.GetInvitationIssuerContextForUpdate(ctx, identitydb.GetInvitationIssuerContextForUpdateParams{
-		AsOf: invitationTimestamp(command.OccurredAt), UserID: command.UserID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return MemberInvitation{}, ErrInvitationIneligible
-	}
+	snapshot, err := lockInvitationIssuer(ctx, tx, command.UserID, command.OccurredAt)
 	if err != nil {
-		return MemberInvitation{}, fmt.Errorf("lock invitation issuer context: %w", err)
+		return MemberInvitation{}, err
 	}
 	remaining, accountExists, err := readInvitationBalance(ctx, tx, command.UserID, true)
 	if err != nil {
@@ -582,7 +601,8 @@ func (repository *PostgresInvitationRepository) Issue(ctx context.Context, comma
 		}
 		return MemberInvitation{}, ErrInvitationInvariant
 	}
-	snapshot := invitationSnapshotFromLockedContext(contextRow, int(used), remaining)
+	snapshot.UsedInvites = int(used)
+	snapshot.RemainingInvites = remaining
 	var temporaryCreditID uuid.UUID
 	var temporaryExpiry time.Time
 	err = tx.QueryRow(ctx, `
@@ -616,15 +636,22 @@ FOR UPDATE`, command.UserID, command.OccurredAt).Scan(&temporaryCreditID, &tempo
 	if temporaryCreditID != uuid.Nil && temporaryExpiry.Before(expiresAt) {
 		expiresAt = temporaryExpiry
 	}
-	row, err := queries.InsertMemberInvitation(ctx, identitydb.InsertMemberInvitationParams{
+	row, err := identitydb.New(tx).InsertMemberInvitation(ctx, identitydb.InsertMemberInvitationParams{
 		ID: command.ID, TokenSha256: command.TokenSHA256, EmailBindingHmac: command.EmailBindingHMAC,
-		ExpiresAt: invitationTimestamp(expiresAt),
-		UserID:    invitationUUID(command.UserID), AuthorizationDecisionID: invitationUUID(command.Authorization.ID),
+		InvitationDelivery: command.Delivery,
+		ExpiresAt:          invitationTimestamp(expiresAt),
+		UserID:             invitationUUID(command.UserID), AuthorizationDecisionID: invitationUUID(command.Authorization.ID),
 		CreatedAt: invitationTimestamp(command.OccurredAt),
 	})
 	if err != nil {
 		return MemberInvitation{}, fmt.Errorf("insert member invitation: %w", err)
 	}
+	item, err := memberInvitationFromIssue(row.ID, row.CreatedAt, row.ExpiresAt)
+	if err != nil {
+		return MemberInvitation{}, err
+	}
+	item.EmailBound = true
+	item.setResendState(len(command.Delivery) != 0, item.CreatedAt)
 	if temporaryCreditID != uuid.Nil {
 		if _, err := tx.Exec(ctx, `
 UPDATE identity.temporary_invitation_credits
@@ -632,11 +659,6 @@ SET invitation_id = $2, updated_at = $3
 WHERE id = $1 AND invitation_id IS NULL`, temporaryCreditID, command.ID, command.OccurredAt); err != nil {
 			return MemberInvitation{}, fmt.Errorf("consume temporary invitation credit: %w", err)
 		}
-		item, err := memberInvitationFromIssue(row.ID, row.CreatedAt, row.ExpiresAt)
-		if err != nil {
-			return MemberInvitation{}, err
-		}
-		item.EmailBound = true
 		if err := tx.Commit(ctx); err != nil {
 			return MemberInvitation{}, fmt.Errorf("commit temporary invitation issue: %w", err)
 		}
@@ -668,15 +690,99 @@ INSERT INTO identity.invitation_balance_events (
 	); err != nil {
 		return MemberInvitation{}, fmt.Errorf("record invitation balance debit: %w", err)
 	}
-	item, err := memberInvitationFromIssue(row.ID, row.CreatedAt, row.ExpiresAt)
-	if err != nil {
-		return MemberInvitation{}, err
-	}
-	item.EmailBound = true
 	if err := tx.Commit(ctx); err != nil {
 		return MemberInvitation{}, fmt.Errorf("commit invitation issue: %w", err)
 	}
 	return item, nil
+}
+
+// Resend reserves one delivery attempt before contacting Vault. Keep the same
+// lock order as registration, so a claim cannot race verification and sealing.
+func (repository *PostgresInvitationRepository) Resend(ctx context.Context, command ResendInvitationCommand) (MemberInvitation, []byte, error) {
+	if command.InvitationID == uuid.Nil || command.UserID == uuid.Nil || command.OccurredAt.IsZero() ||
+		command.Authorization.ID == uuid.Nil || !command.Authorization.Allow || len(command.Delivery) > maxInvitationDeliveryBytes {
+		return MemberInvitation{}, nil, ErrInvitationInput
+	}
+	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return MemberInvitation{}, nil, fmt.Errorf("begin invitation resend: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	now := command.OccurredAt.UTC().Truncate(time.Microsecond)
+	snapshot, err := lockInvitationIssuer(ctx, tx, command.UserID, now)
+	if err != nil {
+		return MemberInvitation{}, nil, err
+	}
+	eligibility, err := invitationEligibility(snapshot, now)
+	if err != nil {
+		return MemberInvitation{}, nil, err
+	}
+	switch eligibility.Blocker {
+	case InvitationBlockerNone, InvitationBlockerQuotaExhausted:
+		// Issuance already spent the slot. Do not read the balance or cap usage.
+	case InvitationBlockerDisabled:
+		return MemberInvitation{}, nil, ErrInvitationDisabled
+	default:
+		return MemberInvitation{}, nil, ErrInvitationIneligible
+	}
+
+	var createdAt, expiresAt, lastAttempt pgtype.Timestamptz
+	var delivery, tokenDigest, emailBinding []byte
+	err = tx.QueryRow(ctx, `
+SELECT created_at, expires_at, invitation_delivery, last_email_attempt_at,
+       token_sha256, email_binding_hmac
+FROM identity.registration_invitations
+WHERE id = $1 AND issuer_user_id = $2 AND source_kind = 'member'
+  AND claimed_by IS NULL AND consumed_at IS NULL AND revoked_at IS NULL
+  AND expires_at > $3
+FOR UPDATE`, command.InvitationID, command.UserID, now).Scan(
+		&createdAt, &expiresAt, &delivery, &lastAttempt, &tokenDigest, &emailBinding)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MemberInvitation{}, nil, ErrInvitationUnavailable
+	}
+	if err != nil {
+		return MemberInvitation{}, nil, fmt.Errorf("lock invitation for resend: %w", err)
+	}
+	item, err := memberInvitationFromIssue(command.InvitationID, createdAt, expiresAt)
+	if err != nil {
+		return MemberInvitation{}, nil, err
+	}
+	if len(emailBinding) == 0 {
+		return MemberInvitation{}, nil, ErrInvitationResendMismatch
+	}
+	item.setResendState(len(delivery) > 0, lastAttempt.Time)
+	if item.ResendReady {
+		if len(command.Delivery) != 0 || len(command.TokenSHA256) != 0 || len(command.EmailBindingHMAC) != 0 {
+			return MemberInvitation{}, nil, ErrInvitationResendChanged
+		}
+	} else {
+		if lastAttempt.Valid || len(command.Delivery) == 0 || len(command.TokenSHA256) == 0 || len(command.EmailBindingHMAC) == 0 {
+			return MemberInvitation{}, nil, ErrInvitationResendChanged
+		}
+		tokenMatches := subtle.ConstantTimeCompare(command.TokenSHA256, tokenDigest)
+		emailMatches := subtle.ConstantTimeCompare(command.EmailBindingHMAC, emailBinding)
+		if tokenMatches&emailMatches != 1 {
+			return MemberInvitation{}, nil, ErrInvitationResendMismatch
+		}
+		delivery = command.Delivery
+	}
+	if now.Before(*item.ResendAfter) {
+		return MemberInvitation{}, nil, ErrInvitationResendCooldown
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE identity.registration_invitations
+SET last_email_attempt_at = $2, last_resend_authorization_decision_id = $3,
+    invitation_delivery = COALESCE(invitation_delivery, $4)
+WHERE id = $1`, item.ID, now, command.Authorization.ID, delivery)
+	if err != nil {
+		return MemberInvitation{}, nil, fmt.Errorf("record invitation resend: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return MemberInvitation{}, nil, fmt.Errorf("commit invitation resend: %w", err)
+	}
+	item.EmailBound = true
+	item.setResendState(true, now)
+	return item, delivery, nil
 }
 
 func (repository *PostgresInvitationRepository) Revoke(ctx context.Context, command RevokeInvitationCommand) (MemberInvitation, error) {
@@ -697,6 +803,7 @@ func (repository *PostgresInvitationRepository) Revoke(ctx context.Context, comm
 UPDATE identity.registration_invitations
 SET revoked_at = $1,
     revoked_by = $2,
+    invitation_delivery = NULL,
     revoked_authorization_decision_id = $3
 WHERE id = $4
   AND issuer_user_id = $2
@@ -782,14 +889,22 @@ func invitationSnapshotFromContext(row identitydb.GetInvitationIssuerContextRow,
 	}
 }
 
-func invitationSnapshotFromLockedContext(row identitydb.GetInvitationIssuerContextForUpdateRow, used, remaining int) invitationIssuerSnapshot {
+func lockInvitationIssuer(ctx context.Context, tx pgx.Tx, userID uuid.UUID, now time.Time) (invitationIssuerSnapshot, error) {
+	row, err := identitydb.New(tx).GetInvitationIssuerContextForUpdate(ctx, identitydb.GetInvitationIssuerContextForUpdateParams{
+		AsOf: invitationTimestamp(now), UserID: userID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return invitationIssuerSnapshot{}, ErrInvitationIneligible
+	}
+	if err != nil {
+		return invitationIssuerSnapshot{}, fmt.Errorf("lock invitation issuer context: %w", err)
+	}
 	return invitationIssuerSnapshot{
 		MemberInvitesEnabled: row.MemberInvitesEnabled, InviteValidDays: int(row.InviteValidDays),
 		MaxInvitesPerMember: int(row.MaxInvitesPerMember), MinimumInviteAccountAgeDays: int(row.MinimumInviteAccountAgeDays),
 		MinimumInviteLevel: int(row.MinimumInviteLevel), Status: row.Status, EmailVerified: row.EmailVerified,
 		CreatedAt: row.CreatedAt.Time.UTC(), CurrentLevel: int(row.CurrentLevel), AccountRestricted: row.AccountRestricted,
-		UsedInvites: used, RemainingInvites: remaining,
-	}
+	}, nil
 }
 
 func memberInvitationFromHistoryRow(row identitydb.ListInvitationHistoryRow) (MemberInvitation, error) {

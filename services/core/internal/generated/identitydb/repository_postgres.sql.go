@@ -223,7 +223,8 @@ func (q *Queries) ConsumePreviousStaffEnrollmentChallenges(ctx context.Context, 
 
 const consumeRegistrationInvitation = `-- name: ConsumeRegistrationInvitation :execrows
 UPDATE identity.registration_invitations
-SET consumed_at = COALESCE(consumed_at, $1::timestamptz)
+SET consumed_at = COALESCE(consumed_at, $1::timestamptz),
+    invitation_delivery = NULL
 WHERE id = $2
   AND claimed_by = $3
   AND consumed_at IS NULL
@@ -2081,6 +2082,8 @@ INSERT INTO identity.registration_invitations (
     issuer_user_id,
     source_kind,
     email_binding_hmac,
+    invitation_delivery,
+    last_email_attempt_at,
     issued_authorization_decision_id,
     created_at
 ) VALUES (
@@ -2091,7 +2094,10 @@ INSERT INTO identity.registration_invitations (
     $4,
     'member',
     $5,
-    $6,
+    $6::bytea,
+    CASE WHEN $6::bytea IS NOT NULL
+         THEN $7::timestamptz END,
+    $8,
     $7
 )
 RETURNING id, created_at, expires_at
@@ -2103,8 +2109,9 @@ type InsertMemberInvitationParams struct {
 	ExpiresAt               pgtype.Timestamptz
 	UserID                  pgtype.UUID
 	EmailBindingHmac        []byte
-	AuthorizationDecisionID pgtype.UUID
+	InvitationDelivery      []byte
 	CreatedAt               pgtype.Timestamptz
+	AuthorizationDecisionID pgtype.UUID
 }
 
 type InsertMemberInvitationRow struct {
@@ -2120,8 +2127,9 @@ func (q *Queries) InsertMemberInvitation(ctx context.Context, arg InsertMemberIn
 		arg.ExpiresAt,
 		arg.UserID,
 		arg.EmailBindingHmac,
-		arg.AuthorizationDecisionID,
+		arg.InvitationDelivery,
 		arg.CreatedAt,
+		arg.AuthorizationDecisionID,
 	)
 	var i InsertMemberInvitationRow
 	err := row.Scan(&i.ID, &i.CreatedAt, &i.ExpiresAt)
@@ -3812,6 +3820,19 @@ WITH deleted AS (
     WHERE invitation.id = deleted.invitation_id
       AND invitation.claimed_by = deleted.id
     RETURNING invitation.id
+), expired_deliveries AS (
+    UPDATE identity.registration_invitations
+    SET invitation_delivery = NULL
+    WHERE id IN (
+        SELECT pending.id
+        FROM identity.registration_invitations AS pending
+        WHERE pending.invitation_delivery IS NOT NULL
+          AND pending.claimed_by IS NULL
+          AND pending.expires_at <= transaction_timestamp()
+        ORDER BY pending.expires_at, pending.id
+        LIMIT $2::integer
+        FOR UPDATE SKIP LOCKED
+    )
 )
 SELECT count(*)::bigint FROM deleted
 `
@@ -4114,6 +4135,7 @@ UPDATE identity.registration_invitations
 SET
     revoked_at = $1,
     revoked_by = $2,
+    invitation_delivery = NULL,
     revoked_authorization_decision_id = $3
 WHERE id = $4
   AND issuer_user_id = $2

@@ -14,6 +14,8 @@ const (
 	MaxInvitationHistoryLimit     = 100
 	MaxInvitationHistoryOffset    = 99_999
 	invitationTokenDigestBytes    = 32
+	maxInvitationDeliveryBytes    = 4096
+	invitationResendCooldown      = 120 * time.Second
 )
 
 type InvitationStatus string
@@ -51,20 +53,24 @@ var (
 	ErrInvitationIneligible                = errors.New("member is not eligible to issue invitations")
 	ErrInvitationQuota                     = errors.New("member invitation quota is exhausted")
 	ErrInvitationNotFound                  = errors.New("member invitation was not found")
-	ErrInvitationUnavailable               = errors.New("member invitation cannot be revoked")
+	ErrInvitationUnavailable               = errors.New("member invitation is unavailable")
+	ErrInvitationResendCooldown            = errors.New("invitation email was recently attempted")
+	ErrInvitationResendChanged             = errors.New("invitation delivery has changed")
+	ErrInvitationResendMismatch            = errors.New("invitation token or original email does not match")
 	ErrInvitationEmailRegistered           = errors.New("invitation email already belongs to an account")
 	ErrInvitationEmailDirectoryUnavailable = errors.New("invitation email directory is unavailable")
 	ErrInvitationInvariant                 = errors.New("invitation projection violates persisted invariants")
 )
 
-// MemberInvitation never contains the bearer token or its digest. The raw
-// token exists only in InvitationIssueResult immediately after a successful
-// insertion and cannot be recovered by subsequent reads.
+// MemberInvitation exposes only delivery metadata. The token, digest,
+// recipient and sealed envelope are excluded from invitation history.
 type MemberInvitation struct {
 	ID              uuid.UUID
 	Source          InvitationRecordSource
 	Status          InvitationStatus
 	EmailBound      bool
+	ResendReady     bool
+	ResendAfter     *time.Time
 	InviteeUsername *string
 	CreatedAt       time.Time
 	ExpiresAt       time.Time
@@ -190,8 +196,21 @@ type IssueInvitationCommand struct {
 	UserID           uuid.UUID
 	TokenSHA256      []byte
 	EmailBindingHMAC []byte
+	Delivery         []byte `json:"-"`
 	OccurredAt       time.Time
 	Authorization    authz.Decision
+}
+
+// ResendInvitationCommand carries proof of the original token and email
+// only when sealing a historical invitation for its first resend.
+type ResendInvitationCommand struct {
+	InvitationID     uuid.UUID
+	UserID           uuid.UUID
+	OccurredAt       time.Time
+	Authorization    authz.Decision
+	Delivery         []byte `json:"-"`
+	TokenSHA256      []byte `json:"-"`
+	EmailBindingHMAC []byte `json:"-"`
 }
 
 type RevokeInvitationCommand struct {

@@ -417,6 +417,8 @@ INSERT INTO identity.registration_invitations (
     issuer_user_id,
     source_kind,
     email_binding_hmac,
+    invitation_delivery,
+    last_email_attempt_at,
     issued_authorization_decision_id,
     created_at
 ) VALUES (
@@ -427,6 +429,9 @@ INSERT INTO identity.registration_invitations (
     sqlc.arg(user_id),
     'member',
     sqlc.arg(email_binding_hmac),
+    sqlc.narg(invitation_delivery)::bytea,
+    CASE WHEN sqlc.narg(invitation_delivery)::bytea IS NOT NULL
+         THEN sqlc.arg(created_at)::timestamptz END,
     sqlc.arg(authorization_decision_id),
     sqlc.arg(created_at)
 )
@@ -437,6 +442,7 @@ UPDATE identity.registration_invitations
 SET
     revoked_at = sqlc.arg(revoked_at),
     revoked_by = sqlc.arg(user_id),
+    invitation_delivery = NULL,
     revoked_authorization_decision_id = sqlc.arg(authorization_decision_id)
 WHERE id = sqlc.arg(id)
   AND issuer_user_id = sqlc.arg(user_id)
@@ -712,6 +718,19 @@ WITH deleted AS (
     WHERE invitation.id = deleted.invitation_id
       AND invitation.claimed_by = deleted.id
     RETURNING invitation.id
+), expired_deliveries AS (
+    UPDATE identity.registration_invitations
+    SET invitation_delivery = NULL
+    WHERE id IN (
+        SELECT pending.id
+        FROM identity.registration_invitations AS pending
+        WHERE pending.invitation_delivery IS NOT NULL
+          AND pending.claimed_by IS NULL
+          AND pending.expires_at <= transaction_timestamp()
+        ORDER BY pending.expires_at, pending.id
+        LIMIT sqlc.arg(result_limit)::integer
+        FOR UPDATE SKIP LOCKED
+    )
 )
 SELECT count(*)::bigint FROM deleted;
 
@@ -810,7 +829,8 @@ RETURNING
 
 -- name: ConsumeRegistrationInvitation :execrows
 UPDATE identity.registration_invitations
-SET consumed_at = COALESCE(consumed_at, sqlc.arg(consumed_at)::timestamptz)
+SET consumed_at = COALESCE(consumed_at, sqlc.arg(consumed_at)::timestamptz),
+    invitation_delivery = NULL
 WHERE id = sqlc.arg(invitation_id)
   AND claimed_by = sqlc.arg(registration_id)
   AND consumed_at IS NULL;

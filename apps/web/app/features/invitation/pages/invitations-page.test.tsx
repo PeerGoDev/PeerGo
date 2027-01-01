@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -8,6 +8,7 @@ import { sessionKeys } from "~/features/auth/api/session.mutations"
 import { capabilityKeys } from "~/features/authz/api/capabilities.queries"
 import {
   type InvitationOverview,
+  type MemberInvitation,
   invitationKeys,
 } from "~/features/invitation/api/invitations.queries"
 import { InvitationsPage } from "~/features/invitation/pages/invitations-page"
@@ -100,7 +101,7 @@ describe("InvitationsPage", () => {
       ).toHaveLength(1)
       expect(
         screen.getByText(
-          "明文只显示这一次。关闭窗口后只能撤销并重新生成，不能找回。"
+          "邀请链接和凭证只显示这一次。关闭后可在邀请记录中重新发送邮件。"
         )
       ).toBeVisible()
       const request = fetchMock.mock.calls[0]?.[0] as Request
@@ -113,6 +114,250 @@ describe("InvitationsPage", () => {
       expect(screen.getByText("friend@example.com")).toBeVisible()
     }
   )
+
+  it.each([true, false])(
+    "resends one email without another slot or a new token (email_sent=%s)",
+    async (sent) => {
+      const user = userEvent.setup()
+      const queryClient = invitationQueryClient(resendOverview, true)
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        jsonResponse({
+          invitation: {
+            ...readyInvitation,
+            resend_after: new Date(Date.now() + 120_000).toISOString(),
+          },
+          email_sent: sent,
+        })
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      renderPage(queryClient)
+
+      expect(
+        screen.getByRole("button", { name: "发送邀请邮件" })
+      ).toBeDisabled()
+      await user.dblClick(screen.getByRole("button", { name: "重新发送邮件" }))
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(
+        await screen.findByText(sent ? /请提醒对方查收/ : /原链接仍有效/)
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: /秒后可重发/ })).toBeDisabled()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      const request = fetchMock.mock.calls[0][0] as Request
+      expect(request.method).toBe("POST")
+      expect(request.url).toContain(
+        `/api/v1/me/invitations/${invitationId}/resend`
+      )
+      expect(request.headers.get("X-CSRF-Token")).toBe("c".repeat(43))
+      await expect(request.clone().json()).resolves.toEqual({})
+    }
+  )
+
+  const originalToken = "aB_0-".repeat(8) + "xyZ"
+  const historicalOverview: InvitationOverview = {
+    ...resendOverview,
+    items: [{ ...readyInvitation, resend_ready: false }],
+  }
+
+  it.each([
+    originalToken,
+    `${window.location.origin}/register#invite=${originalToken}`,
+    `${window.location.origin}/register?invite=${originalToken}`,
+    `/register#invite=${originalToken}`,
+    `/register?invite=${originalToken}`,
+  ])(
+    "verifies a historical invitation with the original email and %s",
+    async (original) => {
+      const user = userEvent.setup()
+      const queryClient = invitationQueryClient(historicalOverview)
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse({ invitation: readyInvitation, email_sent: true })
+        )
+      vi.stubGlobal("fetch", fetchMock)
+      renderPage(queryClient)
+      await user.click(screen.getByRole("button", { name: "重新发送邮件" }))
+      const dialog = within(await screen.findByRole("dialog"))
+      expect(dialog.getByText(/原链接继续有效.*不另扣名额/)).toBeVisible()
+      const confirm = dialog.getByRole("button", { name: "核验并重发" })
+      const email = dialog.getByLabelText("原被邀请人邮箱")
+      const token = dialog.getByLabelText("原邀请码或注册链接")
+      expect(email).toHaveAttribute("autocomplete", "off")
+      expect(token).toHaveAttribute("autocomplete", "off")
+      expect(confirm).toBeDisabled()
+      await user.click(token)
+      await user.paste(original)
+      expect(confirm).toBeDisabled()
+      await user.type(email, "Friend@Example.com")
+      expect(fetchMock).not.toHaveBeenCalled()
+      await user.click(confirm)
+      expect(await screen.findByText(/请提醒对方查收/)).toBeVisible()
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(screen.queryByDisplayValue(originalToken)).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const request = fetchMock.mock.calls[0][0] as Request
+      expect(request.url).toContain(
+        `/api/v1/me/invitations/${invitationId}/resend`
+      )
+      await expect(request.clone().json()).resolves.toEqual({
+        email: "friend@example.com",
+        token: originalToken,
+      })
+      const cache = queryClient.getQueryData(invitationKeys.page(userId, 20, 0))
+      expect(JSON.stringify(cache)).not.toContain(originalToken)
+      expect(JSON.stringify(cache)).not.toContain("friend@example.com")
+    }
+  )
+
+  it("rejects foreign, ambiguous and malformed links without fetching or navigating", async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+    const originalLocation = window.location.href
+    renderPage(invitationQueryClient(historicalOverview))
+    await user.click(screen.getByRole("button", { name: "重新发送邮件" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    const confirm = dialog.getByRole("button", { name: "核验并重发" })
+    await user.type(
+      dialog.getByLabelText("原被邀请人邮箱"),
+      "friend@example.com"
+    )
+    expect(confirm).toBeDisabled()
+    const input = dialog.getByLabelText("原邀请码或注册链接")
+    for (const invalid of [
+      originalToken.slice(1),
+      "a".repeat(64),
+      `https://other.example/register#invite=${originalToken}`,
+      `//other.example/register?invite=${originalToken}`,
+      `/login#invite=${originalToken}`,
+      `/register?invite=${originalToken}#invite=${originalToken}`,
+      `/register#invite=${originalToken}&invite=${originalToken}`,
+    ]) {
+      await user.clear(input)
+      await user.click(input)
+      await user.paste(invalid)
+      expect(confirm).toBeDisabled()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      await user.keyboard("{Enter}")
+    }
+    expect(window.location.href).toBe(originalLocation)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("blocks mismatched verification without revealing which input failed", async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(
+        {
+          status: 409,
+          code: "invitation_resend_mismatch",
+          title: "验证未通过",
+          detail: "邮箱不匹配",
+        },
+        409
+      )
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    renderPage(invitationQueryClient(historicalOverview))
+    await user.click(screen.getByRole("button", { name: "重新发送邮件" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    const confirm = dialog.getByRole("button", { name: "核验并重发" })
+    await user.type(
+      dialog.getByLabelText("原被邀请人邮箱"),
+      "friend@example.com"
+    )
+    await user.click(dialog.getByLabelText("原邀请码或注册链接"))
+    await user.paste(originalToken)
+    await user.click(confirm)
+    expect(await dialog.findByText(/核验失败，邮件未发送/)).toBeVisible()
+    expect(dialog.queryByText(/邮箱不匹配/)).toBeNull()
+    expect(confirm).toBeDisabled()
+    await user.keyboard("{Enter}")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await user.click(dialog.getByRole("button", { name: "取消" }))
+    expect(screen.queryByDisplayValue(originalToken)).toBeNull()
+  })
+
+  it("keeps revocation available for legacy and unbound invitations without allowing resend", () => {
+    const queryClient = invitationQueryClient(
+      {
+        ...resendOverview,
+        items: [
+          { ...readyInvitation, source: "legacy_import" },
+          { ...readyInvitation, id: "unbound", email_bound: false },
+          { ...readyInvitation, id: "used", status: "used" },
+          { ...readyInvitation, id: "claimed", status: "claimed" },
+          { ...readyInvitation, id: "revoked", status: "revoked" },
+          { ...readyInvitation, id: "expired", status: "expired" },
+        ],
+      },
+      true
+    )
+    renderPage(queryClient)
+    expect(screen.queryByRole("button", { name: "重新发送邮件" })).toBeNull()
+    expect(
+      screen.getAllByRole("button", { name: "撤销并返还名额" })
+    ).toHaveLength(2)
+  })
+
+  it("enables resend automatically when the server cooldown ends", () => {
+    vi.useFakeTimers()
+    try {
+      const queryClient = invitationQueryClient({
+        ...resendOverview,
+        items: [
+          {
+            ...readyInvitation,
+            resend_after: new Date(Date.now() + 120_000).toISOString(),
+          },
+        ],
+      })
+      renderPage(queryClient)
+      expect(
+        screen.getByRole("button", { name: /120 秒后可重发/ })
+      ).toBeDisabled()
+      act(() => {
+        vi.advanceTimersByTime(120_000)
+      })
+      expect(screen.getByRole("button", { name: "重新发送邮件" })).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("refreshes stale invitation state on a resend conflict without retrying", async () => {
+    const user = userEvent.setup()
+    const queryClient = invitationQueryClient(resendOverview)
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            status: 409,
+            code: "invitation_resend_changed",
+            title: "邀请已经失效",
+          },
+          409
+        )
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...resendOverview,
+          items: [{ ...readyInvitation, status: "used" }],
+        })
+      )
+    vi.stubGlobal("fetch", fetchMock)
+    renderPage(queryClient)
+    await user.click(screen.getByRole("button", { name: "重新发送邮件" }))
+    expect(await screen.findByText("邀请已经失效")).toBeVisible()
+    expect(await screen.findByText("已使用")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "重新发送邮件" })).toBeNull()
+    expect(fetchMock.mock.calls.map(([request]) => request.method)).toEqual([
+      "POST",
+      "GET",
+    ])
+  })
 
   it("shows migrated invitation relationships without crediting legacy rewards again", async () => {
     const user = userEvent.setup()
@@ -347,6 +592,28 @@ const eligibleOverview: InvitationOverview = {
     eligible: true,
     blocker: "none",
   },
+}
+
+const readyInvitation: MemberInvitation = {
+  id: invitationId,
+  source: "member",
+  status: "available",
+  email_bound: true,
+  resend_ready: true,
+  created_at: "2027-01-01T12:00:00Z",
+  expires_at: "2027-01-08T12:00:00Z",
+}
+
+const resendOverview: InvitationOverview = {
+  ...eligibleOverview,
+  eligibility: {
+    ...eligibleOverview.eligibility,
+    eligible: false,
+    remaining_invites: 0,
+    blocker: "quota_exhausted",
+  },
+  items: [readyInvitation],
+  total: 1,
 }
 
 function jsonResponse(body: unknown, status = 200) {

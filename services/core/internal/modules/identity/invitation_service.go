@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -21,6 +20,7 @@ const invitationEmailBindingDomain = "peergo:registration-invitation-email:v1\x0
 type InvitationRepository interface {
 	Overview(context.Context, uuid.UUID, time.Time, int, int) (invitationIssuerSnapshot, []MemberInvitation, int, InvitationNetwork, error)
 	Issue(context.Context, IssueInvitationCommand) (MemberInvitation, error)
+	Resend(context.Context, ResendInvitationCommand) (MemberInvitation, []byte, error)
 	Revoke(context.Context, RevokeInvitationCommand) (MemberInvitation, error)
 }
 
@@ -29,11 +29,12 @@ type InvitationSessionAuthenticator interface {
 	AuthenticateWrite(context.Context, string, string) (WebSession, error)
 }
 
-// InvitationEmailVault checks one target and delivers a committed invitation.
-// Neither operation returns or persists a copy of the recipient in Core.
+// Only Vault can open a delivery envelope. Resends never read back a
+// recipient or bearer credential from storage.
 type InvitationEmailVault interface {
 	EmailRegistered(context.Context, string) (bool, error)
-	SendInvitationEmail(context.Context, string, string, time.Time) error
+	SealInvitationEmail(context.Context, uuid.UUID, uuid.UUID, string, string) ([]byte, error)
+	SendSealedInvitationEmail(context.Context, uuid.UUID, uuid.UUID, []byte, time.Time) error
 }
 
 // InvitationService keeps bearer-token generation above persistence and below
@@ -126,40 +127,109 @@ func (service *InvitationService) Issue(ctx context.Context, cookieToken, csrfTo
 	if err != nil {
 		return InvitationIssueResult{}, err
 	}
-	inviteeEmail = strings.ToLower(strings.TrimSpace(inviteeEmail))
-	normalizedEmail, err := normalizeEmailAddress(inviteeEmail)
-	if err != nil || normalizedEmail != inviteeEmail {
+	now := service.now().UTC()
+	decision, err := authz.AuthorizeWebSelfAction(ctx, service.authorizer, session.User.ID, authz.ActionInvitationIssueSelf, now)
+	if err != nil {
+		return InvitationIssueResult{}, err
+	}
+	command, token, err := service.prepareInvitation(ctx, session.User.ID, uuid.New(), inviteeEmail)
+	if err != nil {
+		return InvitationIssueResult{}, err
+	}
+	command.OccurredAt, command.Authorization = now, decision
+	invitation, err := service.repository.Issue(ctx, command)
+	if err != nil {
+		return InvitationIssueResult{}, err
+	}
+	return service.deliverInvitation(ctx, session.User.ID, invitation, command.Delivery, token)
+}
+
+// Preparation does not send mail or change the balance.
+func (service *InvitationService) prepareInvitation(ctx context.Context, userID, invitationID uuid.UUID, email string) (IssueInvitationCommand, string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	normalizedEmail, err := normalizeEmailAddress(email)
+	if err != nil || normalizedEmail != email {
+		return IssueInvitationCommand{}, "", ErrInvitationInput
+	}
+	registered, err := service.emailVault.EmailRegistered(ctx, normalizedEmail)
+	if err != nil {
+		return IssueInvitationCommand{}, "", ErrInvitationEmailDirectoryUnavailable
+	}
+	if registered {
+		return IssueInvitationCommand{}, "", ErrInvitationEmailRegistered
+	}
+	raw := make([]byte, 32)
+	if n, err := service.random(raw); err != nil || n != len(raw) {
+		return IssueInvitationCommand{}, "", errors.New("generate invitation token")
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	delivery, err := service.sealDelivery(ctx, userID, invitationID, normalizedEmail, token)
+	if err != nil {
+		return IssueInvitationCommand{}, "", err
+	}
+	digest := sha256.Sum256([]byte(token))
+	return IssueInvitationCommand{
+		ID: invitationID, UserID: userID, TokenSHA256: digest[:],
+		EmailBindingHMAC: invitationEmailBindingHMAC(token, normalizedEmail), Delivery: delivery,
+	}, token, nil
+}
+
+func (service *InvitationService) sealDelivery(ctx context.Context, userID, invitationID uuid.UUID, email, token string) ([]byte, error) {
+	delivery, err := service.emailVault.SealInvitationEmail(ctx, userID, invitationID, email, token)
+	if err != nil || len(delivery) == 0 || len(delivery) > maxInvitationDeliveryBytes {
+		return nil, ErrInvitationEmailDirectoryUnavailable
+	}
+	return delivery, nil
+}
+
+func (service *InvitationService) Resend(ctx context.Context, cookieToken, csrfToken string, invitationID uuid.UUID, email, originalToken string) (InvitationIssueResult, error) {
+	if invitationID == uuid.Nil || (email != "") != (originalToken != "") {
 		return InvitationIssueResult{}, ErrInvitationInput
+	}
+	session, err := service.authenticator.AuthenticateWrite(ctx, cookieToken, csrfToken)
+	if err != nil {
+		return InvitationIssueResult{}, err
 	}
 	now := service.now().UTC()
 	decision, err := authz.AuthorizeWebSelfAction(ctx, service.authorizer, session.User.ID, authz.ActionInvitationIssueSelf, now)
 	if err != nil {
 		return InvitationIssueResult{}, err
 	}
-	registered, err := service.emailVault.EmailRegistered(ctx, normalizedEmail)
-	if err != nil {
-		return InvitationIssueResult{}, fmt.Errorf("%w: %v", ErrInvitationEmailDirectoryUnavailable, err)
+	command := ResendInvitationCommand{InvitationID: invitationID, UserID: session.User.ID, OccurredAt: now, Authorization: decision}
+	if originalToken != "" {
+		// An old invitation has no recoverable delivery address. Never issue a
+		// replacement. The repository verifies both original values while holding
+		// the row lock before storing the envelope or reserving the attempt.
+		email = strings.ToLower(strings.TrimSpace(email))
+		normalized, err := normalizeEmailAddress(email)
+		if err != nil || email != normalized || len(originalToken) != base64.RawURLEncoding.EncodedLen(32) {
+			return InvitationIssueResult{}, ErrInvitationInput
+		}
+		if raw, err := base64.RawURLEncoding.Strict().DecodeString(originalToken); err != nil || len(raw) != 32 {
+			return InvitationIssueResult{}, ErrInvitationInput
+		}
+		digest := sha256.Sum256([]byte(originalToken))
+		command.TokenSHA256 = digest[:]
+		command.EmailBindingHMAC = invitationEmailBindingHMAC(originalToken, normalized)
+		command.Delivery, err = service.sealDelivery(ctx, session.User.ID, invitationID, normalized, originalToken)
+		if err != nil {
+			return InvitationIssueResult{}, err
+		}
 	}
-	if registered {
-		return InvitationIssueResult{}, ErrInvitationEmailRegistered
-	}
-	raw := make([]byte, 32)
-	if n, err := service.random(raw); err != nil || n != len(raw) {
-		return InvitationIssueResult{}, errors.New("generate invitation token")
-	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
-	digest := sha256.Sum256([]byte(token))
-	emailBinding := invitationEmailBindingHMAC(token, normalizedEmail)
-	invitation, err := service.repository.Issue(ctx, IssueInvitationCommand{
-		ID: uuid.New(), UserID: session.User.ID, TokenSHA256: digest[:],
-		EmailBindingHMAC: emailBinding, OccurredAt: now, Authorization: decision,
-	})
+	invitation, delivery, err := service.repository.Resend(ctx, command)
 	if err != nil {
 		return InvitationIssueResult{}, err
 	}
-	// The quota debit has committed and the token cannot be recovered. Even if
-	// delivery fails, return the original link for the issuer to share manually.
-	err = service.emailVault.SendInvitationEmail(ctx, normalizedEmail, token, invitation.ExpiresAt)
+	return service.deliverInvitation(ctx, session.User.ID, invitation, delivery, "")
+}
+
+func (service *InvitationService) deliverInvitation(ctx context.Context, userID uuid.UUID, invitation MemberInvitation, delivery []byte, token string) (InvitationIssueResult, error) {
+	// Only deliver after commit. If the relay fails we must still return any
+	// newly created link once, even when the recipient is on cooldown.
+	err := service.emailVault.SendSealedInvitationEmail(ctx, userID, invitation.ID, delivery, invitation.ExpiresAt)
+	if token == "" && errors.Is(err, ErrInvitationResendCooldown) {
+		return InvitationIssueResult{}, ErrInvitationResendCooldown
+	}
 	return InvitationIssueResult{Invitation: invitation, Token: token, EmailSent: err == nil}, nil
 }
 

@@ -24,6 +24,8 @@ paths:
     $ref: "./domains/identity.yaml#/AccountProfilePath"
   /api/v1/me/invitations:
     $ref: "./domains/identity.yaml#/MyInvitationsPath"
+  /api/v1/me/invitations/{invitation_id}/resend:
+    $ref: "./domains/identity.yaml#/MyInvitationResendPath"
   /api/v1/me/invitations/{invitation_id}/revocation:
     $ref: "./domains/identity.yaml#/MyInvitationRevocationPath"
   /api/v1/me/avatar:

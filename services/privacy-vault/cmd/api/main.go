@@ -50,7 +50,7 @@ func main() {
 		nil,
 	)
 	if err != nil {
-		logger.Error("compose TOTP secret protector", "error", err)
+		logger.Error("compose Vault secret protector", "error", err)
 		os.Exit(1)
 	}
 	twoFactorService, err := credentials.NewTwoFactorService(
@@ -126,7 +126,7 @@ func main() {
 	if settings.Environment == "development" {
 		deliveryMode = "development_outbox"
 	}
-	emailOperationsService, err := credentials.NewEmailOperationsService(repository, emailSender, credentials.EmailOperationsRuntime{
+	emailOperationsService, err := credentials.NewEmailOperationsService(repository, emailSender, secretProtector, credentials.EmailOperationsRuntime{
 		DeliveryMode:               deliveryMode,
 		EmailVerificationPublicURL: settings.EmailVerificationPublicURL,
 		PasswordRecoveryPublicURL:  settings.PasswordRecoveryPublicURL,

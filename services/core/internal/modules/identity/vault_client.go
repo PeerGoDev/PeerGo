@@ -21,6 +21,7 @@ import (
 
 const vaultResponseLimit = 4 << 10
 const vaultDirectoryResponseLimit = 32 << 10
+const vaultInvitationDeliveryLimit = 4 << 10
 
 // VaultClient is the narrow outbound adapter used for credential decisions.
 // It intentionally has no endpoint for reading password hashes or identifiers.
@@ -178,21 +179,83 @@ func (c *VaultClient) EmailRegistered(ctx context.Context, email string) (bool, 
 	return result.Registered, nil
 }
 
-func (c *VaultClient) SendInvitationEmail(ctx context.Context, recipient, token string, expiresAt time.Time) error {
+// SealInvitationEmail returns only the opaque envelope to persist. Core has
+// no interface to read the recipient or token back from it.
+func (c *VaultClient) SealInvitationEmail(ctx context.Context, issuerID, invitationID uuid.UUID, recipient, token string) ([]byte, error) {
+	if issuerID == uuid.Nil || invitationID == uuid.Nil || recipient == "" || token == "" {
+		return nil, ErrInvitationInput
+	}
 	payload, err := json.Marshal(struct {
+		IssuerID     uuid.UUID `json:"issuer_id"`
+		InvitationID uuid.UUID `json:"invitation_id"`
+		Recipient    string    `json:"recipient"`
+		Token        string    `json:"token"`
+	}{issuerID, invitationID, recipient, token})
+	if err != nil {
+		return nil, errors.New("encode Vault invitation sealing request")
+	}
+	response, err := c.postJSON(ctx, c.invitationEmailURL+"/seal", payload)
+	if err != nil {
+		return nil, errors.New("Vault invitation sealing request failed")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, vaultResponseLimit))
+		if response.StatusCode == http.StatusTooManyRequests {
+			return nil, ErrInvitationResendCooldown
+		}
+		return nil, fmt.Errorf("Vault invitation sealing returned status %d", response.StatusCode)
+	}
+	var result struct {
+		Delivery []byte `json:"delivery"`
+	}
+	// The JSON response contains a base64-encoded envelope.
+	reader := &io.LimitedReader{R: response.Body, N: 2 * vaultInvitationDeliveryLimit}
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&result); err != nil || len(result.Delivery) == 0 || len(result.Delivery) > vaultInvitationDeliveryLimit {
+		return nil, errors.New("invalid Vault invitation delivery envelope")
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) || reader.N == 0 {
+		return nil, errors.New("invalid Vault invitation sealing response")
+	}
+	return result.Delivery, nil
+}
+
+func (c *VaultClient) SendSealedInvitationEmail(ctx context.Context, issuerID, invitationID uuid.UUID, delivery []byte, expiresAt time.Time) error {
+	if issuerID == uuid.Nil || invitationID == uuid.Nil || len(delivery) == 0 || len(delivery) > vaultInvitationDeliveryLimit || expiresAt.IsZero() {
+		return ErrInvitationInput
+	}
+	return c.sendInvitationEmail(ctx, c.invitationEmailURL+"/send-sealed", struct {
+		IssuerID     uuid.UUID `json:"issuer_id"`
+		InvitationID uuid.UUID `json:"invitation_id"`
+		Delivery     []byte    `json:"delivery"`
+		ExpiresAt    time.Time `json:"expires_at"`
+	}{issuerID, invitationID, delivery, expiresAt.UTC()})
+}
+
+func (c *VaultClient) SendInvitationEmail(ctx context.Context, recipient, token string, expiresAt time.Time) error {
+	return c.sendInvitationEmail(ctx, c.invitationEmailURL, struct {
 		Recipient string    `json:"recipient"`
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}{recipient, token, expiresAt.UTC()})
+}
+
+func (c *VaultClient) sendInvitationEmail(ctx context.Context, endpoint string, input any) error {
+	payload, err := json.Marshal(input)
 	if err != nil {
 		return errors.New("encode Vault invitation email request")
 	}
-	response, err := c.postJSON(ctx, c.invitationEmailURL, payload)
+	response, err := c.postJSON(ctx, endpoint, payload)
 	if err != nil {
 		return errors.New("Vault invitation email request failed")
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, vaultResponseLimit))
+	if response.StatusCode == http.StatusTooManyRequests {
+		return ErrInvitationResendCooldown
+	}
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("Vault invitation email returned status %d", response.StatusCode)
 	}

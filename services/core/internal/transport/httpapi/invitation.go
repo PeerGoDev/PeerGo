@@ -85,6 +85,52 @@ func (h *Handler) IssueMyInvitation(ctx context.Context, request generated.Issue
 	}, nil
 }
 
+func (h *Handler) ResendMyInvitation(ctx context.Context, request generated.ResendMyInvitationRequestObject) (generated.ResendMyInvitationResponseObject, error) {
+	problem := func(status int, code, title, detail string) (generated.ResendMyInvitationResponseObject, error) {
+		return generated.ResendMyInvitationdefaultApplicationProblemPlusJSONResponse{
+			Body: newProblemFromContext(ctx, status, code, title, detail), StatusCode: status,
+		}, nil
+	}
+	if request.Body == nil {
+		return problem(http.StatusBadRequest, "invalid_invitation_resend", "无法重新发送", "请刷新邀请记录后重试。")
+	}
+	var email string
+	if request.Body.Email != nil {
+		email = string(*request.Body.Email)
+	}
+	var token string
+	if request.Body.Token != nil {
+		token = *request.Body.Token
+	}
+	result, err := h.invitations.Resend(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken), request.InvitationId, email, token)
+	switch {
+	case errors.Is(err, identity.ErrInvitationInput):
+		return problem(http.StatusBadRequest, "invalid_invitation_resend", "重发信息不完整", "请提供原邀请码或原注册链接，并填写原邮箱。")
+	case errors.Is(err, identity.ErrSessionNotFound):
+		return problem(http.StatusUnauthorized, "session_required", "需要登录", "请重新登录后重发邀请。")
+	case errors.Is(err, identity.ErrInvalidCSRF):
+		return problem(http.StatusForbidden, "csrf_invalid", "请求验证失败", "请刷新页面后重试。")
+	case errors.Is(err, authz.ErrForbidden), errors.Is(err, identity.ErrInvitationIneligible), errors.Is(err, identity.ErrInvitationDisabled):
+		return problem(http.StatusForbidden, "invitation_resend_denied", "无法重新发送", "当前账户暂时不能发送邀请邮件。")
+	case errors.Is(err, identity.ErrInvitationUnavailable), errors.Is(err, identity.ErrInvitationNotFound):
+		return problem(http.StatusConflict, "invitation_unavailable", "邀请已不可用", "只能重发本人签发且尚未领取、未撤销、未到期的有效邀请。")
+	case errors.Is(err, identity.ErrInvitationResendChanged):
+		return problem(http.StatusConflict, "invitation_resend_changed", "邀请状态已更新", "请刷新邀请记录后重试。已有投递信息的邀请只能发送至原邮箱。")
+	case errors.Is(err, identity.ErrInvitationResendMismatch):
+		return problem(http.StatusConflict, "invitation_resend_mismatch", "邀请信息核验失败", "请核对原邀请码或原注册链接及原邮箱。未发送邮件，也未扣除名额。")
+	case errors.Is(err, identity.ErrInvitationResendCooldown):
+		return problem(http.StatusTooManyRequests, "invitation_resend_cooldown", "邮件发送过于频繁", "请在上次发送两分钟后重试。本次不会扣除邀请名额。")
+	case errors.Is(err, identity.ErrInvitationEmailDirectoryUnavailable):
+		return problem(http.StatusServiceUnavailable, "invitation_email_check_unavailable", "邀请邮件服务暂不可用", "请稍后重试，原链接和邀请名额未变。")
+	case err != nil:
+		return nil, err
+	}
+	response := generated.ResendMyInvitation200JSONResponse{
+		Invitation: memberInvitationDTO(result.Invitation), EmailSent: result.EmailSent,
+	}
+	return response, nil
+}
+
 func (h *Handler) RevokeMyInvitation(ctx context.Context, request generated.RevokeMyInvitationRequestObject) (generated.RevokeMyInvitationResponseObject, error) {
 	result, err := h.invitations.Revoke(ctx, sessionTokenFromContext(ctx), string(request.Params.XCSRFToken), request.InvitationId)
 	switch {
@@ -202,6 +248,7 @@ func memberInvitationDTO(item identity.MemberInvitation) generated.MemberInvitat
 	return generated.MemberInvitation{
 		Id: item.ID, Source: generated.MemberInvitationSource(item.Source),
 		Status: generated.InvitationStatus(item.Status), EmailBound: item.EmailBound,
+		ResendReady: &item.ResendReady, ResendAfter: item.ResendAfter,
 		InviteeUsername: item.InviteeUsername, CreatedAt: item.CreatedAt,
 		ExpiresAt: item.ExpiresAt, ClaimedAt: item.ClaimedAt,
 		ConsumedAt: item.ConsumedAt, RevokedAt: item.RevokedAt,

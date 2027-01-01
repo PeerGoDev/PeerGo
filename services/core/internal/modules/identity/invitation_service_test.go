@@ -39,29 +39,42 @@ func (stub *invitationAuthorizerStub) Authorize(_ context.Context, request authz
 }
 
 type invitationRepositoryStub struct {
-	snapshot invitationIssuerSnapshot
-	items    []MemberInvitation
-	total    int
-	command  IssueInvitationCommand
-	issueErr error
+	snapshot      invitationIssuerSnapshot
+	items         []MemberInvitation
+	total         int
+	command       IssueInvitationCommand
+	issueErr      error
+	resendCommand ResendInvitationCommand
+	resendErr     error
+	resendCount   int
 }
 
 type invitationEmailVaultStub struct {
-	registered bool
-	recipient  string
-	token      string
-	expiresAt  time.Time
-	sends      int
-	sendErr    error
+	registered   bool
+	recipient    string
+	token        string
+	expiresAt    time.Time
+	sends        int
+	sendErr      error
+	sealErr      error
+	sealedFor    [2]uuid.UUID
+	deliveredFor [2]uuid.UUID
+	delivery     []byte
 }
 
 func (stub *invitationEmailVaultStub) EmailRegistered(context.Context, string) (bool, error) {
 	return stub.registered, nil
 }
 
-func (stub *invitationEmailVaultStub) SendInvitationEmail(_ context.Context, recipient, token string, expiresAt time.Time) error {
+func (stub *invitationEmailVaultStub) SealInvitationEmail(_ context.Context, issuerID, id uuid.UUID, recipient, token string) ([]byte, error) {
+	stub.sealedFor = [2]uuid.UUID{issuerID, id}
+	stub.recipient, stub.token = recipient, token
+	return []byte("sealed"), stub.sealErr
+}
+
+func (stub *invitationEmailVaultStub) SendSealedInvitationEmail(_ context.Context, issuerID, id uuid.UUID, delivery []byte, expiresAt time.Time) error {
 	stub.sends++
-	stub.recipient, stub.token, stub.expiresAt = recipient, token, expiresAt
+	stub.deliveredFor, stub.delivery, stub.expiresAt = [2]uuid.UUID{issuerID, id}, delivery, expiresAt
 	return stub.sendErr
 }
 
@@ -75,6 +88,19 @@ func (stub *invitationRepositoryStub) Issue(_ context.Context, command IssueInvi
 		return MemberInvitation{}, stub.issueErr
 	}
 	return MemberInvitation{ID: command.ID, Source: InvitationRecordMember, Status: InvitationStatusAvailable, EmailBound: true, CreatedAt: command.OccurredAt, ExpiresAt: command.OccurredAt.Add(7 * 24 * time.Hour)}, nil
+}
+
+func (stub *invitationRepositoryStub) Resend(_ context.Context, command ResendInvitationCommand) (MemberInvitation, []byte, error) {
+	stub.resendCount++
+	stub.resendCommand = command
+	if stub.resendErr != nil {
+		return MemberInvitation{}, nil, stub.resendErr
+	}
+	delivery := command.Delivery
+	if len(delivery) == 0 {
+		delivery = []byte("previous")
+	}
+	return MemberInvitation{ID: command.InvitationID, Source: InvitationRecordMember, Status: InvitationStatusAvailable, EmailBound: true, ResendReady: true, ExpiresAt: command.OccurredAt.Add(time.Hour)}, delivery, nil
 }
 
 func (stub *invitationRepositoryStub) Revoke(context.Context, RevokeInvitationCommand) (MemberInvitation, error) {
@@ -112,7 +138,7 @@ func TestInvitationOverviewExplainsAccountAgeBlocker(t *testing.T) {
 	}
 }
 
-func TestInvitationIssueReturnsOneTimeTokenAndPersistsOnlyDigest(t *testing.T) {
+func TestInvitationIssueReturnsOneTimeTokenAndPersistsSealedDelivery(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC)
 	userID := uuid.New()
@@ -140,6 +166,8 @@ func TestInvitationIssueReturnsOneTimeTokenAndPersistsOnlyDigest(t *testing.T) {
 		t.Fatalf("result=%+v command=%+v", result, repository.command)
 	}
 	if !result.EmailSent || vault.sends != 1 || vault.recipient != "member@example.com" ||
+		string(repository.command.Delivery) != "sealed" || vault.sealedFor != [2]uuid.UUID{userID, result.Invitation.ID} ||
+		vault.sealedFor != vault.deliveredFor || string(vault.delivery) != "sealed" ||
 		vault.token != result.Token || !vault.expiresAt.Equal(result.Invitation.ExpiresAt) {
 		t.Fatal("invitation was not sent exactly once with the bound recipient, issued token and actual expiry")
 	}
@@ -154,6 +182,92 @@ func TestInvitationIssueReturnsOneTimeTokenAndPersistsOnlyDigest(t *testing.T) {
 	}
 	if len(authorizer.requests) != 1 || authorizer.requests[0].Action != authz.ActionInvitationIssueSelf {
 		t.Fatalf("authorization requests = %+v", authorizer.requests)
+	}
+}
+
+func TestResendUsesSavedDeliveryWithoutNewTokenOrIssue(t *testing.T) {
+	t.Parallel()
+	issuer, id := uuid.New(), uuid.New()
+	repo, vault, auth := &invitationRepositoryStub{}, &invitationEmailVaultStub{}, &invitationAuthorizerStub{}
+	service, err := NewInvitationService(invitationAuthenticatorStub{session: WebSession{User: User{ID: issuer}}}, auth, repo, vault, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.random = func([]byte) (int, error) { t.Fatal("ordinary resend created a token"); return 0, nil }
+	resend := func() (InvitationIssueResult, error) {
+		return service.Resend(t.Context(), "cookie", "csrf", id, "", "")
+	}
+	result, err := resend()
+	if err != nil || result.Token != "" || !result.EmailSent || result.Invitation.ID != id || repo.command.ID != uuid.Nil ||
+		len(repo.resendCommand.Delivery) != 0 || vault.sends != 1 || vault.deliveredFor != [2]uuid.UUID{issuer, id} ||
+		string(vault.delivery) != "previous" || vault.sealedFor != [2]uuid.UUID{} || !vault.expiresAt.Equal(result.Invitation.ExpiresAt) {
+		t.Fatalf("unexpected resend result, err=%v", err)
+	}
+	if len(auth.requests) != 1 || auth.requests[0].Action != authz.ActionInvitationIssueSelf || repo.resendCommand.UserID != issuer {
+		t.Fatal("resend lacks issuer authorization")
+	}
+	for _, fail := range []error{ErrInvitationResendCooldown, ErrInvitationUnavailable, ErrInvitationResendChanged, ErrInvitationIneligible} {
+		repo.resendErr = fail
+		if _, err := resend(); !errors.Is(err, fail) || vault.sends != 1 {
+			t.Fatalf("unexpected delivery on reservation failure: %v", err)
+		}
+	}
+	repo.resendErr = nil
+	vault.sendErr = ErrInvitationResendCooldown
+	if _, err := resend(); !errors.Is(err, ErrInvitationResendCooldown) {
+		t.Fatalf("lost vault cooldown: %v", err)
+	}
+	vault.sendErr = errors.New("unavailable")
+	result, err = resend()
+	if err != nil || result.EmailSent || result.Token != "" || repo.command.ID != uuid.Nil {
+		t.Fatal("failed resend must not reveal a credential or charge another invite")
+	}
+}
+
+func TestHistoricalResendVerifiesOriginalRecipientAndTokenBeforeDelivery(t *testing.T) {
+	t.Parallel()
+	issuer, id := uuid.New(), uuid.New()
+	repo, vault := &invitationRepositoryStub{}, &invitationEmailVaultStub{}
+	service, err := NewInvitationService(invitationAuthenticatorStub{session: WebSession{User: User{ID: issuer}}}, &invitationAuthorizerStub{}, repo, vault, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.random = func([]byte) (int, error) {
+		t.Fatal("a resend must never create a new token")
+		return 0, nil
+	}
+	resend := func(email, token string) (InvitationIssueResult, error) {
+		return service.Resend(t.Context(), "cookie", "csrf", id, email, token)
+	}
+	const recipient = "member@example.com"
+	const original = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+	for _, tc := range []struct {
+		address, token string
+	}{{recipient, ""}, {"", original}, {"invalid", original}, {recipient, "short"}, {recipient, original[:42] + "!"}} {
+		if _, err := resend(tc.address, tc.token); !errors.Is(err, ErrInvitationInput) {
+			t.Fatalf("invalid resend: %v", err)
+		}
+	}
+	vault.sealErr = errors.New("unavailable")
+	if _, err := resend(recipient, original); !errors.Is(err, ErrInvitationEmailDirectoryUnavailable) || repo.resendCount != 0 || vault.sends != 0 {
+		t.Fatalf("changed link before seal: %v", err)
+	}
+	vault.sealErr = nil
+	for _, failure := range []error{ErrInvitationResendChanged, ErrInvitationResendMismatch} {
+		repo.resendErr = failure
+		if result, err := resend(recipient, original); !errors.Is(err, failure) || vault.sends != 0 || result.Token != "" {
+			t.Fatal("a failed check must never send mail or expose a token")
+		}
+	}
+	repo.resendErr = nil
+	result, err := resend(" Member@Example.com ", original)
+	c := repo.resendCommand
+	sum := sha256.Sum256([]byte(original))
+	if err != nil || !result.EmailSent || result.Token != "" || original != vault.token || vault.recipient != recipient ||
+		vault.sends != 1 || string(vault.delivery) != "sealed" || vault.deliveredFor != [2]uuid.UUID{issuer, id} || vault.sealedFor != vault.deliveredFor ||
+		c.InvitationID != id || c.UserID != issuer || repo.command.ID != uuid.Nil || string(c.TokenSHA256) != string(sum[:]) ||
+		string(c.EmailBindingHMAC) != string(invitationEmailBindingHMAC(original, recipient)) {
+		t.Fatalf("incorrect historical resend: %v", err)
 	}
 }
 

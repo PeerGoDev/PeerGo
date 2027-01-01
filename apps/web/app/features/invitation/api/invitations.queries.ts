@@ -11,6 +11,9 @@ import { ApiProblemError } from "~/shared/api/problem"
 export type InvitationOverview = components["schemas"]["InvitationOverview"]
 export type InvitationIssueResult =
   components["schemas"]["InvitationIssueResult"]
+export type InvitationResendResult =
+  components["schemas"]["InvitationResendResult"]
+export type InvitationVerification = { email: string; token: string }
 export type MemberInvitation = components["schemas"]["MemberInvitation"]
 
 export const invitationKeys = {
@@ -65,6 +68,61 @@ export function useIssueInvitation() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: invitationKeys.all })
+    },
+  })
+}
+
+export function isInvitationResendConflict(error: unknown) {
+  return (
+    error instanceof ApiProblemError &&
+    (error.code === "invitation_resend_cooldown" ||
+      error.code === "invitation_resend_changed" ||
+      error.code === "invitation_unavailable")
+  )
+}
+
+export function useResendInvitation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    gcTime: 0,
+    retry: false,
+    mutationFn: async (input: {
+      csrfToken: string
+      invitationId: string
+      verification?: InvitationVerification
+    }): Promise<InvitationResendResult> => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/v1/me/invitations/{invitation_id}/resend",
+        {
+          params: {
+            path: { invitation_id: input.invitationId },
+            header: { "X-CSRF-Token": input.csrfToken },
+          },
+          body: input.verification ?? {},
+        }
+      )
+      if (!response.ok || !data) {
+        throw new ApiProblemError(response.status, error)
+      }
+      return data
+    },
+    onSuccess: ({ invitation }, { invitationId }) => {
+      // Keep the original token and email out of the history cache.
+      queryClient.setQueriesData<InvitationOverview>(
+        { queryKey: invitationKeys.all },
+        (previous) =>
+          previous && {
+            ...previous,
+            items: previous.items.map((item) =>
+              item.id === invitationId ? invitation : item
+            ),
+          }
+      )
+    },
+    onError: async (error) => {
+      if (isInvitationResendConflict(error)) {
+        await queryClient.invalidateQueries({ queryKey: invitationKeys.all })
+      }
     },
   })
 }

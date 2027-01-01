@@ -83,12 +83,15 @@ import { useWebSession } from "~/features/auth/api/session.mutations"
 import { useCapabilities } from "~/features/authz/api/capabilities.queries"
 import {
   type InvitationIssueResult,
+  type InvitationVerification,
   type MemberInvitation,
   invitationOverviewQueryOptions,
+  isInvitationResendConflict,
   useIssueInvitation,
+  useResendInvitation,
   useRevokeInvitation,
 } from "~/features/invitation/api/invitations.queries"
-import { requestErrorDescription } from "~/shared/api/problem"
+import { ApiProblemError, requestErrorDescription } from "~/shared/api/problem"
 import { PageHeader, PageLayout } from "~/shared/components/page-layout"
 import { formatBytes } from "~/shared/formatters/bytes"
 import { formatDateTime } from "~/shared/formatters/date-time"
@@ -117,9 +120,10 @@ export function InvitationsPage() {
   })
   const issue = useIssueInvitation()
   const revoke = useRevokeInvitation()
-  const [issued, setIssued] = React.useState<InvitationIssueResult>()
+  const [issued, setIssued] = React.useState<
+    InvitationIssueResult & { email: string }
+  >()
   const [inviteeEmail, setInviteeEmail] = React.useState("")
-  const [issuedEmail, setIssuedEmail] = React.useState("")
   const [revokeTarget, setRevokeTarget] = React.useState<MemberInvitation>()
   const [copied, setCopied] = React.useState<"token" | "link">()
   const [copyError, setCopyError] = React.useState("")
@@ -141,9 +145,8 @@ export function InvitationsPage() {
         onSuccess: (result) => {
           setCopied(undefined)
           setCopyError("")
-          setIssuedEmail(normalizedEmail)
           setInviteeEmail("")
-          setIssued(result)
+          setIssued({ ...result, email: normalizedEmail })
         },
       }
     )
@@ -261,6 +264,7 @@ export function InvitationsPage() {
                 onIssue={handleIssue}
               />
               <InvitationHistory
+                csrfToken={session.data.csrf_token}
                 items={overview.data.items}
                 total={overview.data.total}
                 offset={offset}
@@ -294,7 +298,6 @@ export function InvitationsPage() {
         onOpenChange={(open) => {
           if (!open) {
             setIssued(undefined)
-            setIssuedEmail("")
             setCopyError("")
             issue.reset()
           }
@@ -304,7 +307,7 @@ export function InvitationsPage() {
           <DialogHeader>
             <DialogTitle>邀请码已生成</DialogTitle>
             <DialogDescription>
-              明文只显示这一次。关闭窗口后只能撤销并重新生成，不能找回。
+              邀请链接和凭证只显示这一次。关闭后可在邀请记录中重新发送邮件。
             </DialogDescription>
           </DialogHeader>
           {issued ? (
@@ -321,7 +324,7 @@ export function InvitationsPage() {
                     ? "请提醒对方查收邮件，注册时使用"
                     : "邀请码仍然有效，无需重新生成。请复制下方链接发给对方，注册时使用"}{" "}
                   <span className="font-medium break-all text-foreground">
-                    {issuedEmail}
+                    {issued.email}
                   </span>
                   。
                 </AlertDescription>
@@ -894,6 +897,7 @@ function NetworkMetric({
 }
 
 function InvitationHistory({
+  csrfToken,
   items,
   total,
   offset,
@@ -903,6 +907,7 @@ function InvitationHistory({
   onPrevious,
   onNext,
 }: {
+  csrfToken: string
   items: MemberInvitation[]
   total: number
   offset: number
@@ -912,14 +917,67 @@ function InvitationHistory({
   onPrevious: () => void
   onNext: () => void
 }) {
+  const resend = useResendInvitation()
+  const resendLock = React.useRef<{ id: string; until: number } | null>(null)
+  const [target, setTarget] = React.useState<MemberInvitation>()
+  const [notice, setNotice] = React.useState<{
+    id: string
+    sent: boolean
+    message: string
+  }>()
+
+  function send(item: MemberInvitation, verification?: InvitationVerification) {
+    // A fast response can arrive between clicks, before the history rerenders.
+    const lock = resendLock.current
+    if (
+      revokePending ||
+      resend.isPending ||
+      (lock?.id === item.id && lock.until > Date.now())
+    )
+      return
+    resendLock.current = { id: item.id, until: Infinity }
+    setNotice(undefined)
+    resend.mutate(
+      { csrfToken, invitationId: item.id, verification },
+      {
+        onSuccess: (result) => {
+          resendLock.current = {
+            id: item.id,
+            until: Date.parse(result.invitation.resend_after ?? "") || 0,
+          }
+          setTarget(undefined)
+          setNotice({
+            id: result.invitation.id,
+            sent: result.email_sent,
+            message: result.email_sent
+              ? "邀请邮件已重新提交发送，请提醒对方查收并检查垃圾邮件。"
+              : "未能确认邀请邮件已发送。原链接仍有效，请稍后重试。",
+          })
+          resend.reset()
+        },
+        onError: (error) => {
+          resendLock.current = null
+          if (verification && !isInvitationResendConflict(error)) return
+          setTarget(undefined)
+          setNotice({
+            id: item.id,
+            sent: false,
+            message: resendErrorMessage(error),
+          })
+          resend.reset()
+        },
+      }
+    )
+  }
+
   return (
     <Card>
       <CardHeader>
         <div>
           <CardTitle>邀请记录</CardTitle>
           <CardDescription>
-            共 {total.toLocaleString("zh-CN")} 条记录。签发者可以撤回尚未领取的
-            PeerGo 邀请并立即返还名额；注册处理中、已使用及历史邀请不可撤回。
+            共 {total.toLocaleString("zh-CN")}{" "}
+            条记录。重发邮件不另扣名额，原链接和有效期不变。撤销未使用的邀请可返还名额。
           </CardDescription>
         </div>
       </CardHeader>
@@ -930,7 +988,7 @@ function InvitationHistory({
               <div
                 key={item.id}
                 className={cn(
-                  "flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between",
+                  "flex flex-col gap-3 rounded-lg border p-4 md:flex-row md:items-center md:justify-between",
                   item.status === "used" && "bg-muted/40"
                 )}
               >
@@ -957,16 +1015,47 @@ function InvitationHistory({
                     创建于 {formatDateTime(item.created_at)} · 有效期至{" "}
                     {formatDateTime(item.expires_at)}
                   </p>
+                  {notice?.id === item.id ? (
+                    <p
+                      role={notice.sent ? "status" : "alert"}
+                      className={cn(
+                        "text-sm break-words",
+                        notice.sent
+                          ? "text-success-foreground"
+                          : "text-destructive"
+                      )}
+                    >
+                      {notice.message}
+                    </p>
+                  ) : null}
                 </div>
-                {item.status === "available" && canRevoke ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={revokePending}
-                    onClick={() => onRevoke(item)}
-                  >
-                    撤销并返还名额
-                  </Button>
+                {item.status === "available" ? (
+                  <div className="flex flex-col gap-2 empty:hidden sm:flex-row md:shrink-0">
+                    {item.source === "member" && item.email_bound ? (
+                      <ResendButton
+                        after={item.resend_after}
+                        pending={
+                          resend.isPending &&
+                          resend.variables.invitationId === item.id
+                        }
+                        disabled={revokePending || resend.isPending}
+                        onClick={() => {
+                          if (item.resend_ready) send(item)
+                          else setTarget(item)
+                        }}
+                      />
+                    ) : null}
+                    {canRevoke ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={revokePending || resend.isPending}
+                        onClick={() => onRevoke(item)}
+                      >
+                        撤销并返还名额
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             ))}
@@ -1005,7 +1094,204 @@ function InvitationHistory({
           </div>
         ) : null}
       </CardContent>
+      {target ? (
+        <VerifyInvitationDialog
+          pending={resend.isPending}
+          error={resend.error}
+          onEdit={resend.reset}
+          onConfirm={(verification) => send(target, verification)}
+          onCancel={() => {
+            setTarget(undefined)
+            resend.reset()
+          }}
+        />
+      ) : null}
     </Card>
+  )
+}
+
+function ResendButton({
+  after,
+  pending,
+  disabled,
+  onClick,
+}: {
+  after?: string
+  pending: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  const deadline = after ? Date.parse(after) || 0 : 0
+  const [now, setNow] = React.useState(Date.now)
+  const seconds = Math.ceil((deadline - now) / 1000)
+  React.useEffect(() => {
+    setNow(Date.now())
+    if (deadline <= Date.now()) return
+    const timer = window.setInterval(() => {
+      const current = Date.now()
+      setNow(current)
+      if (current >= deadline) window.clearInterval(timer)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [deadline])
+
+  return (
+    <Button
+      size="sm"
+      variant="soft"
+      disabled={disabled || seconds > 0}
+      onClick={onClick}
+    >
+      {pending ? (
+        <Spinner data-icon="inline-start" />
+      ) : (
+        <MailPlusIcon data-icon="inline-start" />
+      )}
+      {pending
+        ? "正在重发…"
+        : seconds > 0
+          ? `${seconds} 秒后可重发`
+          : "重新发送邮件"}
+    </Button>
+  )
+}
+
+function resendErrorMessage(error: Error) {
+  if (
+    error instanceof ApiProblemError &&
+    error.code === "invitation_resend_mismatch"
+  ) {
+    return "核验失败，邮件未发送。请核对原邮箱和原邀请码或注册链接。"
+  }
+  return requestErrorDescription(error, "邮件重发失败，请稍后重试。")
+}
+
+function originalInvitationToken(input: string) {
+  const value = input.trim()
+  const pattern = /^[A-Za-z0-9_-]{43}$/
+  if (pattern.test(value)) return value
+  if (!/^(?:https?:\/\/|\/register[?#])/i.test(value)) return ""
+
+  // Parse only. Never navigate to or fetch a pasted URL.
+  try {
+    const url = new URL(value, window.location.origin)
+    if (
+      url.origin !== window.location.origin ||
+      url.pathname !== "/register" ||
+      url.username ||
+      url.password
+    )
+      return ""
+    const tokens = [
+      ...url.searchParams.getAll("invite"),
+      ...new URLSearchParams(url.hash.slice(1)).getAll("invite"),
+    ]
+    return tokens.length === 1 && pattern.test(tokens[0]) ? tokens[0] : ""
+  } catch {
+    return ""
+  }
+}
+
+function VerifyInvitationDialog({
+  pending,
+  error,
+  onEdit,
+  onConfirm,
+  onCancel,
+}: {
+  pending: boolean
+  error: Error | null
+  onEdit: () => void
+  onConfirm: (verification: InvitationVerification) => void
+  onCancel: () => void
+}) {
+  const [email, setEmail] = React.useState("")
+  const [original, setOriginal] = React.useState("")
+  const token = originalInvitationToken(original)
+  const invalid = Boolean(original.trim() && !token)
+  const mismatch =
+    error instanceof ApiProblemError &&
+    error.code === "invitation_resend_mismatch"
+  const canSubmit = Boolean(email.trim() && token && !pending && !mismatch)
+  return (
+    <Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
+      <DialogContent showCloseButton={!pending} className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>核验原邀请并重发邮件</DialogTitle>
+          <DialogDescription>
+            请同时提供原邮箱和原邀请码或本站注册链接。核验通过后仅向原邮箱重发，原链接继续有效，不延长有效期，也不另扣名额。
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          autoComplete="off"
+          onChange={() => {
+            if (error) onEdit()
+          }}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (canSubmit)
+              onConfirm({ email: email.trim().toLowerCase(), token })
+          }}
+        >
+          <Field>
+            <FieldLabel htmlFor="resend-email">原被邀请人邮箱</FieldLabel>
+            <Input
+              id="resend-email"
+              type="email"
+              autoComplete="off"
+              maxLength={254}
+              required
+              disabled={pending}
+              value={email}
+              onChange={(event) => setEmail(event.currentTarget.value)}
+              placeholder="name@example.com"
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="resend-token">原邀请码或注册链接</FieldLabel>
+            <Input
+              id="resend-token"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              disabled={pending}
+              value={original}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? "resend-token-error" : undefined}
+              onChange={(event) => setOriginal(event.currentTarget.value)}
+              placeholder="粘贴 43 位邀请码或本站注册链接"
+            />
+            {invalid ? (
+              <p id="resend-token-error" className="text-sm text-destructive">
+                请输入 43 位原邀请码或本站的有效注册链接。
+              </p>
+            ) : null}
+          </Field>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {resendErrorMessage(error)}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={onCancel}
+            >
+              取消
+            </Button>
+            <Button type="submit" disabled={!canSubmit}>
+              {pending ? <Spinner data-icon="inline-start" /> : null}
+              核验并重发
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

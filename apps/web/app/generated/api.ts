@@ -143,6 +143,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/invitations/{invitation_id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重新发送自己尚未领取的有效邀请邮件，保留名额和到期时间 */
+        post: operations["resendMyInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/invitations/{invitation_id}/revocation": {
         parameters: {
             query?: never;
@@ -8184,6 +8203,13 @@ export interface components {
             status: components["schemas"]["InvitationStatus"];
             /** @description 邀请凭证是否仅允许签发时指定的邮箱完成注册；不返回邮箱明文。 */
             email_bound: boolean;
+            /** @description 已保存密封的投递信息，可直接重发至原邮箱。 */
+            resend_ready?: boolean;
+            /**
+             * Format: date-time
+             * @description 邀请邮件的下一次可发送时间。
+             */
+            resend_after?: string;
             invitee_username?: string;
             /** Format: date-time */
             created_at: string;
@@ -8274,7 +8300,7 @@ export interface components {
         IssueInvitationRequest: {
             /**
              * Format: email
-             * @description 本邀请码唯一允许注册的邮箱；Core 仅保存不可枚举的绑定摘要。
+             * @description 本邀请码唯一允许注册的邮箱。Core 保存绑定摘要和由 Vault 密封的投递信息。
              */
             email: string;
         };
@@ -8284,6 +8310,18 @@ export interface components {
             invitation: components["schemas"]["MemberInvitation"];
             /** @description 只在成功签发响应中返回一次，之后无法找回。 */
             token: string;
+        };
+        /** @description 已有密封投递信息时提交空对象。历史邀请首次重发须同时核验原邮箱和从原链接提取的邀请码。 */
+        ResendInvitationRequest: {
+            /** Format: email */
+            email?: string;
+            /** @description 仅用于核验旧邀请的原始邀请码。 */
+            token?: string;
+        };
+        InvitationResendResult: {
+            invitation: components["schemas"]["MemberInvitation"];
+            /** @description 邮件服务是否已接受本次重发。 */
+            email_sent: boolean;
         };
         AvatarRevision: {
             /** @description 公开缓存版本；不暴露对象存储位置。 */
@@ -12440,6 +12478,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvitationIssueResult"];
+                };
+            };
+            400: components["responses"]["ProblemResponse"];
+            401: components["responses"]["ProblemResponse"];
+            403: components["responses"]["ProblemResponse"];
+            409: components["responses"]["ProblemResponse"];
+            429: components["responses"]["ProblemResponse"];
+            default: components["responses"]["ProblemResponse"];
+        };
+    };
+    resendMyInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 与当前普通 Web 会话绑定的 CSRF token。 */
+                "X-CSRF-Token": components["parameters"]["WebCSRFHeader"];
+            };
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description 本次投递结果。已有投递信息的邀请只向原邮箱发送原链接。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationResendResult"];
                 };
             };
             400: components["responses"]["ProblemResponse"];

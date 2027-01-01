@@ -397,6 +397,51 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         default:
           $ref: '#/components/responses/ProblemResponse'
+  /api/v1/me/invitations/{invitation_id}/resend:
+    parameters:
+      - name: invitation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: resendMyInvitation
+      summary: 重新发送自己尚未领取的有效邀请邮件，保留名额和到期时间
+      tags:
+        - identity
+      x-audience:
+        - web
+      x-owner: core-identity
+      x-permission: invitation.issue.self
+      x-credential-audience: web-session
+      parameters:
+        - $ref: '#/components/parameters/WebCSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendInvitationRequest'
+      responses:
+        '200':
+          description: 本次投递结果。已有投递信息的邀请只向原邮箱发送原链接。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationResendResult'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '429':
+          $ref: '#/components/responses/ProblemResponse'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
   /api/v1/me/invitations/{invitation_id}/revocation:
     parameters:
       - name: invitation_id
@@ -22744,6 +22789,13 @@ components:
         email_bound:
           type: boolean
           description: 邀请凭证是否仅允许签发时指定的邮箱完成注册；不返回邮箱明文。
+        resend_ready:
+          type: boolean
+          description: 已保存密封的投递信息，可直接重发至原邮箱。
+        resend_after:
+          type: string
+          format: date-time
+          description: 邀请邮件的下一次可发送时间。
         invitee_username:
           type: string
           minLength: 3
@@ -22992,7 +23044,7 @@ components:
           type: string
           format: email
           maxLength: 254
-          description: 本邀请码唯一允许注册的邮箱；Core 仅保存不可枚举的绑定摘要。
+          description: 本邀请码唯一允许注册的邮箱。Core 保存绑定摘要和由 Vault 密封的投递信息。
     InvitationIssueResult:
       type: object
       additionalProperties: false
@@ -23012,6 +23064,33 @@ components:
           maxLength: 43
           pattern: ^[A-Za-z0-9_-]{43}$
           description: 只在成功签发响应中返回一次，之后无法找回。
+    ResendInvitationRequest:
+      type: object
+      additionalProperties: false
+      description: 已有密封投递信息时提交空对象。历史邀请首次重发须同时核验原邮箱和从原链接提取的邀请码。
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: ^[A-Za-z0-9_-]{43}$
+          description: 仅用于核验旧邀请的原始邀请码。
+    InvitationResendResult:
+      type: object
+      additionalProperties: false
+      required:
+        - invitation
+        - email_sent
+      properties:
+        invitation:
+          $ref: '#/components/schemas/MemberInvitation'
+        email_sent:
+          type: boolean
+          description: 邮件服务是否已接受本次重发。
     AvatarRevision:
       type: object
       additionalProperties: false

@@ -75,6 +75,7 @@ type RegistrationService interface {
 type InvitationService interface {
 	Overview(context.Context, string, int, int) (identity.InvitationOverview, error)
 	Issue(context.Context, string, string, string) (identity.InvitationIssueResult, error)
+	Resend(context.Context, string, string, uuid.UUID, string, string) (identity.InvitationIssueResult, error)
 	Revoke(context.Context, string, string, uuid.UUID) (identity.MemberInvitation, error)
 }
 

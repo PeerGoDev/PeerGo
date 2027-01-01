@@ -117,6 +117,50 @@ MyInvitationsPath:
       default:
         $ref: "../responses.yaml#/ProblemResponse"
 
+MyInvitationResendPath:
+  parameters:
+    - name: invitation_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: resendMyInvitation
+    summary: 重新发送自己尚未领取的有效邀请邮件，保留名额和到期时间
+    tags: [identity]
+    x-audience: [web]
+    x-owner: core-identity
+    x-permission: invitation.issue.self
+    x-credential-audience: web-session
+    parameters:
+      - $ref: "#/WebCSRFHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/identity.yaml#/ResendInvitationRequest"
+    responses:
+      "200":
+        description: 本次投递结果。已有投递信息的邀请只向原邮箱发送原链接。
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/identity.yaml#/InvitationResendResult"
+      "400":
+        $ref: "../responses.yaml#/ProblemResponse"
+      "401":
+        $ref: "../responses.yaml#/ProblemResponse"
+      "403":
+        $ref: "../responses.yaml#/ProblemResponse"
+      "409":
+        $ref: "../responses.yaml#/ProblemResponse"
+      "429":
+        $ref: "../responses.yaml#/ProblemResponse"
+      default:
+        $ref: "../responses.yaml#/ProblemResponse"
+
 MyInvitationRevocationPath:
   parameters:
     - name: invitation_id

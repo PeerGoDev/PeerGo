@@ -1,7 +1,9 @@
 package credentials
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -40,7 +42,7 @@ func TestEmailOperationsStatusExcludesDeliverySecrets(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.August, 16, 9, 0, 0, 0, time.FixedZone("test", 8*60*60))
 	repository := &emailOperationsRepositoryStub{}
-	service, err := NewEmailOperationsService(repository, &emailOperationsSenderStub{}, EmailOperationsRuntime{
+	service, err := NewEmailOperationsService(repository, &emailOperationsSenderStub{}, testSecretProtector(t), EmailOperationsRuntime{
 		DeliveryMode:               "development_outbox",
 		EmailVerificationPublicURL: "http://localhost:5174/verify-email",
 		PasswordRecoveryPublicURL:  "http://localhost:5174/reset-password",
@@ -63,7 +65,7 @@ func TestEmailOperationsStatusExcludesDeliverySecrets(t *testing.T) {
 func TestInvitationEmailUsesConfiguredOriginActualExpiryAndCooldown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sender := &emailOperationsSenderStub{}
-		service, err := NewEmailOperationsService(&emailOperationsRepositoryStub{}, sender, EmailOperationsRuntime{
+		service, err := NewEmailOperationsService(&emailOperationsRepositoryStub{}, sender, testSecretProtector(t), EmailOperationsRuntime{
 			DeliveryMode: "https_relay", EmailVerificationPublicURL: "https://peergo.example/verify-email",
 			PasswordRecoveryPublicURL: "https://peergo.example/reset-password",
 		}, time.Now)
@@ -109,11 +111,94 @@ func TestInvitationEmailUsesConfiguredOriginActualExpiryAndCooldown(t *testing.T
 	})
 }
 
+func TestSealedInvitationEmailOnlyDeliversForOriginalIssuerAndInvitation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sender := &emailOperationsSenderStub{}
+		protector := testSecretProtector(t)
+		service, err := NewEmailOperationsService(&emailOperationsRepositoryStub{}, sender, protector, EmailOperationsRuntime{
+			DeliveryMode: "https_relay", EmailVerificationPublicURL: "https://peergo.example/verify-email",
+			PasswordRecoveryPublicURL: "https://peergo.example/reset-password",
+		}, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuer, invitation := uuid.New(), uuid.New()
+		token := strings.Repeat("A", 43)
+		expires := time.Now().Add(24 * time.Hour)
+		for _, input := range []struct {
+			issuer, id   uuid.UUID
+			email, token string
+		}{
+			{uuid.Nil, invitation, "new@example.test", token},
+			{issuer, uuid.Nil, "new@example.test", token},
+			{issuer, invitation, "invalid", token},
+			{issuer, invitation, "new@example.test", "invalid"},
+		} {
+			if data, err := service.SealInvitationEmail(t.Context(), input.issuer, input.id, input.email, input.token); !errors.Is(err, ErrInvitationEmailInput) || len(data) != 0 {
+				t.Fatal("invalid invitation was sealed")
+			}
+		}
+		delivery, err := service.SealInvitationEmail(t.Context(), issuer, invitation, " New@Example.TEST ", token)
+		if err != nil || len(delivery) == 0 || len(delivery) > maxInvitationDeliveryBytes ||
+			bytes.Contains(delivery, []byte(token)) || bytes.Contains(delivery, []byte("@")) || sender.message.Recipient != "" {
+			t.Fatal("sealing must only produce an opaque delivery envelope")
+		}
+		var protected ProtectedSecret
+		if err := json.Unmarshal(delivery, &protected); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := protector.Unprotect(totpSecretRecordKind, issuer, invitation, protected); err == nil {
+			t.Fatal("invitation envelope was accepted for a different purpose")
+		}
+		protected.Ciphertext[0] ^= 1
+		tampered, err := json.Marshal(protected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, input := range []struct {
+			issuer, id uuid.UUID
+			data       []byte
+			expires    time.Time
+		}{
+			{uuid.New(), invitation, delivery, expires},
+			{issuer, uuid.New(), delivery, expires},
+			{issuer, invitation, tampered, expires},
+			{issuer, invitation, delivery, time.Now()},
+			{issuer, invitation, nil, expires},
+			{issuer, invitation, []byte("invalid"), expires},
+		} {
+			if err := service.SendSealedInvitationEmail(t.Context(), input.issuer, input.id, input.data, input.expires); !errors.Is(err, ErrInvitationEmailInput) || sender.message.Recipient != "" {
+				t.Fatal("invalid invitation delivery was accepted")
+			}
+		}
+		send := func() error {
+			return service.SendSealedInvitationEmail(t.Context(), issuer, invitation, delivery, expires)
+		}
+		if err := send(); err != nil {
+			t.Fatal(err)
+		}
+		initial := sender.message
+		if initial.Recipient != "new@example.test" || initial.ActionURL != "https://peergo.example/register#invite="+token ||
+			initial.Template != EmailTemplateInvitation || !initial.ExpiresAt.Equal(expires) {
+			t.Fatal("incorrect sealed invitation delivery")
+		}
+		sender.message = TransactionalEmailMessage{}
+		if err := send(); !errors.Is(err, ErrInvitationEmailCooldown) || sender.message.Recipient != "" {
+			t.Fatal("sealed invitation ignored cooldown")
+		}
+		time.Sleep(emailVerificationCooldown)
+		synctest.Wait()
+		if err := send(); err != nil || sender.message != initial {
+			t.Fatal("resending must preserve the original recipient, link and expiration")
+		}
+	})
+}
+
 func TestEmailOperationsTestNormalizesAndDoesNotCreateBearerLink(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.August, 19, 9, 0, 0, 0, time.FixedZone("test", 8*60*60))
 	sender := &emailOperationsSenderStub{}
-	service, err := NewEmailOperationsService(&emailOperationsRepositoryStub{}, sender, EmailOperationsRuntime{
+	service, err := NewEmailOperationsService(&emailOperationsRepositoryStub{}, sender, testSecretProtector(t), EmailOperationsRuntime{
 		DeliveryMode:               "https_relay",
 		EmailVerificationPublicURL: "https://peergo.example/verify-email",
 		PasswordRecoveryPublicURL:  "https://peergo.example/reset-password",
