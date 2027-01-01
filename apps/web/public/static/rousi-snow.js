@@ -3,6 +3,7 @@
 // 依赖：无。不引外部库、不读任何后台接口、不改 DOM 结构（只追加一个 canvas）
 // 接入：全站 footer 模板里 <script src="/static/rousi-snow.js"></script>，或直接内联
 ;(function () {
+  if (document.getElementById("rousi-snow")) return // 防重复：多放一次也只有一个画布
   var cv = document.createElement("canvas")
   cv.id = "rousi-snow"
   cv.style.cssText =

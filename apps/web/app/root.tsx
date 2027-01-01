@@ -98,6 +98,12 @@ export function Layout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <Meta />
         <Links />
+        {/* 季节特效静态资源（docs/operations/seasonal-effects.md）：
+            飘雪常驻，圣诞装扮 12 月限定，春节倒计时 1/1 - 2/6，到点各自自动收工。
+            删除对应行即可单独下线，脚本内部也有日期判断。 */}
+        <script src="/static/rousi-snow.js" defer />
+        <script src="/static/rousi-xmas.js" defer />
+        <script src="/static/rousi-cny.js" defer />
       </head>
       <body>
         {children}

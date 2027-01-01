@@ -8,6 +8,7 @@
     return d.getMonth() === 11
   } // 只在 12 月，1/1 00:00 起 false
   if (!active(new Date())) return // 过期直接不注入，零残留
+  if (document.getElementById("xmas-deco")) return // 防重复：多放一次也只有一层装饰
 
   var css = [
     "#xmas-deco{position:fixed;inset:0;pointer-events:none;z-index:9100;overflow:hidden}",

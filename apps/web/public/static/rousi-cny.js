@@ -18,7 +18,7 @@
   if (!inWindow(new Date())) return // 不在档期直接不注入，零残留
 
   var host = document.querySelector(TARGET)
-  if (!host) return
+  if (!host || document.getElementById("rousi-cny")) return
 
   var el = document.createElement("span")
   el.id = "rousi-cny"
