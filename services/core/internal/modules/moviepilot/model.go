@@ -70,6 +70,11 @@ type TorrentSummary struct {
 	Promotion     TorrentPromotion
 }
 
+type TorrentHashMatch struct {
+	ID       int64
+	InfoHash torrents.InfoHashV1
+}
+
 type TorrentMetadata struct {
 	TorrentID     int64
 	LegacyRouteID string

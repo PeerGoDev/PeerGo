@@ -4,14 +4,89 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/peergo/peergo/services/core/internal/modules/authz"
 	"github.com/peergo/peergo/services/core/internal/modules/catalog"
+	"github.com/peergo/peergo/services/core/internal/modules/identity"
 	"github.com/peergo/peergo/services/core/internal/modules/personalapikey"
+	"github.com/peergo/peergo/services/core/internal/modules/torrents"
 )
+
+type hashLookupStub struct {
+	Repository
+	LegacyPurchaseService
+	authErr error
+	viewer  uuid.UUID
+	hashes  []torrents.InfoHashV1
+}
+
+func (s *hashLookupStub) AuthorizeReadForIntegration(_ context.Context, user identity.User) error {
+	s.viewer = user.ID
+	return s.authErr
+}
+
+func (s *hashLookupStub) MatchTorrentHashes(_ context.Context, viewer uuid.UUID, hashes []torrents.InfoHashV1) ([]TorrentHashMatch, error) {
+	if s.viewer == uuid.Nil || s.viewer != viewer {
+		return nil, authz.ErrForbidden
+	}
+	s.hashes = hashes
+	return []TorrentHashMatch{{ID: 42, InfoHash: hashes[0]}}, nil
+}
+
+func TestMatchTorrentHashes(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	stub := &hashLookupStub{}
+	service := &Service{
+		repository: stub, legacy: LegacyServices{Purchases: stub},
+		now: func() time.Time { return now }, rateWindows: make(map[string]rateWindow),
+	}
+	key := personalapikey.AuthenticatedCredential{User: identity.User{ID: uuid.New()}}
+	a, b := torrents.InfoHashV1{0xab}, torrents.InfoHashV1{0xcd}
+	values := []string{strings.ToUpper(b.Hex()), a.Hex(), b.Hex()}
+	if _, err := service.MatchTorrentHashes(ctx, key, values); !errors.Is(err, personalapikey.ErrScopeDenied) {
+		t.Fatalf("missing torrent:read: %v", err)
+	}
+	key.Credential.Scopes = []personalapikey.Scope{personalapikey.ScopeTorrentRead}
+	batch := slices.Repeat([]string{a.Hex()}, 100)
+	for _, invalid := range [][]string{
+		nil, {""}, {a.Hex(), ""}, {strings.Repeat("a", 39)}, {strings.Repeat("g", 40)},
+		{a.Hex(), strings.Repeat("b", 64)}, {a.Hex() + " "}, append(batch, b.Hex()),
+	} {
+		if _, err := service.MatchTorrentHashes(ctx, key, invalid); !errors.Is(err, ErrInput) {
+			t.Fatalf("invalid batch accepted: %v", err)
+		}
+	}
+	stub.authErr = authz.ErrForbidden
+	if _, err := service.MatchTorrentHashes(ctx, key, values); !errors.Is(err, authz.ErrForbidden) || stub.hashes != nil {
+		t.Fatalf("disallowed projection: %v, queried %v", err, stub.hashes)
+	}
+	stub.authErr = nil
+	now = now.Add(time.Minute)
+	got, err := service.MatchTorrentHashes(ctx, key, values)
+	if err != nil || len(got) != 1 || got[0].ID != 42 || got[0].InfoHash != b ||
+		!slices.Equal(stub.hashes, []torrents.InfoHashV1{b, a}) || stub.viewer != key.User.ID {
+		t.Fatalf("lookup: %v, %v, query=%v", got, err, stub.hashes)
+	}
+	for i := 1; i < 60; i++ {
+		if _, err := service.MatchTorrentHashes(ctx, key, batch); err != nil {
+			t.Fatalf("batch %d: %v", i, err)
+		}
+	}
+	if _, err := service.MatchTorrentHashes(ctx, key, values); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("rate limit: %v", err)
+	}
+	key.User.ID = uuid.New()
+	if _, err := service.MatchTorrentHashes(ctx, key, values); err != nil {
+		t.Fatalf("other user: %v", err)
+	}
+}
 
 func TestMoviePilotAdapterEnforcesSharedPersonalAPIKeyScopes(t *testing.T) {
 	service := &Service{}

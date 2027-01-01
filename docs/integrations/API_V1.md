@@ -39,7 +39,7 @@ api-token: pgk_...
 | Scope | 用途 |
 |---|---|
 | `profile:read` | 当前/公开用户资料、做种奖励 |
-| `torrent:read` | 列表、搜索、分类属性、详情、评论、收藏 |
+| `torrent:read` | 列表、搜索、辅种哈希反查、分类属性、详情、评论、收藏 |
 | `torrent:download` | 生成短时下载能力并下载种子 |
 | `torrent:upload` | 提交种子进入审核 |
 | `torrent:purchase:read` | 查看购买状态及自己的购买记录 |
@@ -258,6 +258,37 @@ GET /api/v1/torrents?page=1&page_size=20&category=movie&keyword=example
 ```
 
 匿名种子的 `uploader` 为“匿名”，`uploader_id` 为 `0`。
+
+### 按 v1 info_hash 批量反查种子
+
+供 [Rousi Pro 辅种插件](ROUSI_CROSSSEED.md) 使用。需要 `torrent:read`。只接受一个 `hashes` 查询参数，包含 1–100 个以英文逗号分隔的 v1 info_hash，可将逗号编码成 `%2C`。每项须为 40 位十六进制字符，大小写均可，不带空格。空项、格式错误或去重前超过 100 项会使整批返回 HTTP 400。
+
+```http
+GET /api/v1/torrents/hashes?hashes=abc123def456abc123def456abc123def456abcd,0123456789abcdef0123456789abcdef01234567
+Authorization: Bearer pgk_REPLACE_ME
+```
+
+此接口按插件约定将 `matched` 数组放在响应顶层。下例中仅第一项命中。
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "matched": [
+    {
+      "client_hash": "abc123def456abc123def456abc123def456abcd",
+      "id": 9830,
+      "info_hash": "abc123def456abc123def456abc123def456abcd",
+      "via": "info_hash"
+    }
+  ]
+}
+```
+
+- 结果按首次出现顺序去重，哈希统一小写。仅返回已公开且当前用户可读取原种的记录，包括免费、本人发布及持有有效购买权益的种子。不可见与未命中均省略，全未命中返回 HTTP 200 和 `"matched":[]`。
+- `client_hash` 是本次提交的候选值，`info_hash` 是站内原种的 v1 哈希。服务端只做精确匹配，两者相同。跨站时由插件在本地计算 `info.source` 变体，再将命中的候选关联回下载器中的原任务。
+- 用返回的数字 `id` 请求 `GET /api/v1/torrents/{id}`，另需 `torrent:download` 才能获取 `data.download_url`。直接 GET 该短时链接即可下载，勿附加 API Key。反查不会自动购买或签发下载链接。
+- 反查每用户每分钟最多 60 批，详情每分钟 60 次，实际取种每分钟 20 次。收到 HTTP 429 时请等待下一分钟再试。
 
 ### 上传种子
 

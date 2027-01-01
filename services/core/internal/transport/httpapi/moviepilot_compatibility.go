@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,15 @@ type moviePilotResponse struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Data    any    `json:"data,omitempty"`
+	// RousiCrossSeed reads matched at the root, including an empty array on misses.
+	Matched *[]moviePilotHashMatch `json:"matched,omitempty"`
+}
+
+type moviePilotHashMatch struct {
+	ClientHash string `json:"client_hash"`
+	ID         int64  `json:"id"`
+	InfoHash   string `json:"info_hash"`
+	Via        string `json:"via"`
 }
 
 // legacyAPIService is kept separate from MoviePilotService so older narrow
@@ -81,6 +91,9 @@ func MoviePilotCompatibility(apiKeys PersonalAPIKeyService, service MoviePilotSe
 				return
 			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/search":
 				handleMoviePilotTorrentList(apiKeys, service, w, r)
+				return
+			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/torrents/hashes":
+				handleMoviePilotTorrentHashes(apiKeys, service, w, r)
 				return
 			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/seeding-reward":
 				handlePTDepilerSeedingReward(apiKeys, service, w, r)
@@ -133,6 +146,29 @@ func MoviePilotCompatibility(apiKeys PersonalAPIKeyService, service MoviePilotSe
 			}
 		})
 	}
+}
+
+func handleMoviePilotTorrentHashes(apiKeys PersonalAPIKeyService, service MoviePilotService, w http.ResponseWriter, r *http.Request) {
+	credential, ok := authenticateMoviePilot(apiKeys, w, r)
+	if !ok {
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query) != 1 || len(query["hashes"]) != 1 || query.Get("hashes") == "" {
+		writeMoviePilotServiceError(w, moviepilot.ErrInput)
+		return
+	}
+	values := strings.SplitN(query.Get("hashes"), ",", moviepilot.MaxTorrentHashBatch+1)
+	matches, err := service.MatchTorrentHashes(r.Context(), credential, values)
+	if writeMoviePilotServiceError(w, err) {
+		return
+	}
+	rows := make([]moviePilotHashMatch, 0, len(matches))
+	for _, match := range matches {
+		hash := match.InfoHash.Hex()
+		rows = append(rows, moviePilotHashMatch{ClientHash: hash, ID: match.ID, InfoHash: hash, Via: "info_hash"})
+	}
+	writeMoviePilotJSON(w, http.StatusOK, moviePilotResponse{Code: 0, Message: "success", Matched: &rows})
 }
 
 func handleMoviePilotProfile(apiKeys PersonalAPIKeyService, service MoviePilotService, w http.ResponseWriter, r *http.Request) {

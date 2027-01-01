@@ -1,0 +1,730 @@
+diff --git a/package.v2.json b/package.v2.json
+--- a/package.v2.json
++++ b/package.v2.json
+@@ -3,12 +3,13 @@
+     "name": "Rousi Pro 辅种",
+     "description": "Rousi Pro 专属辅种插件。扫描 MoviePilot 已配置下载器里其它站已完成的种子，按 info_hash 通过站方开放 API 反查并补回 Rousi Pro 种子，一起做种、不重复下载。",
+     "labels": "做种,辅种,Rousi Pro",
+-    "version": "1.0.0",
++    "version": "1.0.1",
+     "icon": "https://rousi.pro/favicon.ico",
+     "author": "fandongfox",
+     "level": 1,
+     "v2": true,
+     "history": {
++      "v1.0.1": "PeerGo 兼容补丁。支持 qB 导出及只读种子目录，按原种的 source 变体补查，校验命中哈希后回填并打标签。",
+       "v1.0.0": "Rousi Pro 专属辅种插件正式版。按 info_hash 直连站方开放 API 反查当前种子并回填下载器；鉴权走 Authorization: Bearer pgk_...，连通检测走 GET /api/v1/profile，取种走详情短时 download_url。配置极简：自动识别 MP 站点管理里的 Rousi Pro 站或使用手填 API Key，下载器从 MP 已配置实例多选。界面为专属深色信号台风格：品牌头图 + 指标轨 + 辅种链路图 + 连通性巡检 + 本轮明细时间线；运行页与配置页分离。"
+     },
+     "plugin_readme": "https://github.com/fandongfox/moviepilot-plugin-rousi"
+diff --git a/plugins.v2/rousicrossseed/__init__.py b/plugins.v2/rousicrossseed/__init__.py
+--- a/plugins.v2/rousicrossseed/__init__.py
++++ b/plugins.v2/rousicrossseed/__init__.py
+@@ -10,15 +10,16 @@
+ Key 优先自动读取 MP「站点管理」里识别到的 Rousi Pro 站，手填作兜底。
+ """
+
+-import base64
+ import hashlib
+ import json
++import os
+ import re
+ import subprocess
+ import time
+ from urllib.parse import urlencode
+ from datetime import datetime
+ from html import escape
++from pathlib import Path
+ import threading
+ from threading import Event, Lock
+ from typing import Any, Dict, List, Optional, Tuple
+@@ -47,11 +48,11 @@
+ # 这一层会自动退居补查。
+ ROUSI_SOURCE_TAG = f"[{ROUSI_BASE}] Rousi Pro"
+ MANDATORY_TAG = "Rousi Pro辅种"   # 加进客户端的种子一律带这个标签，方便筛选/清理
+-ROUSI_MATCH_BATCH = 100   # 站方反查接口单批上限（按站方 GitHub 契约调整）
++ROUSI_MATCH_BATCH = 100
+ # ── Rousi Pro / PeerGo 开放 API（契约见站方仓库 docs/integrations/API_V1.md）──
+ # 鉴权：Authorization: Bearer pgk_...（兼容 api-token 请求头）
+ # 取种：详情 GET /api/v1/torrents/{id} 带短时 download_url；另有站方兼容取种路由待上线
+-ROUSI_MATCH_API = "/api/v1/torrents/hashes"            # 已注册 GET；参数契约待站方定稿（见 _lookup）
++ROUSI_MATCH_API = "/api/v1/torrents/hashes"
+ ROUSI_STATS_API = "/api/v1/profile"                    # 获取当前用户信息（需 profile:read，连通性检测）
+ ROUSI_TORRENT_DETAIL_API = "/api/v1/torrents/{id}"     # 详情，含 info_hash / download_url
+ ROUSI_KEY_PAGE = "https://rousi.pro/"                  # 账户设置 → API Key
+@@ -127,8 +128,9 @@
+             time.sleep(max(wait, 0.01))
+
+
+-# Rousi Pro Key：读 60 次/分、下载 120 次/分。统一按 55/分保守控制，给插件页手动检测留余量。
++# 反查与详情预留手动检测余量，取种单独限速。
+ _ROUSI_LIMITER = _RateLimiter(55, 60.0)
++_DOWNLOAD_LIMITER = _RateLimiter(20, 60.0)
+
+
+ def _curl_cmd(method: str, url: str, headers=None, params=None, json_body=None, data=None,
+@@ -192,13 +194,17 @@
+
+
+
+-def _valid_torrent(data: bytes) -> bool:
+-    """站点返回登录页/错误页时也常是 200，交给 qB 会得到 415。这里先做一次 bencode 校验。"""
++def _verified_info(data: bytes, expected: str) -> Optional[dict]:
++    """只接受与扫描结果或站点命中值一致的 v1 种子。保留 pieces 原始字节。"""
++    if not data or len(data) > (17 << 20) or not _HEX40.fullmatch(expected):
++        return None
+     try:
+-        torrent = bdecode(data)
+-        return isinstance(torrent, dict) and isinstance(torrent.get("info"), dict)
++        info = bdecode(data, decode=False)[b"info"]
++        if isinstance(info, dict) and b"pieces" in info and hashlib.sha1(_bencode_value(info)).hexdigest() == expected:
++            return info
+     except Exception:
+-        return False
++        pass
++    return None
+
+
+
+@@ -231,24 +237,10 @@
+     raise TypeError(f"不支持的 bencode 类型：{type(value).__name__}")
+
+
+-def _torrent_info_hash_variants(data: bytes) -> List[str]:
+-    """同一份文件在不同站发布时，info 里往往只差 `source` 一个字段。
+-
+-    Rousi Pro 发布时会把 info.source 盖成 `[https://rousi.pro] Rousi Pro`；同一颗种子在
+-    M-Team 是 `[kp.m-team.cc] M-Team - TP` —— 于是两边的 info_hash 必然不同，而
+-    站点的哈希反查只按 info_hash / source_info_hash 反查，结果就是「内容一模一样
+-    却匹配不到」。这里把 source 换成 Rousi Pro的章 / 直接去掉，各算一遍 info_hash，再让站点反查。
+-    """
+-    try:
+-        torrent = bdecode(data)
+-    except Exception:
+-        return []
+-    if not isinstance(torrent, dict):
+-        return []
+-    info = torrent.get(b"info")
+-    if not isinstance(info, dict):
+-        info = torrent.get("info")
+-    if not isinstance(info, dict):
++def _torrent_info_hash_variants(data: bytes, expected: str) -> List[str]:
++    """只尝试替换或移除 info.source，保留文件、分块和 private 标记。"""
++    info = _verified_info(data, expected)
++    if not info:
+         return []
+     out: List[str] = []
+     for source in (ROUSI_SOURCE_TAG, None):
+@@ -444,7 +436,7 @@
+     plugin_name = "Rousi Pro 辅种"
+     plugin_desc = "把下载器里其它站已完成、而 Rousi Pro 上也有的种子，按 info_hash 反查后自动拉 Rousi Pro 种子补进来一起做种。"
+     plugin_icon = "https://rousi.pro/favicon.ico"
+-    plugin_version = "1.0.0"
++    plugin_version = "1.0.1"
+     plugin_author = "fandongfox"
+     author_url = "https://github.com/fandongfox/moviepilot-plugin-rousi"
+     plugin_config_prefix = "rousicrossseed_"
+@@ -466,7 +458,7 @@
+     _target_state: Dict[str, Any] = {}   # 上一轮「目标下载器解析结果」，页面与日志共用
+     _inherit_tags = True      # 辅种时继承原种子已有的标签（站点标签、已整理、订阅…）
+     _extra_tags = ""          # 额外附加的标签，逗号分隔
+-    _fallback_skip_check = True
++    _fallback_skip_check = False
+     _retry_failed = True
+     # 限速接管：>0 才接管对应方向，0/空 = 不去动客户端原有设置
+     _limit_dl_kib = 0
+@@ -489,7 +481,8 @@
+             onlyonce_requested = self._onlyonce
+             self._notify = bool(config.get("notify", True))
+             self._cron = str(config.get("cron") or "0 0 * * *").strip()
+-            self._api_key = str(config.get("api_key") or "").strip()
++            self._manual_key = str(config.get("api_key") or "").strip()
++            self._api_key = self._manual_key
+             # 统一 str：老配置里可能存的是 int（早期下拉 value 是 int）。
+             self._mp_site_id = str(config.get("mp_site_id") or "").strip()
+             # 专用插件：自动识别 MP 站点管理里的 Rousi Pro 站，用户不必在插件里再选一次。
+@@ -526,7 +519,7 @@
+                 pass
+             self._inherit_tags = bool(config.get("inherit_tags", True))
+             self._extra_tags = str(config.get("extra_tags") or "").strip()
+-            self._fallback_skip_check = bool(config.get("fallback_skip_check", True))
++            self._fallback_skip_check = bool(config.get("fallback_skip_check", False))
+             self._retry_failed = bool(config.get("retry_failed", True))
+             # 这个上限以前只写回配置、没在 init 里读回来 —— 表单改了不生效（2026-11-23 修）。
+             try:
+@@ -574,7 +567,7 @@
+             "onlyonce": self._onlyonce,
+             "notify": self._notify,
+             "cron": self._cron,
+-            "api_key": self._api_key,
++            "api_key": self._manual_key,
+             "mp_site_id": self._mp_site_id,
+             "skip_check": self._skip_check,
+             "max_per_hour": self._max_per_hour,
+@@ -851,27 +844,25 @@
+         但 info_hash 一个是 9270936b…、一个是 63d0bcd2…，站点按哈希反查自然匹配不到。
+         归一化后算出来的哈希与 Rousi Pro的 info_hash 完全相等，命中就是真命中（文件逐字节一致）。
+         """
+-        missing = [h for h in hashes if h not in by_hash]
++        missing = [h for h in hashes if h not in by_hash and _HEX40.fullmatch(h)]
+         if not missing:
+             return by_hash
+-        by_hash_size = {h: int(t.get("size") or 0) for h in hashes
+-                        for t in [next((x for x in torrents if x.get("hash") == h), {})]}
++        retry = self._retry_hashes(client.name)
++        first = [h for h in missing if h in retry]
++        missing = [h for h in missing if h not in retry]
++        # 分轮导出，避免下载器里超过 400 条时始终只处理开头的任务。
++        cursor_key = f"variant_cursor_{client.name}"
++        start = int(self.get_data(cursor_key) or 0) % max(1, len(missing))
++        missing = (missing[start:] + missing[:start])[:self.SOURCE_VARIANT_LIMIT - len(first)]
++        self.save_data(cursor_key, start + len(missing))
+         alias: Dict[str, str] = {}
+-        keys: Dict[str, str] = {}
+-        for info_hash in missing[:self.SOURCE_VARIANT_LIMIT]:
++        for info_hash in first + missing:
++            if self._event.is_set():
++                return by_hash
+             data = client.export(info_hash)
+-            if data:
+-                for variant in _torrent_info_hash_variants(data):
+-                    if variant != info_hash and variant not in by_hash and variant not in alias:
+-                        alias[variant] = info_hash
+-                key = self._export_content_key(data)
+-            else:
+-                # 这个下载器导不出 .torrent（Transmission / 老 qB）：退回文件清单接口，
+-                # 只算内容键 —— 文件清单指纹不依赖原始种子字节，照样能跨站对上。
+-                name = next((x.get("name") or "" for x in torrents if x.get("hash") == info_hash), "")
+-                key = self._client_content_key(name, client.files(info_hash))
+-            if key and key not in keys:
+-                keys[key] = info_hash
++            for variant in _torrent_info_hash_variants(data, info_hash):
++                if variant != info_hash and variant not in by_hash and variant not in alias:
++                    alias[variant] = info_hash
+         found = 0
+         if alias:
+             extra, _ = self._match(sorted(alias))
+@@ -880,6 +871,8 @@
+                 if not owner:
+                     continue
+                 for row in rows:
++                    if row.get("info_hash") != variant:
++                        continue
+                     hit = dict(row)
+                     hit["client_hash"] = owner
+                     # 客户端手里是「同一份文件的另一份种子」，Rousi Pro 这边才是缺的一侧
+@@ -889,28 +882,10 @@
+                     found += 1
+             if found:
+                 logger.info(f"info.source 归一化后补中 {found} 个（改 source 再按 info_hash 反查）")
+-        if keys:
+-            hit_count = 0
+-            for key, rows in self._match_content(sorted(keys)).items():
+-                owner = keys.get(key)
+-                if not owner:
+-                    continue
+-                for row in rows:
+-                    size = int(row.get("size_bytes") or 0)
+-                    if by_hash_size.get(owner) and size and size != by_hash_size[owner]:
+-                        continue  # 字节数不同不可能是同一份文件
+-                    hit = dict(row)
+-                    hit["client_hash"] = owner
+-                    hit["via"] = "source_info_hash"
+-                    hit["matched_by"] = "content_key"
+-                    by_hash.setdefault(owner, []).append(hit)
+-                    hit_count += 1
+-            if hit_count:
+-                logger.info(f"内容键（文件清单指纹）补中 {hit_count} 个")
+         return by_hash
+
+
+-    def _download_rousi(self, torrent_id: int) -> bytes:
++    def _download_rousi(self, torrent_id: int, expected: str) -> bytes:
+         """取 Rousi Pro的种子（PeerGo）：GET 详情拿短时 download_url（约 5 分钟、绑定用户与 Key 版本），
+         再不带任何凭据 GET 这条能力 URL 拿 .torrent 原始字节。
+
+@@ -925,12 +900,13 @@
+         url = str(body.get("download_url") or "")
+         if not url.startswith("http") and isinstance(body.get("data"), dict):
+             url = str((body.get("data") or {}).get("download_url") or "")
+-        if not url.startswith("http"):
++        if not url.startswith(ROUSI_BASE + f"/api/compat/moviepilot/v1/torrents/{torrent_id}/download?"):
+             logger.warn(f"Rousi Pro 种子详情缺少 download_url（种子 {torrent_id}）；"
+                         f"若该种子需购买或账号无下载权限，也会出现空 download_url")
+             return b""
+         try:
+             # 能力 URL 本身就是凭据：不带 Authorization，免得 Key 跟着短链出现在别处日志里
++            _DOWNLOAD_LIMITER.acquire()
+             got = _curl("GET", url, timeout=REQUEST_TIMEOUT)
+         except Exception as err:
+             logger.error(f"Rousi Pro 取种子失败（{torrent_id}）：{err}")
+@@ -938,7 +914,7 @@
+         if got.status_code != 200:
+             logger.warn(f"Rousi Pro 取种子返回 {got.status_code}（{torrent_id}）")
+             return b""
+-        return got.content if _valid_torrent(got.content) else b""
++        return got.content if _verified_info(got.content, expected) else b""
+
+
+
+@@ -1179,7 +1155,10 @@
+         out: List[_Client] = []
+         self._mp_enum_error = ""
+         try:
+-            from app.application.downloader import DownloaderHelper
++            try:
++                from app.application.downloader import DownloaderHelper
++            except ImportError:
++                from app.helper.downloader import DownloaderHelper
+             services = DownloaderHelper().get_services() or {}
+         except Exception as err:
+             self._mp_enum_error = f"{type(err).__name__}: {err}"
+@@ -1203,7 +1182,10 @@
+         """get_form 的下载器多选下拉：title=实例名+类型、value=MP-xxx（与 _mp_clients 的 label 一致）。"""
+         options: List[Dict[str, str]] = []
+         try:
+-            from app.application.downloader import DownloaderHelper
++            try:
++                from app.application.downloader import DownloaderHelper
++            except ImportError:
++                from app.helper.downloader import DownloaderHelper
+             services = DownloaderHelper().get_services() or {}
+         except Exception as err:
+             logger.warn(f"读取 MoviePilot 下载器列表失败：{err}")
+@@ -1352,28 +1334,31 @@
+
+     # ---------------- 节奏与去重 ----------------
+
+-    # 失败队列最多留这么多条；每条存 torrent 原文的 base64（典型 20–200KB），不存站点凭据。
++    # 重试只保存任务标识。下一轮重新匹配、申请短链，不缓存带个人 Tracker 凭据的种子。
+     PENDING_LIMIT = 40
+
+     def _pending(self) -> List[Dict[str, Any]]:
+         try:
+             items = self.get_data("pending") or []
+-            return [x for x in items if isinstance(x, dict) and x.get("data")]
++            return [x for x in items if isinstance(x, dict) and x.get("source_hash") and not x.get("data")]
+         except Exception:
+             return []
+
+     def _save_pending(self, items: List[Dict[str, Any]]) -> None:
+         self.save_data("pending", items[-self.PENDING_LIMIT:])
+
+-    def _queue_failure(self, client_name: str, key: str, torrent: bytes, save_path: str, label: str) -> None:
++    def _retry_hashes(self, client_name: str) -> set:
++        if not self._retry_failed:
++            return set()
++        return {item["source_hash"] for item in self._pending() if item.get("client") == client_name}
++
++    def _queue_failure(self, client_name: str, key: str, source_hash: str) -> None:
+         if not self._retry_failed:
+             return
+         items = self._pending()
+         if any(x.get("key") == key for x in items):
+             return
+-        items.append({"key": key, "client": client_name,
+-                      "data": base64.b64encode(torrent).decode(),
+-                      "save_path": save_path, "label": label})
++        items.append({"key": key, "client": client_name, "source_hash": source_hash})
+         self._save_pending(items)
+
+     def _detail(self, client: "_Client", torrent: Dict[str, Any], result: str, note: str = "") -> None:
+@@ -1404,7 +1389,7 @@
+         save_path = torrent.get("save_path", "")
+         # 标签：合并「原种子已有标签（可关）」+「用户额外指定」+ 原来那个分类/自定义标签，
+         # qB 的 tags 字段接受逗号分隔的多个值。
+-        tags: List[str] = []
++        tags: List[str] = [MANDATORY_TAG]
+         if self._inherit_tags:
+             tags += [t.strip() for t in str(torrent.get("tags") or "").split(",")
+                      if t.strip() and t.strip() != MANDATORY_TAG]
+@@ -1458,40 +1443,8 @@
+                 return True
+         stats["failed"] += 1
+         self._detail(client, torrent, "失败", f"客户端返回 {result}；已进待重试队列")
+-        self._queue_failure(client.name, key, data, save_path, label)
++        self._queue_failure(client.name, key, torrent["hash"])
+         return False
+-
+-    def _retry_pending(self, clients: Dict[str, _Client], done: set, stats: Dict[str, int]) -> None:
+-        """先重试上一轮失败的种子（最多 max_per_hour 个，占当轮预算）。"""
+-        pending = self._pending()
+-        if not pending or not clients:
+-            return
+-        left = []
+-        for item in pending:
+-            if self._event.is_set() or self._budget_left() <= 0:
+-                left.append(item)
+-                continue
+-            client = clients.get(item.get("client") or "")
+-            if client is None:
+-                # 不在本轮名单里（例如指定了别的目标下载器）：留着，别静默丢掉 ——
+-                # 配置改回来还能继续重试；以前直接 continue，等于把记录删了。
+-                left.append(item)
+-                continue
+-            key = item.get("key") or ""
+-            if key in done:
+-                continue
+-            try:
+-                data = base64.b64decode(item.get("data") or "")
+-            except Exception:
+-                continue
+-            torrent = {"save_path": item.get("save_path") or "", "category": item.get("label") or ""}
+-            before = stats["added"]
+-            self._place(client, data, torrent, key, stats, "added")
+-            if stats["added"] > before:
+-                done.add(key)
+-            else:
+-                left.append(item)
+-        self._save_pending(left)
+
+     def _add_times(self) -> List[float]:
+         times = self.get_data("add_times") or []
+@@ -1778,8 +1731,9 @@
+         dead = set(self._dead_hashes())   # 文件确实缺失、已被自愈清掉的，不再重试
+         # 先把所有客户端扫一遍：tracker 不允许同一账号同一颗种子在多个客户端同时做种，
+         # 所以“另一边已经有的 Rousi Pro种”必须跳过，不能只在本客户端内去重。
+-        if self._retry_failed:
+-            self._retry_pending({c.name: c for c in clients}, done, stats)
++        # 旧版本的待重试项不含可校验的来源哈希，随正常扫描重新匹配。
++        if any(isinstance(item, dict) and item.get("data") for item in self.get_data("pending") or []):
++            self._save_pending(self._pending())
+         # 扫描两件事分开：**加种**只落目标下载器；**去重用的 hash 视图**必须是全部下载器。
+         # tracker 不允许同一账号同一颗种子在多台同时做种，收窄扫描范围会把这条守卫弄丢
+         # （2026-11-19 复审指出：目标改到 tr 后，qB 里已有的 Rousi Pro种会被重复拉一遍）。
+@@ -1821,6 +1775,9 @@
+                 logger.error(err)
+                 by_hash = {}
+             by_hash = self._match_with_source_variants(client, torrents, hashes, by_hash)
++            retry = self._retry_hashes(client.name)
++            if retry:
++                torrents.sort(key=lambda t: t["hash"] not in retry)
+             for torrent in torrents:
+                 if self._event.is_set():
+                     break
+@@ -1855,13 +1812,25 @@
+                         logger.info("已达到每小时辅种上限（只统计成功添加的种子），结束本次")
+                         self._finish(stats)
+                         return
+-                    data = self._download_rousi(int(hit.get("id")))
++                    if not torrent.get("save_path"):
++                        stats["skipped"] += 1
++                        self._detail(client, torrent, "跳过", "未获取到原任务保存目录")
++                        continue
++                    if any(c.has(hit["info_hash"]) for c in all_clients):
++                        stats["already"] += 1
++                        all_hashes.add(hit["info_hash"])
++                        continue
++                    data = self._download_rousi(int(hit.get("id")), str(hit.get("info_hash") or "").lower())
+                     if not data:
+                         stats["failed"] += 1
++                        self._queue_failure(client.name, key, torrent["hash"])
+                         continue
+                     if self._place(client, data, torrent, key, stats, "added",
+                                    (hit.get("info_hash") or "").lower()):
+                         done.add(key)
++                        all_hashes.add(hit["info_hash"].lower())
++                        if torrent["hash"] in retry:
++                            self._save_pending([item for item in self._pending() if item.get("key") != key])
+         self._finish(stats)
+
+     def _finish(self, stats: Dict[str, int]) -> None:
+@@ -2659,7 +2628,7 @@
+                         {"component": "VSwitch", "props": {"model": "fallback_skip_check",
+                          "label": "校验失败降级为跳过校验重试",
+                          "color": "#D0021B", "inset": True, "persistent-hint": True,
+-                         "hint": "默认开。第一次加种失败时用 skip_checking=true 再试一次；任务不暂停。TR 不支持跳过校验。"}}]},
++                         "hint": "默认关。建议保留文件校验。Transmission 不支持跳过校验。"}}]},
+                 ]},
+             ],
+         )
+@@ -2686,7 +2655,7 @@
+             "skip_check": False, "max_per_hour": 0,
+             "add_label": "", "extra_tags": "", "inherit_tags": True,
+             "mp_target_clients": [],
+-            "fallback_skip_check": True, "retry_failed": True,
++            "fallback_skip_check": False, "retry_failed": True,
+             "limit_dl_kib": 0, "limit_up_kib": 0, "limit_lines": "",
+         }
+
+@@ -2700,6 +2669,41 @@
+         self._add = add_func
+         self._list_all = list_all_func
+         self._delete = delete_func
++        self._instance = getattr(list_func, "__self__", None)
++        self._torrent_files = None
++        self._export_warned = False
++
++    def export(self, info_hash: str) -> bytes:
++        """通过已配置的 qB 导出，或从显式挂载的只读种子目录读取。"""
++        if not _HEX40.fullmatch(info_hash):
++            return b""
++        qb = getattr(self._instance, "qbc", None)
++        if qb is not None:
++            try:
++                data = qb.torrents_export(torrent_hash=info_hash)
++                if isinstance(data, bytes) and data:
++                    return data
++            except Exception:
++                pass
++        directory = os.getenv("ROUSI_TORRENT_DIR")
++        if directory:
++            try:
++                if self._torrent_files is None:
++                    self._torrent_files = {}
++                    for path in Path(directory).glob("*.torrent"):
++                        suffix = path.stem.rsplit(".", 1)[-1].lower()
++                        if len(suffix) in (16, 40) and not path.is_symlink() and path.is_file():
++                            self._torrent_files[suffix] = path
++                path = self._torrent_files.get(info_hash) or self._torrent_files.get(info_hash[:16])
++                if path and not path.is_symlink():
++                    with path.open("rb") as stream:
++                        return stream.read((17 << 20) + 1)
++            except OSError:
++                pass
++        if not self._export_warned:
++            logger.warn(f"{self.name} 无法导出部分原种，请检查 qB 导出接口或 ROUSI_TORRENT_DIR 只读挂载")
++            self._export_warned = True
++        return b""
+
+     def list_completed(self) -> List[Dict[str, Any]]:
+         out = []
+@@ -2712,15 +2716,22 @@
+                     save_path = torrent.get("save_path") or torrent.get("download_dir") or ""
+                     category = torrent.get("category") or ""
+                     size = torrent.get("size") or torrent.get("total_size") or 0
++                    if size < (torrent.get("total_size") or 0):
++                        continue  # 已完成选集不代表整个种子完整
++                    if torrent.get("auto_tmm") is False and getattr(self._instance, "_category", False):
++                        logger.warn(f"{self.name} 启用了自动管理，跳过手动指定路径的任务，以防更改保存目录")
++                        continue
+                     tags = torrent.get("tags") or torrent.get("tag") or ""
+                 else:
+-                    hash_str = getattr(torrent, "hash", None) or getattr(torrent, "hashString", "") or ""
++                    hash_str = getattr(torrent, "hash", None) or getattr(torrent, "hash_string", None) or getattr(torrent, "hashString", "") or ""
+                     name = getattr(torrent, "name", "") or ""
+                     save_path = getattr(torrent, "save_path", "") or getattr(torrent, "download_dir", "") or ""
+                     category = getattr(torrent, "category", "") or ""
+-                    size = getattr(torrent, "size", 0) or 0
+-                    tags = getattr(torrent, "tags", "") or getattr(torrent, "tag", "") or ""
+-                state = torrent.get("state", "") if isinstance(torrent, dict) else getattr(torrent, "state", "")
++                    size = getattr(torrent, "total_size", None) or getattr(torrent, "size", 0) or 0
++                    if (getattr(torrent, "size_when_done", size) or 0) < size:
++                        continue
++                    tags = getattr(torrent, "tags", "") or getattr(torrent, "labels", "") or getattr(torrent, "tag", "") or ""
++                state = torrent.get("state", "") if isinstance(torrent, dict) else getattr(torrent, "status", "")
+                 if not hash_str:
+                     continue
+                 if isinstance(tags, (list, tuple)):
+@@ -2733,9 +2744,16 @@
+         return out
+
+     def has(self, info_hash: str) -> bool:
+-        """MP 客户端没有现成的「有没有这颗」接口，用扫描结果做一次短缓存。"""
++        """检查所有状态，包含暂停、下载和校验中的目标。"""
+         if not info_hash:
+             return False
++        if self._list_all:
++            try:
++                rows, error = self._list_all(ids=[info_hash])
++                if not error:
++                    return bool(rows)
++            except (TypeError, ValueError):
++                pass
+         cached = getattr(self, "_hash_cache", None)
+         if cached is None or time.time() - getattr(self, "_hash_cache_at", 0) > 30:
+             cached = {t.get("hash") for t in self.list_completed() if t.get("hash")}
+@@ -2750,12 +2768,14 @@
+         标签也全丢（补进来的种子在 qB 里是「无标签」）。
+         """
+         kwargs: Dict[str, Any] = {"content": torrent, "download_dir": save_path}
+-        kwargs["skip_checking"] = bool(skip_check)
+-        if label:
+-            kwargs["tag"] = label
+-        if category:
+-            # 分类单独传，别混进标签；qB 开着自动管理时路径由它决定（issue #23）
+-            kwargs["category"] = category
++        if hasattr(self._instance, "trc"):
++            kwargs["labels"] = [tag for tag in label.split(",") if tag]
++        else:
++            kwargs["is_skip_checking"] = bool(skip_check)
++            if label:
++                kwargs["tag"] = label
++            if category:
++                kwargs["category"] = category
+         try:
+             res = self._add(**kwargs)
+         except TypeError:
+diff --git a/test_crossseed.py b/test_crossseed.py
+new file mode 100644
+--- /dev/null
++++ b/test_crossseed.py
+@@ -0,0 +1,169 @@
++"""Offline smoke test. Requires fast-bencode and the patched plugin tree."""
++import hashlib
++import importlib.util
++import json
++import logging
++import os
++import sys
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from types import ModuleType, SimpleNamespace
++from unittest.mock import patch
++
++from bencode import bencode
++
++
++def module(name, **values):
++    obj = ModuleType(name)
++    vars(obj).update(values)
++    return obj
++
++
++source = Path(__file__).parent / "plugins.v2/rousicrossseed/__init__.py"
++spec = importlib.util.spec_from_file_location("rousicrossseed", source)
++plugin = importlib.util.module_from_spec(spec)
++with patch.dict(sys.modules, {
++    "app.log": module("app.log", logger=logging.getLogger("test")),
++    "app.plugins": module("app.plugins", _PluginBase=object),
++    "app.schemas": module("app.schemas", NotificationType=object),
++    "apscheduler.triggers.cron": module("apscheduler.triggers.cron", CronTrigger=object),
++    "requests": module("requests"),
++}):
++    spec.loader.exec_module(plugin)
++
++
++def torrent(source_tag):
++    info = {b"name": "示例.bin".encode(), b"private": 1, b"piece length": 16384,
++            b"pieces": hashlib.sha1(b"demo").digest(), b"length": 4}
++    if source_tag:
++        info[b"source"] = source_tag.encode()
++    return hashlib.sha1(bencode(info)).hexdigest(), bencode({b"info": info})
++
++
++other, original = torrent("Example tracker")
++site, target = torrent(plugin.ROUSI_SOURCE_TAG)
++plain, untagged = torrent("")
++assert other != site != plain
++assert set(plugin._torrent_info_hash_variants(original, other)) == {site, plain}
++assert not plugin._torrent_info_hash_variants(original, site)
++assert not plugin._torrent_info_hash_variants(b"bad input", other)
++
++
++class QB:
++    def __init__(self):
++        self.qbc = self
++        self.tasks = [dict(hash=other, save_path="/data", state="uploading", category="demo")]
++        self.added = []
++        self.exports = 0
++
++    def get_completed_torrents(self):
++        return self.tasks
++
++    def get_torrents(self, *, ids):
++        return [row for row in self.tasks if row["hash"] in ids], False
++
++    def torrents_export(self, *, torrent_hash):
++        assert torrent_hash == other
++        self.exports += 1
++        return original
++
++    def add_torrent(self, *, content, download_dir, tag, category, is_skip_checking):
++        assert download_dir == "/data" and category == "demo" and not is_skip_checking
++        assert plugin.MANDATORY_TAG in tag
++        self.added.append(content)
++        return True, [site]
++
++
++class TR:
++    trc = object()
++
++    def __init__(self):
++        self.added = []
++
++    def get_completed_torrents(self):
++        return [SimpleNamespace(hash_string=other, download_dir="/media", total_size=4, labels=["done"])]
++
++    def add_torrent(self, *, content, download_dir, labels):
++        assert download_dir == "/media" and labels == [plugin.MANDATORY_TAG, "done"]
++        self.added.append(content)
++        return object()
++
++
++def run(client, expected_hash, content, *, detail_url=True, state=None):
++    if state is None:
++        state = {}
++    calls = []
++    link = plugin.ROUSI_BASE + "/api/compat/moviepilot/v1/torrents/42/download?capability=test"
++
++    def request(method, url, headers=None, params=None, **kwargs):
++        assert method == "GET"
++        calls.append(url)
++        if url == link:
++            assert not headers
++            return plugin._HttpResult(200, content, "")
++        assert headers["Authorization"] == "Bearer pgk_fixture"
++        if url == plugin.ROUSI_BASE + plugin.ROUSI_MATCH_API:
++            values = params["hashes"].split(",")
++            assert 1 <= len(values) <= 100
++            assert all(plugin._HEX40.fullmatch(value) for value in values)
++            hits = [dict(id=42, via="info_hash", client_hash=h, info_hash=h)
++                    for h in values if h == expected_hash]
++            body = dict(code=0, message="success", matched=hits)
++        else:
++            assert url == plugin.ROUSI_BASE + "/api/v1/torrents/42"
++            body = dict(code=0, message="success", data=dict(info_hash=expected_hash,
++                                                              download_url=link if detail_url else ""))
++        return plugin._HttpResult(200, b"", json.dumps(body))
++
++    p = plugin.RousiCrossSeed()
++    p._api_key, p._notify = "pgk_fixture", False
++    p.get_data, p.save_data = state.get, state.__setitem__
++    helper = SimpleNamespace(get_services=lambda: {"test": SimpleNamespace(instance=client)})
++    with patch.dict(sys.modules, {"app.application.downloader": module(
++            "app.application.downloader", DownloaderHelper=lambda: helper)}), patch.object(plugin, "_curl", request):
++        p._auto_seed(force=True)
++    return state["last_run"], calls
++
++
++with patch.dict(os.environ, {"ROUSI_TORRENT_DIR": ""}):
++    q = QB()
++    stats, calls = run(q, site, target)
++    assert stats["matched"] == stats["added"] == 1 and q.added == [target] and len(calls) == 4
++    print("PASS qB export, source replacement, lookup, detail, signed download and add")
++    q = QB()
++    assert run(q, plain, untagged)[0]["added"] == 1 and q.added == [untagged]
++    q = QB()
++    stats, calls = run(q, other, original)
++    assert stats["added"] == 0 and not q.added and len(calls) == 1 and not q.exports
++    q = QB()
++    q.tasks.append(dict(hash=site, save_path="/data"))
++    assert run(q, site, target)[0]["added"] == 0 and not q.added
++    q = QB()
++    q.get_torrents = lambda **kw: ([{"hash": site, "state": "checkingDL"}], False)
++    stats, calls = run(q, site, target)
++    assert stats["already"] == 1 and not q.added and len(calls) == 2
++    print("PASS untagged target and duplicate prevention")
++    q = QB()
++    assert run(q, site, original)[0]["failed"] == 1 and not q.added
++    assert run(q, site, target, detail_url=False)[0]["failed"] == 1 and not q.added
++    q.tasks[0]["save_path"] = ""
++    assert run(q, site, target)[0]["skipped"] == 1 and not q.added
++    q.tasks[0].update(size=2, total_size=4)
++    assert not run(q, site, target)[1]
++    print("PASS mismatched download, missing capability and missing save path")
++    q = QB()
++    state = {"pending": [{"data": "legacy", "client": "MP-test"}]}
++    assert run(q, site, target, state=state, detail_url=False)[0]["failed"] == 1
++    assert state["pending"] == [{"key": "MP-test:rousi:42", "source_hash": other, "client": "MP-test"}]
++    stats, calls = run(q, site, target, state=state)
++    assert stats["added"] == 1 and len(calls) == 4 and not state["pending"]
++    print("PASS retry rechecks the source and requests a new download capability")
++    with TemporaryDirectory() as folder:
++        os.environ["ROUSI_TORRENT_DIR"] = folder
++        t = TR()
++        mounted = Path(folder) / ("demo." + other[:16] + ".torrent")
++        mounted.write_bytes(original)
++        assert run(t, site, target)[0]["added"] == 1 and t.added == [target]
++        mounted.write_bytes(untagged)
++        assert run(t, site, target)[0]["added"] == 0 and len(t.added) == 1
++    print("PASS Transmission read-only source, labels and mismatched source rejection")

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,6 +84,59 @@ func TestMoviePilotCompatibilityReturnsOfficialTorrentShape(t *testing.T) {
 	}
 	if stub.authenticatedToken != "pgk_test-key" {
 		t.Fatalf("authenticated token = %q", stub.authenticatedToken)
+	}
+}
+
+func TestMoviePilotCrossSeedHashLookup(t *testing.T) {
+	hash := torrents.InfoHashV1{0xab, 0xcd}
+	stub := &moviePilotCompatibilityStub{
+		hashMatches: []moviepilot.TorrentHashMatch{{ID: 9830, InfoHash: hash}},
+	}
+	handler := MoviePilotCompatibility(stub, stub)(http.NotFoundHandler())
+	const path = "/api/v1/torrents/hashes"
+	request := func(query, auth string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path+"?"+query, nil)
+		r.Header.Set("Authorization", auth)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	const auth = "Bearer pgk_crossseed"
+	miss := strings.Repeat("b", 40)
+	query := "hashes=" + hash.Hex() + "%2C" + miss
+	response := request(query, auth)
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "private, no-store" ||
+		response.Header().Get("Referrer-Policy") != "no-referrer" || stub.authenticatedToken != "pgk_crossseed" ||
+		len(stub.hashQuery) != 2 || stub.hashQuery[0] != hash.Hex() || stub.hashQuery[1] != miss {
+		t.Fatalf("lookup status=%d headers=%v query=%v", response.Code, response.Header(), stub.hashQuery)
+	}
+	var body struct {
+		Matched []map[string]any `json:"matched"`
+	}
+	want := map[string]any{"client_hash": hash.Hex(), "id": float64(9830), "info_hash": hash.Hex(), "via": "info_hash"}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Matched) != 1 || !maps.Equal(body.Matched[0], want) ||
+		strings.Contains(response.Body.String(), miss) || strings.Contains(response.Body.String(), "download_url") {
+		t.Fatalf("unexpected plugin response: %s", response.Body.String())
+	}
+	stub.hashMatches = nil
+	if w := request(query, auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"matched":[]`) {
+		t.Fatalf("no matches: %d %s", w.Code, w.Body.String())
+	}
+	if w := request(query, ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous lookup: %d", w.Code)
+	}
+	for _, invalid := range []string{"", "hashes=", "hash=" + miss, query + "&" + query, query + "&bad=%zz"} {
+		if w := request(invalid, auth); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), miss) {
+			t.Fatalf("invalid query: %d %s", w.Code, w.Body.String())
+		}
+	}
+	for err, status := range map[error]int{
+		moviepilot.ErrInput: 400, personalapikey.ErrScopeDenied: 403, moviepilot.ErrRateLimited: 429,
+	} {
+		stub.hashErr = err
+		if w := request(query, auth); w.Code != status || strings.Contains(w.Body.String(), "matched") {
+			t.Fatalf("%v: %d %s", err, w.Code, w.Body.String())
+		}
 	}
 }
 
@@ -353,6 +407,9 @@ type moviePilotCompatibilityStub struct {
 	authenticatedToken     string
 	authenticateErr        error
 	torrentPage            moviepilot.TorrentPage
+	hashQuery              []string
+	hashMatches            []moviepilot.TorrentHashMatch
+	hashErr                error
 	download               torrents.TorrentDownloadResult
 	seedingReward          int64
 	listPage               int
@@ -443,6 +500,11 @@ func (stub *moviePilotCompatibilityStub) ListTorrents(_ context.Context, _ perso
 	stub.listPage, stub.listPageSize = page, pageSize
 	stub.listKeyword, stub.listCategory = keyword, category
 	return stub.torrentPage, nil
+}
+
+func (stub *moviePilotCompatibilityStub) MatchTorrentHashes(_ context.Context, _ personalapikey.AuthenticatedCredential, hashes []string) ([]moviepilot.TorrentHashMatch, error) {
+	stub.hashQuery = hashes
+	return stub.hashMatches, stub.hashErr
 }
 
 func (stub moviePilotCompatibilityStub) Torrent(context.Context, personalapikey.AuthenticatedCredential, int64) (moviepilot.TorrentDownloadDescriptor, error) {

@@ -24,6 +24,7 @@ import (
 
 const (
 	downloadCapabilityTTL = 5 * time.Minute
+	MaxTorrentHashBatch   = 100
 )
 
 type APIKeyService interface {
@@ -221,6 +222,40 @@ func (service *Service) ListTorrents(ctx context.Context, credential personalapi
 		totalPages = (result.Total + pageSize - 1) / pageSize
 	}
 	return TorrentPage{Items: items, Total: result.Total, Page: page, PageSize: pageSize, TotalPages: totalPages}, nil
+}
+
+func (service *Service) MatchTorrentHashes(ctx context.Context, credential personalapikey.AuthenticatedCredential, values []string) ([]TorrentHashMatch, error) {
+	if err := personalapikey.RequireScope(credential, personalapikey.ScopeTorrentRead); err != nil {
+		return nil, err
+	}
+	if len(values) == 0 || len(values) > MaxTorrentHashBatch {
+		return nil, ErrInput
+	}
+	hashes := make([]torrents.InfoHashV1, 0, len(values))
+	seen := make(map[torrents.InfoHashV1]bool, len(values))
+	for _, value := range values {
+		if len(value) != 40 {
+			return nil, ErrInput
+		}
+		hash, err := torrents.ParseInfoHashV1Hex(value)
+		if err != nil {
+			return nil, ErrInput
+		}
+		if !seen[hash] {
+			seen[hash] = true
+			hashes = append(hashes, hash)
+		}
+	}
+	if !service.allow(credential.User.ID, "torrent-hashes", 60) {
+		return nil, ErrRateLimited
+	}
+	if service.legacy.Purchases == nil {
+		return nil, ErrUnavailable
+	}
+	if err := service.legacy.Purchases.AuthorizeReadForIntegration(ctx, credential.User); err != nil {
+		return nil, err
+	}
+	return service.repository.MatchTorrentHashes(ctx, credential.User.ID, hashes)
 }
 
 func (service *Service) Torrent(ctx context.Context, credential personalapikey.AuthenticatedCredential, torrentID int64) (TorrentDownloadDescriptor, error) {

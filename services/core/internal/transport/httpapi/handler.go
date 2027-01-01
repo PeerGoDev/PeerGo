@@ -217,6 +217,7 @@ type MoviePilotService interface {
 	Profile(context.Context, personalapikey.AuthenticatedCredential) (moviepilot.Profile, error)
 	SeedingReward(context.Context, personalapikey.AuthenticatedCredential) (int64, error)
 	ListTorrents(context.Context, personalapikey.AuthenticatedCredential, int, int, string, string) (moviepilot.TorrentPage, error)
+	MatchTorrentHashes(context.Context, personalapikey.AuthenticatedCredential, []string) ([]moviepilot.TorrentHashMatch, error)
 	Torrent(context.Context, personalapikey.AuthenticatedCredential, int64) (moviepilot.TorrentDownloadDescriptor, error)
 	Download(context.Context, int64, string) (torrents.TorrentDownloadResult, error)
 	DownloadWithCredential(context.Context, personalapikey.AuthenticatedCredential, string) (torrents.TorrentDownloadResult, error)

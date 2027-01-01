@@ -48,6 +48,7 @@ type LegacyUploadService interface {
 }
 
 type LegacyPurchaseService interface {
+	AuthorizeReadForIntegration(context.Context, identity.User) error
 	StatusForIntegration(context.Context, identity.User, int64) (torrentpurchase.Status, error)
 	PurchaseForIntegration(context.Context, identity.User, uuid.UUID, int64, *int64) (torrentpurchase.Receipt, error)
 	HistoryForIntegration(context.Context, identity.User, int, int) (torrentpurchase.HistoryPage, error)

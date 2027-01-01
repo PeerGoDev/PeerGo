@@ -54,14 +54,28 @@ func (service *Service) MyStatus(ctx context.Context, cookieToken string, torren
 // key has established the caller. Transport scopes supplement, but never
 // replace, the canonical authorization decision made here.
 func (service *Service) StatusForIntegration(ctx context.Context, user identity.User, torrentID int64) (Status, error) {
-	if user.ID == uuid.Nil || torrentID < 1 {
+	if torrentID < 1 {
 		return Status{}, ErrInput
 	}
 	now := canonicalTime(service.now())
-	if _, err := authz.AuthorizeWebSelfAction(ctx, service.authorizer, user.ID, authz.ActionTorrentPurchaseReadSelf, now); err != nil {
+	if err := service.authorizeIntegrationRead(ctx, user.ID, now); err != nil {
 		return Status{}, err
 	}
 	return service.repository.Status(ctx, user.ID, torrentID, now)
+}
+
+// AuthorizeReadForIntegration also guards batch projections that filter by
+// the caller's entitlements in SQL instead of fetching each status separately.
+func (service *Service) AuthorizeReadForIntegration(ctx context.Context, user identity.User) error {
+	return service.authorizeIntegrationRead(ctx, user.ID, canonicalTime(service.now()))
+}
+
+func (service *Service) authorizeIntegrationRead(ctx context.Context, userID uuid.UUID, now time.Time) error {
+	if userID == uuid.Nil {
+		return ErrInput
+	}
+	_, err := authz.AuthorizeWebSelfAction(ctx, service.authorizer, userID, authz.ActionTorrentPurchaseReadSelf, now)
+	return err
 }
 
 func (service *Service) Purchase(ctx context.Context, cookieToken, csrfToken string, requestID uuid.UUID, torrentID int64) (Receipt, error) {

@@ -15,17 +15,23 @@ import (
 
 	"github.com/peergo/peergo/services/core/internal/legacyroutealiases"
 	"github.com/peergo/peergo/services/core/internal/modules/personalapikey"
+	"github.com/peergo/peergo/services/core/internal/modules/torrents"
 )
 
-// Repository contains only canonical profile and settled reward projections
-// shared by external clients. Personal-key persistence belongs to the
-// personalapikey module.
+// Repository reads canonical projections for external clients. Personal-key
+// persistence belongs to the personalapikey module.
 type Repository interface {
 	Profile(context.Context, uuid.UUID, time.Time) (Profile, error)
 	LatestSeedingReward(context.Context, uuid.UUID) (int64, error)
+	MatchTorrentHashes(context.Context, uuid.UUID, []torrents.InfoHashV1) ([]TorrentHashMatch, error)
 }
 
-type PostgresRepository struct{ pool *pgxpool.Pool }
+type postgresReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+type PostgresRepository struct{ pool postgresReader }
 
 func NewPostgresRepository(pool *pgxpool.Pool) (*PostgresRepository, error) {
 	if pool == nil {
@@ -181,6 +187,42 @@ WHERE alias_sha256 = $1`, digest[:]).Scan(&torrentID)
 		return 0, fmt.Errorf("resolve legacy torrent route alias: %w", err)
 	}
 	return torrentID, nil
+}
+
+// MatchTorrentHashes applies the same visibility and object access rules as
+// LegacyTorrent in a single snapshot. Keep the indexed info_hash_v1 as bytea.
+func (repository *PostgresRepository) MatchTorrentHashes(ctx context.Context, userID uuid.UUID, hashes []torrents.InfoHashV1) ([]TorrentHashMatch, error) {
+	values := make([][]byte, len(hashes))
+	for i := range hashes {
+		values[i] = hashes[i][:]
+	}
+	rows, err := repository.pool.Query(ctx, `
+SELECT torrent.id, requested.ordinality
+FROM unnest($1::bytea[]) WITH ORDINALITY AS requested(hash, ordinality)
+JOIN torrents.torrents AS torrent ON torrent.info_hash_v1 = requested.hash
+JOIN catalog.torrents AS projection ON projection.id = torrent.id
+WHERE torrent.state = 'published'
+  AND (torrent.purchase_price = 0 OR torrent.uploader_id = $2 OR EXISTS (
+      SELECT 1
+      FROM economy.torrent_purchase_entitlements AS purchase
+      LEFT JOIN economy.torrent_purchase_refunds AS refund ON refund.entitlement_id = purchase.id
+      WHERE purchase.user_id = $2 AND purchase.torrent_id = torrent.id AND refund.id IS NULL
+  ))
+ORDER BY requested.ordinality`, values, userID)
+	if err != nil {
+		return nil, fmt.Errorf("match MoviePilot torrent hashes: %w", err)
+	}
+	defer rows.Close()
+	matches := make([]TorrentHashMatch, 0, len(hashes))
+	for rows.Next() {
+		var id int64
+		var position int
+		if err := rows.Scan(&id, &position); err != nil {
+			return nil, fmt.Errorf("scan MoviePilot torrent hash match: %w", err)
+		}
+		matches = append(matches, TorrentHashMatch{ID: id, InfoHash: hashes[position-1]})
+	}
+	return matches, rows.Err()
 }
 
 func (repository *PostgresRepository) TorrentMetadata(ctx context.Context, torrentID int64) (TorrentMetadata, error) {
